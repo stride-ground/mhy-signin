@@ -1,0 +1,33 @@
+# Go 编译产物
+/mhy-signin
+/mhy-signin.exe
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+vendor/
+
+# 秘密信息与本地配置（任何情况下不进仓库）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 运行数据（SQLite 数据库、日志）
+/data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.log
+
+# 编辑器与系统文件
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+.DS_Store
