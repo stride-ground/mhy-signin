@@ -46,7 +46,22 @@ jobs:
         run: python scripts/check_doc_lifecycle.py
 
       - name: Check commit messages
-        run: python scripts/check_commit_messages.py --git-range origin/main..HEAD --repo . --allow-ai-attribution
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          range="origin/main..HEAD"
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF" = "refs/heads/main" ]; then
+            if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+              range="$PUSH_BEFORE..HEAD"
+            else
+              range="HEAD^..HEAD"
+            fi
+          fi
+          echo "Checking commit messages in $range"
+          python scripts/check_commit_messages.py --git-range "$range" --repo . --allow-ai-attribution
 
       - name: Check AGENTS constraint mutations
         run: python scripts/check_agents_mutation.py --base main
