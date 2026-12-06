@@ -3,11 +3,11 @@
 ## 当前快照
 
 - 阶段：文档治理与实施基线阶段；Go 业务代码尚未开始。
-- 当前工作分支：`docs/governance-baseline`。
+- 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
 - 已批准方向：Go 完整替代 Python 社区版；完整 Web YAML 导入；国际服/云游戏/网页活动延后；Go 独立演进；外部 `static/`；Linux/amd64 + systemd + nginx；语义兼容；只保留 App-BBS 扫码。
-- 远端仓库 `stride-ground/mhy-signin` 已按用户批准创建并改为 public；`main` 平台保护已配置。首个治理 PR 已创建，合并前需再次现场检查。
+- 远端仓库 `stride-ground/mhy-signin` 已按用户批准创建并改为 public；`main` 平台保护已配置。首个治理 PR #1 已于 2026-12-06 14:33:09 UTC 合并，合并提交短 SHA `00fbc7e`。
 
 ## 外部可变事实索引
 
@@ -29,7 +29,7 @@
 - 本机 Go 工具链检查：`go version go1.25.10 windows/amd64`。
 - Python 参照 fork 复验：`uv run pytest` 结果为 77 passed，2 warnings，耗时约 15.5 秒。
 - Python 参照 fork 工作区观察：`master` 与 `origin/master` 同步，HEAD 短 SHA `d265ab8`；本地工作区干净。
-- 远端核验观察（2026-12-06）：仓库 `stride-ground/mhy-signin` 存在且为 public；branch protection 回读显示 `validate` required、enforce admins=true、allow force pushes=false、allow deletions=false；PR #1 两组 `validate` check-run 均为 success。该观察只代表核验时点，合并前必须重新查询。
+- 远端核验观察（2026-12-06）：仓库 `stride-ground/mhy-signin` 存在且为 public；branch protection 回读显示 `validate` required、enforce admins=true、allow force pushes=false、allow deletions=false；PR #1 最终 head 的两组 `validate` check-run 均为 success，PR 已合并。该观察只代表核验时点；后续合并前必须重新查询。
 - 本仓库文档治理检查（2026-12-06 14:20 左右）：`python -m py_compile scripts/*.py` 通过；`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py` 均通过；`check_git_policy.py --require-local-identity` 通过（当时尚无 git remote）。
 
 ## 未完成/风险
@@ -46,5 +46,4 @@
 
 ## 下一步
 
-1. 合入文档治理基线 PR，确认 `main` 门禁真实生效。
-2. 进入阶段 0：生成并固定加密、签名、cookie、调度测试向量。
+1. 进入阶段 0：生成并固定加密、签名、cookie、调度测试向量。
