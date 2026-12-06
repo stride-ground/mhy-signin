@@ -22,15 +22,10 @@ Required check 名称：`validate`
 5. `PROJECT_STATUS` 时间语义检查；
 6. 决策/CR/测试编号生命周期一致性检查；
 7. commit message 规范检查；
-8. AGENTS 约束区 mutation 证据检查。
+8. AGENTS 约束区 mutation 证据检查；
+9. Go 代码存在时执行 `gofmt`、`go test ./...`、`go vet ./...` 和 `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build`。
 
-Go 业务代码加入后，CI 必须补充：
-
-1. `gofmt` 或等价格式检查；
-2. `go test ./...`；
-3. `go vet ./...`；
-4. `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build`；
-5. 安全关键测试向量。
+commit message 检查的 git range 按触发方式计算：PR 和非 main 分支 push 使用 `origin/main..HEAD`；`main` push 使用 `github.event.before..HEAD`，确保 post-merge 检查的是本次推进引入的提交，而不是恒空的 `origin/main..HEAD`。
 
 ## 分支保护政策
 

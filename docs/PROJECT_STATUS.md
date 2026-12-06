@@ -2,7 +2,7 @@
 
 ## 当前快照
 
-- 阶段：Go v1 首版已合并进 `main`；调度自动规划与 WebUI 下次执行时间可见性正在 `fix/scheduler-visibility` 修复验证；仍在完整联调前。
+- 阶段：Go v1 首版和调度可见性修复已合并进 `main`；仍在完整联调前。
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
@@ -23,10 +23,11 @@
 
 ## 验证快照
 
-时间：2026-12-06 17:05（Asia/Shanghai），本机 Windows 工作区。
+时间：2026-12-06 17:40（Asia/Shanghai），本机 Windows 工作区。
 
 - 本仓库：`go test ./...` 与 `go vet ./...` 通过；Windows 与 Linux/amd64 binary 均可构建。
 - 调度修复验证：`internal/sched` 新增注入时间测试，覆盖下午新增账号自动规划到次日、窗口前增量新增账号、成功 job 归档为 `succeeded`、可重试失败生成 `retry` pending job；`go test ./internal/sched` 通过。
+- post-merge CI 范围缺陷复验：原命令 `python scripts/check_commit_messages.py --git-range origin/main..HEAD --repo . --allow-ai-attribution` 在 main HEAD 因 range 为空退出 2；模拟使用 merge 前基点 `4f914a7..HEAD` 后检查通过。
 - 受控真实冒烟：使用复制到仓库外的真实 `.env`/SQLite 设置启动服务；登录、账号列表、凭据校验、App-BBS QR 创建与 PNG 接口成功；触发一个真实账号手动签到，运行记录为 `success`，约 52 秒，输出不含 Cookie/SToken 明文标记。完整联调尚未执行。
 - 本机 Go 工具链检查：`go version go1.25.10 windows/amd64`。
 - Python 参照 fork 复验：`uv run pytest` 结果为 77 passed，2 warnings，耗时约 15.5 秒。
@@ -47,4 +48,4 @@
 
 ## 下一步
 
-1. 提交并推送 `feat/full-implementation`，建立 PR；随后补齐接口级测试、修正联调差异并进行完整真实联调。
+1. 修复 main post-merge CI 的 commit range 计算；随后补齐接口级测试、修正联调差异并进行完整真实联调。
