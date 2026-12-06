@@ -54,6 +54,7 @@
 | 信息权威来源与机器检查 registry | [INFORMATION_AUTHORITY](docs/INFORMATION_AUTHORITY.md)、`docs/authority-registry.json` | 新增事实类型或权威位置变化时同步更新 |
 | 治理覆盖 artifact | [GOVERNANCE_COVERAGE](docs/GOVERNANCE_COVERAGE.md)、`docs/GOVERNANCE_COVERAGE.json` | 治理项适用性或覆盖状态变化时重新生成/审核 |
 | 版本、tag、release 策略 | [VERSIONING](docs/VERSIONING.md)、`VERSION`、`CHANGELOG.md` | 版本政策或用户可见变化时更新 |
+| 许可证 | `LICENSE`、[DECISIONS](docs/DECISIONS.md) | 许可证或公开分发边界变化时更新 |
 | 安全边界、敏感数据、泄漏响应 | [SECURITY](SECURITY.md) | 安全边界变化时更新 |
 | 凭据/协议安全领域规则 | [security](docs/agent-rules/security.md) | 领域约束变化时更新；上升为全局约束需用户批准 |
 

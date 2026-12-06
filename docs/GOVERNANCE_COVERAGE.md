@@ -19,7 +19,7 @@
 | `multi_branch_parallel` | `false` | `user_answer` | Short-lived branches are required; no long-lived parallel feature branches approved |
 | `multi_doc` | `true` | `repo_evidence` | This baseline creates multiple long-lived governance and product documents |
 | `multi_domain` | `true` | `repo_evidence` | Web API, QR login, sign-in runtime, scheduler, notifier, importer, and crypto are distinct domains |
-| `public_or_distributed` | `false` | `user_answer` | Private trusted-community internal service; not public distribution |
+| `public_or_distributed` | `true` | `user_answer` | User chose to make the repository public so GitHub Free branch protection can be enabled |
 | `security_sensitive` | `true` | `repo_evidence` | Project handles account session credentials, SMTP passwords, and encryption keys |
 | `uses_agents_constraints` | `true` | `repo_evidence` | AGENTS.md uses CONSTRAINTS zones |
 | `uses_ci_or_release` | `true` | `user_answer` | User requires PR CI green before merge |
@@ -38,7 +38,7 @@
 | `release.versioning` | 版本、tag、release 与 CHANGELOG | `conditional` | `applicable` | `covered` | target_path:VERSION<br>target_path:docs/VERSIONING.md<br>target_path:CHANGELOG.md |
 | `runtime.install-source` | 运行时安装方式与来源的显式决策 | `conditional` | `not_applicable` | `not_applicable` | applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估 |
 | `branch.parallel-governance` | 多分支并行开发门禁 | `conditional` | `not_applicable` | `not_applicable` | applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估 |
-| `license.distribution` | 许可证与分发合规 | `conditional` | `not_applicable` | `not_applicable` | applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估 |
+| `license.distribution` | 许可证与分发合规 | `conditional` | `applicable` | `covered` | target_path:LICENSE<br>decision:D-0012：公开仓库并采用 MIT License |
 | `security.secrets-hygiene` | 安全/secrets 边界 | `conditional` | `applicable` | `covered` | target_path:SECURITY.md<br>target_path:.gitignore<br>target_path:.env.example<br>target_path:scripts/check_secrets.py<br>target_path:docs/agent-rules/security.md |
 | `ui.review-materials` | UI 审核材料与变更控制 | `conditional` | `applicable` | `waived` | 既有 UI 复用场景下的显式裁剪；不是静默省略。<br>waiver:用户 / 用户选择外部 static/ 原生前端语义复用，目标是迁移既有管理台而不是重设计 UI；裁剪记录见 docs/STAGE_GATES.md |
 | `deploy.deployment` | 部署边界 | `conditional` | `applicable` | `covered` | target_path:docs/DEPLOYMENT.md<br>decision:D-0007：部署形态 |

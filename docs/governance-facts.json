@@ -40,9 +40,9 @@
     "evidence": "Web API, QR login, sign-in runtime, scheduler, notifier, importer, and crypto are distinct domains"
   },
   "public_or_distributed": {
-    "value": false,
+    "value": true,
     "source": "user_answer",
-    "evidence": "Private trusted-community internal service; not public distribution"
+    "evidence": "User chose to make the repository public so GitHub Free branch protection can be enabled"
   },
   "security_sensitive": {
     "value": true,

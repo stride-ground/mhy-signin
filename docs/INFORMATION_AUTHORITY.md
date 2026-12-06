@@ -18,6 +18,7 @@
 | 安全边界 | 秘密资产、加密与响应流程 | [SECURITY.md](../SECURITY.md) |
 | 部署契约 | Linux/amd64、systemd、nginx、备份/回滚 | [DEPLOYMENT](DEPLOYMENT.md) |
 | 版本政策 | VERSION、tag、release、changelog | [VERSIONING](VERSIONING.md)、`VERSION`、`CHANGELOG.md` |
+| 许可证 | 公开分发许可与版权归属 | `LICENSE`、[DECISIONS](DECISIONS.md) |
 | 阶段审核门 | 阶段结构与裁剪理由 | [STAGE_GATES](STAGE_GATES.md) |
 | 初始化事实 | 项目类型、证据、风险、治理谓词 | [PROJECT_DISCOVERY](PROJECT_DISCOVERY.md) |
 

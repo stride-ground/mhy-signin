@@ -186,10 +186,19 @@
       "status": "not_applicable"
     },
     {
-      "applicability": "not_applicable",
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "LICENSE"
+        },
+        {
+          "type": "decision",
+          "value": "D-0012：公开仓库并采用 MIT License"
+        }
+      ],
       "id": "license.distribution",
-      "not_applicable_reason": "applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估",
-      "status": "not_applicable"
+      "status": "covered"
     },
     {
       "applicability": "applicable",
@@ -306,9 +315,9 @@
       "value": "true"
     },
     "public_or_distributed": {
-      "evidence": "Private trusted-community internal service; not public distribution",
+      "evidence": "User chose to make the repository public so GitHub Free branch protection can be enabled",
       "source": "user_answer",
-      "value": "false"
+      "value": "true"
     },
     "security_sensitive": {
       "evidence": "Project handles account session credentials, SMTP passwords, and encryption keys",

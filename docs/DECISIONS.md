@@ -93,3 +93,12 @@
 - 批准证据：用户明确同意“先更新文档，做好文档治理”，并在同一轮指定 AI 署名、作者身份、远端传输、主分支保护和 PR/CI 门禁要求。
 - 决策：建立根 `AGENTS.md`、状态/决策/Git/commit/CI/安全/部署/信息权威文档；`AGENTS.md` 使用 `CONSTRAINTS` 约束区。约束区未来变更必须被用户明确点名或对应 D/CR 记录覆盖，并在 commit message 中引用相应决策编号。
 - 影响：本次创建 `AGENTS.md` 约束区本身就是按 D-0011 批准的初始基线；后续修改不得把模糊指令当作授权。
+
+### D-0012：公开仓库并采用 MIT License
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：GitHub 私有仓库 branch protection 受套餐限制不可配置后，用户明确选择“改为 public”；随后用户明确选择“MIT”。
+- 决策：`stride-ground/mhy-signin` 使用公开可见性；项目许可证采用 MIT License，权威文件为根目录 `LICENSE`。
+- 影响：公开仓库使 GitHub Free 可配置 `main` branch protection；后续所有提交、文档、CI 日志和 PR 内容都必须按公开可审计标准处理，严禁提交真实凭据或服务器秘密。
+- 边界：该决策只解决仓库可见性和许可证，不改变项目面向熟人社群内部部署的产品定位。

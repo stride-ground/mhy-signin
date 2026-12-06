@@ -68,6 +68,21 @@
         "AGENTS.md",
         "docs/ARCHITECTURE.md"
       ]
+    },
+    {
+      "id": "license",
+      "description": "公开分发许可证与版权归属",
+      "authority": "LICENSE",
+      "forbiddenElsewhere": [
+        "暂不选择公开许可证",
+        "私有内部项目无许可证"
+      ],
+      "allowedIn": [
+        "LICENSE",
+        "docs/DECISIONS.md",
+        "docs/INFORMATION_AUTHORITY.md",
+        "AGENTS.md"
+      ]
     }
   ],
   "scan": {

@@ -67,8 +67,8 @@
 |---|---|---|---|
 | Git transport / SSH alias | SSH-first；优先 `github-yjp` | 本机 alias 已确认可认证到 `stride-ground` | 2026-12-06 |
 | HTTP(S) Git remote 例外 | 无默认允许；CI checkout 是 CI-only 例外 | 无本地例外 | 2026-12-06 |
-| 默认分支保护 | 要求 PR、required CI、禁止 force push、禁止删除分支、enforce admins | 尚未配置；配置后需现场核验并记录时间 | 2026-12-06 |
-| required checks | `validate` | workflow 尚未首次运行 | 2026-12-06 |
+| 默认分支保护 | 要求 PR、required CI、禁止 force push、禁止删除分支、enforce admins | 2026-12-06 现场核验：`validate` required、enforce admins=true、allow force pushes=false、allow deletions=false | 2026-12-06 |
+| required checks | `validate` | 2026-12-06 首次 PR 上两组 `validate` 运行为 success；后续仍以现场 PR checks 为准 | 2026-12-06 |
 | secrets/deploy keys | 暂无项目自定义 secrets | 未配置 | 2026-12-06 |
 
 ## 变更日志
@@ -76,3 +76,4 @@
 | 日期 | 变化 | 原因/证据 |
 |---|---|---|
 | 2026-12-06 | 初始记录 | 用户批准 main 保护、SSH/PR/CI 治理、AI 署名保留和作者身份 |
+| 2026-12-06 | 仓库改为 public 并配置 main 保护 | D-0012；GitHub 私有仓库 Free 套餐不支持 branch protection，用户选择公开仓库 |
