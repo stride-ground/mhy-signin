@@ -1,6 +1,6 @@
 # 部署说明（目标契约）
 
-本文件描述已批准的目标部署形态。当前还没有 Go 二进制；本文件不是“已经部署成功”的证据。
+本文件描述已批准的目标部署形态。v0.1.0 起会提供 Linux/amd64 发布包；本文件仍不是“已经部署成功”的证据。
 
 ## 目标形态
 
@@ -19,7 +19,7 @@
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin
 ```
 
-实现后需要在 CI 中验证该命令，并在本文件记录真实产物路径和校验方式。
+CI 已验证该命令。release 流程的实际打包产物为 `mhy-signin-vX.Y.Z-linux-amd64.tar.gz`，并随包生成/上传 `SHA256SUMS.txt`；安装后可用 `sha256sum -c SHA256SUMS.txt` 复核。
 
 ## 目录布局建议
 
