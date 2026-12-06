@@ -23,6 +23,10 @@
 | T-0007 | 调度分钟格 | 同一日期/波次/账号集合得到相同伪随机顺序；分钟格唯一且在窗口内 |
 | T-0008 | 通知文案 | 用户简版/管理员详版分层，且不包含秘密值 |
 
+## 阶段 0 向量产物
+
+阶段 0 向量已固定在 [testvectors/README.md](../testvectors/README.md)；生成脚本为 `scripts/generate_test_vectors.py`。Go 测试必须读取这些 JSON 作为只读兼容性输入。
+
 ## 自动化测试范围
 
 ### 1. crypto/security

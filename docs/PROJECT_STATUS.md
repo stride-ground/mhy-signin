@@ -2,7 +2,7 @@
 
 ## 当前快照
 
-- 阶段：文档治理与实施基线阶段；Go 业务代码尚未开始。
+- 阶段：Go v1 主要功能已在 `feat/full-implementation` 完成首版实现并做过受控真实冒烟；仍在完整联调前。
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
@@ -23,18 +23,20 @@
 
 ## 验证快照
 
-时间：2026-12-06 13:50（Asia/Shanghai），本机 Windows 工作区。
+时间：2026-12-06 15:25（Asia/Shanghai），本机 Windows 工作区。
 
-- 本仓库：尚未加入 Go 代码；无 Go 测试可运行。
+- 本仓库：`go test ./...` 与 `go vet ./...` 通过；Windows 与 Linux/amd64 binary 均可构建。
+- 受控真实冒烟：使用复制到仓库外的真实 `.env`/SQLite 设置启动服务；登录、账号列表、凭据校验、App-BBS QR 创建与 PNG 接口成功；触发一个真实账号手动签到，运行记录为 `success`，约 52 秒，输出不含 Cookie/SToken 明文标记。完整联调尚未执行。
 - 本机 Go 工具链检查：`go version go1.25.10 windows/amd64`。
 - Python 参照 fork 复验：`uv run pytest` 结果为 77 passed，2 warnings，耗时约 15.5 秒。
 - Python 参照 fork 工作区观察：`master` 与 `origin/master` 同步，HEAD 短 SHA `d265ab8`；本地工作区干净。
 - 远端核验观察（2026-12-06）：仓库 `stride-ground/mhy-signin` 存在且为 public；branch protection 回读显示 `validate` required、enforce admins=true、allow force pushes=false、allow deletions=false；PR #1 最终 head 的两组 `validate` check-run 均为 success，PR 已合并。该观察只代表核验时点；后续合并前必须重新查询。
+- 阶段 0 本地验证（2026-12-06）：`python scripts/generate_test_vectors.py` 成功生成 7 个 JSON 向量；`python -m json.tool testvectors/ds.json` 通过。
 - 本仓库文档治理检查（2026-12-06 14:20 左右）：`python -m py_compile scripts/*.py` 通过；`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py` 均通过；`check_git_policy.py --require-local-identity` 通过（当时尚无 git remote）。
 
 ## 未完成/风险
 
-- Go 项目骨架、`go.mod`、测试向量、业务代码均未开始。
+- Go v1 首版实现已存在，但仍是联调前质量：HTTP API 细节、调度状态映射、通知 digest/rate-limit 语义和错误 shape 需要与 Python 参照逐项对齐；不得视为生产就绪。
 - Python 参照版真实每日调度窗口、真实凭据刷新回写、真实事件邮件投递仍需继续观察；这些不阻塞 Go 地基，但会影响最终切换验收。
 - 自动调度容量仍是 04:30-06:00 半开窗口最多 90 个分钟格；更大账号规模需要另行决策。
 
@@ -44,4 +46,4 @@
 
 ## 下一步
 
-1. 进入阶段 0：生成并固定加密、签名、cookie、调度测试向量。
+1. 提交并推送 `feat/full-implementation`，建立 PR；随后补齐接口级测试、修正联调差异并进行完整真实联调。

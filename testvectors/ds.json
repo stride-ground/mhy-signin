@@ -1,0 +1,24 @@
+{
+  "timestamp": "1765000000",
+  "nonce": "abc123",
+  "salts": {
+    "app": "9c7b896d7483e9070b27c55f1959c4d5",
+    "web": "4751cb5557bfad5e249e58462c39fb0a",
+    "x6": "t0qEgfub6cvueAPgR5m9aQWWVciEer7v",
+    "passport": "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS"
+  },
+  "web_or_app": {
+    "app": "1765000000,abc123,ca550b1bdce9253b68cdca925141bdf5",
+    "web": "1765000000,abc123,1458fb9933a6df0ee8e8e88d1a9c92cf"
+  },
+  "x6": {
+    "query": "a=1&b=2",
+    "body": "{\"dst_token_type\":2,\"src_token\":{\"token\":\"FAKE_STOKEN\",\"token_type\":1},\"mid\":\"FAKE_MID\"}",
+    "ds": "1765000000,abc123,aa73565b5650d8207a54d377013f0f17"
+  },
+  "passport": {
+    "body": "{\"dst_token_type\":2,\"src_token\":{\"token\":\"FAKE_STOKEN\",\"token_type\":1},\"mid\":\"FAKE_MID\"}",
+    "query": "",
+    "ds": "1765000000,abc123,7afab9530fc6bcf3ce0337c88d0ed4df"
+  }
+}

@@ -35,6 +35,14 @@ Git transport、本仓库身份和 token-in-URL 检查：
 python scripts/check_git_policy.py --require-local-identity
 ```
 
+
+阶段 0 测试向量重新生成（仅在参照基线或算法审查后）：
+
+```bash
+python scripts/generate_test_vectors.py
+python -m json.tool testvectors/ds.json >/dev/null
+```
+
 ## Go 开发命令（实现阶段适用）
 
 初始化后权威命令以 `go.mod` 和本文件更新为准，预期命令为：

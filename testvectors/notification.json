@@ -1,0 +1,18 @@
+{
+  "event": {
+    "display_name": "测试账号",
+    "masked_uid": "****1234",
+    "event_type": "credential_expired",
+    "module": "gamecheckin",
+    "message": "[redacted]",
+    "suggested_action": "重新扫码授权"
+  },
+  "user": {
+    "subject": "签到提醒：测试账号 自动签到失败：登录状态已失效",
+    "body": "测试账号 的自动签到结果如下。\n\n账号：测试账号（****1234）\n结果：自动签到失败：登录状态已失效\n\n建议你：该账号的登录状态已失效，自动签到无法继续。请重新扫码授权，或确认后再更新凭据。\n\n如果你已经手动处理，可以忽略本邮件。\n本邮件不包含 Cookie、SToken、Token、完整请求头或内部错误细节。"
+  },
+  "admin": {
+    "subject": "管理员同步提醒：测试账号 credential_expired",
+    "body": "测试账号 的自动签到状态需要关注。\n\n账号：测试账号（****1234）\n用户可见结果：自动签到失败：登录状态已失效\n事件类型：credential_expired\n模块：gamecheckin\n内部说明（已脱敏）：[redacted]\n\n建议操作：重新扫码授权\n\n本邮件不包含 Cookie、SToken、Token 或完整请求头。"
+  }
+}

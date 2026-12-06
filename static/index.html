@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>米游社签到管理</title>
+  <link rel="stylesheet" href="/static/styles.css?v=legacy-import-1">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <h1>米游社签到管理</h1>
+        <p>熟人社群版 · 凭据加密存储 · 手动签到</p>
+      </div>
+      <nav id="mainNav" class="topnav hidden" aria-label="主导航">
+        <a href="/" id="navSignin">签到管理</a>
+        <a href="/admin" id="navAdmin" class="hidden">管理员设置</a>
+      </nav>
+      <div class="session-tools">
+        <span id="sessionBadge" class="badge off hidden"></span>
+        <button id="logoutBtn" class="secondary hidden">退出登录</button>
+      </div>
+    </header>
+
+    <section id="loginPanel" class="card narrow hidden">
+      <h2>登录</h2>
+      <form id="loginForm">
+        <label>用户名
+          <input id="loginUsername" autocomplete="username" required>
+        </label>
+        <label>密码
+          <input id="loginPassword" type="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit">登录</button>
+      </form>
+    </section>
+
+    <section id="appPanel" class="hidden">
+      <div id="signinView">
+        <div class="grid two">
+          <section class="card">
+            <div class="section-title">
+              <h2>账号列表</h2>
+              <button id="refreshBtn" class="secondary">刷新</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>展示名</th>
+                    <th>凭据</th>
+                    <th>最近状态</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="accountRows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 id="accountFormTitle">添加账号</h2>
+            <form id="accountForm">
+              <input type="hidden" id="accountId">
+              <div class="grid two compact">
+                <label>展示名
+                  <input id="displayName" required maxlength="80" placeholder="例如：小明">
+                </label>
+                <label class="checkline">
+                  <input id="accountEnabled" type="checkbox" checked> 启用签到
+                </label>
+              </div>
+
+              <div id="scanAddPanel" class="auth-method">
+                <h3>方式一：扫码授权添加（推荐）</h3>
+                <p class="method-hint">先填写上方“展示名”，再生成二维码；扫码确认后会使用该展示名自动创建账号，无需手动填写 Cookie 或 SToken。</p>
+                <div class="grid two compact">
+                  <label>通道
+                    <select id="qrFlow"><option value="app_bbs">App（推荐，含 SToken）</option><option value="web">Web（兜底）</option></select>
+                  </label>
+                  <div class="actions"><button type="button" id="createQrBtn">生成二维码</button></div>
+                </div>
+                <p class="muted channel-note">当前 App 通道内部使用 App-BBS 产品身份；旧 HYPContainer 通道不再在 UI 提供。</p>
+                <div id="qrPanel" class="hidden">
+                  <p class="muted" id="qrStatus">请使用米游社 App 扫码</p>
+                  <img id="qrImage" class="qr-image" alt="米游社登录二维码">
+                </div>
+              </div>
+
+              <div class="auth-method manual-method">
+                <h3>方式二：手动填写凭据</h3>
+                <p class="method-hint">如果你不清楚如何填写 Cookie、SToken 或云游戏 Token，建议使用上方“扫码授权添加”；不明白的字段不要填写，留空不会创建有效凭据。</p>
+              </div>
+
+              <div id="credentialLockPanel" class="credential-lock hidden">
+                <label class="checkline"><input id="confirmCredentialChange" type="checkbox"> 确认更改凭据</label>
+                <p>未勾选时，凭据字段保持当前设置且不会提交修改；只有显式勾选后才能编辑凭据。如果你不清楚此处的用处，请忽略此处，无需修改。</p>
+              </div>
+
+              <details open>
+                <summary>米游社国服凭据</summary>
+                <div class="grid two compact">
+                  <label>UID / ltuid
+                    <input id="uid" autocomplete="off">
+                  </label>
+                  <label>stuid
+                    <input id="stuid" autocomplete="off">
+                  </label>
+                  <label>mid
+                    <input id="mid" autocomplete="off">
+                  </label>
+                  <label>SToken
+                    <input id="stoken" autocomplete="off" placeholder="编辑时留空表示不修改">
+                  </label>
+                </div>
+                <label>国服 Cookie
+                  <textarea id="cnCookie" rows="3" autocomplete="off" placeholder="编辑时留空表示不修改"></textarea>
+                </label>
+              </details>
+
+              <details>
+                <summary>国际服与云游戏凭据</summary>
+                <label>HoYoLAB Cookie
+                  <textarea id="osCookie" rows="2" autocomplete="off" placeholder="编辑时留空表示不修改"></textarea>
+                </label>
+                <div class="grid three compact">
+                  <label>国服云原神 Token
+                    <input id="cloudGenshinCn" autocomplete="off">
+                  </label>
+                  <label>国服云绝区零 Token
+                    <input id="cloudZzzCn" autocomplete="off">
+                  </label>
+                  <label>国际服云原神 Token
+                    <input id="cloudGenshinOs" autocomplete="off">
+                  </label>
+                </div>
+              </details>
+
+              <details open>
+                <summary>签到内容</summary>
+                <p class="method-hint">“国服/国际服游戏签到总开关”只决定对应模块是否运行；具体签到哪些游戏由下方单个游戏勾选项决定，不表示所有游戏都会签到。</p>
+                <div class="task-tree">
+                  <div class="task-group">
+                    <label class="task-parent"><input type="checkbox" id="taskBbs" checked> 米游社社区签到</label>
+                    <p>独立社区模块，包含米游币社区任务。</p>
+                  </div>
+                  <div class="task-group">
+                    <label class="task-parent"><input type="checkbox" id="taskCn" checked> 国服游戏签到总开关</label>
+                    <p>只控制国服游戏模块是否运行；具体游戏由下面子项决定。</p>
+                    <div class="task-children">
+                      <label><input type="checkbox" id="cnGenshin" checked> 原神（国服）</label>
+                      <label><input type="checkbox" id="cnHonkai2"> 崩坏 2</label>
+                      <label><input type="checkbox" id="cnHonkai3rd"> 崩坏 3</label>
+                      <label><input type="checkbox" id="cnTears"> 未定事件簿（国服）</label>
+                      <label><input type="checkbox" id="cnHonkaiSr"> 星穹铁道（国服）</label>
+                      <label><input type="checkbox" id="cnZzz"> 绝区零（国服）</label>
+                      <label><input type="checkbox" id="cnPlanet"> 星布谷地（国服）</label>
+                    </div>
+                  </div>
+                  <div class="task-group">
+                    <label class="task-parent"><input type="checkbox" id="taskOs"> 国际服游戏签到总开关</label>
+                    <p>只控制国际服游戏模块是否运行；具体游戏由下面子项决定。</p>
+                    <div class="task-children">
+                      <label><input type="checkbox" id="osGenshin"> 原神（国际服）</label>
+                      <label><input type="checkbox" id="osHonkai3rd"> 崩坏 3（国际服）</label>
+                      <label><input type="checkbox" id="osTears"> 未定事件簿（国际服）</label>
+                      <label><input type="checkbox" id="osHonkaiSr"> 星穹铁道（国际服）</label>
+                      <label><input type="checkbox" id="osZzz"> 绝区零（国际服）</label>
+                      <label><input type="checkbox" id="osPlanet"> 星布谷地（国际服）</label>
+                    </div>
+                  </div>
+                  <div class="task-group">
+                    <label class="task-parent"><input type="checkbox" id="cloudCn"> 国服云游戏总开关</label>
+                    <p>只控制国服云游戏模块是否运行；需要对应云游戏 Token。</p>
+                    <div class="task-children">
+                      <label><input type="checkbox" id="cloudCnGenshin"> 云原神（国服）</label>
+                      <label><input type="checkbox" id="cloudCnZzz"> 云绝区零（国服）</label>
+                    </div>
+                  </div>
+                  <div class="task-group">
+                    <label class="task-parent"><input type="checkbox" id="cloudOs"> 国际服云游戏总开关</label>
+                    <p>只控制国际服云游戏模块是否运行；需要对应云游戏 Token。</p>
+                    <div class="task-children">
+                      <label><input type="checkbox" id="cloudOsGenshin"> 云原神（国际服）</label>
+                    </div>
+                  </div>
+                  <div class="task-group">
+                    <label class="task-parent"><input type="checkbox" id="webActivity"> 网页活动</label>
+                    <p>独立网页活动模块；当前暂无更细分的活动子项。</p>
+                  </div>
+                </div>
+              </details>
+
+              <details>
+                <summary>失败邮件通知</summary>
+                <div class="grid two compact">
+                  <label class="checkline"><input id="notifyEnabled" type="checkbox"> 启用用户邮件通知</label>
+                  <label>通知邮箱
+                    <input id="notifyEmail" type="email" placeholder="user@example.com">
+                  </label>
+                </div>
+                <div class="checks">
+                  <label><input type="checkbox" id="notifyFailure" checked> 失败时通知</label>
+                  <label><input type="checkbox" id="notifyCaptcha" checked> 验证码时通知</label>
+                  <label><input type="checkbox" id="notifyCredential" checked> 凭据失效时通知</label>
+                  <label><input type="checkbox" id="notifySuccess"> 成功时也通知</label>
+                </div>
+              </details>
+
+              <div class="actions">
+                <button type="submit">保存账号</button>
+                <button type="button" id="resetAccountForm" class="secondary">清空/新增</button>
+              </div>
+            </form>
+          </section>
+        </div>
+
+        <section class="card" id="legacyImportCard">
+          <div class="section-title">
+            <h2>YAML 转换导入</h2>
+            <span class="badge off">批量 · 逐项处理</span>
+          </div>
+          <p class="method-hint">选择一个或多个 legacy <code>config.yaml</code> 文件。浏览器读取后会先列出文件，你可以逐个修改展示名；提交后服务端按顺序逐项转换并加密入库，不会在服务器写入明文 YAML 文件。每次最多 50 个文件，单个文件最大 256 KiB。失败项会保留在列表中，可修改展示名后重新提交。</p>
+          <input id="legacyYamlFiles" class="file-input-hidden" type="file" accept=".yaml,.yml,text/yaml,text/plain" multiple aria-hidden="true" tabindex="-1">
+          <div class="actions">
+            <button type="button" id="chooseLegacyYamlFiles">选择 YAML 文件</button>
+            <button type="button" id="startLegacyImport" disabled>开始转换导入</button>
+            <button type="button" id="clearLegacyImport" class="secondary">清空列表</button>
+          </div>
+          <label class="checkline import-overwrite">
+            <input id="legacyImportOverwrite" type="checkbox"> 覆盖同名账号（危险：legacy 文件中缺失或清空的凭据字段会清除旧值）
+          </label>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>文件</th>
+                  <th>展示名</th>
+                  <th>处理结果</th>
+                </tr>
+              </thead>
+              <tbody id="legacyImportRows">
+                <tr><td colspan="3">还没有选择 YAML 文件。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+
+    </section>
+
+    <div id="toast" class="toast hidden"></div>
+  </main>
+  <script src="/static/app.js?v=legacy-import-1" defer></script>
+</body>
+</html>

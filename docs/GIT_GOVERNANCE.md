@@ -24,10 +24,10 @@
 | 操作 | 传输 | 凭据权威 | 规则 |
 |---|---|---|---|
 | Git clone/fetch/pull/push | SSH | OpenSSH alias `github-yjp` | 有效配置：`github.com`、user `git`、identity file `~/.ssh/id_ed25519_yjp` |
-| GitHub PR/API/branch protection/release 操作 | HTTPS API | Windows Credential Manager 目标 `github-yjp` | token 属于 `stride-ground`；不得输出、复制、入库或写入 remote URL |
+| GitHub PR/API/branch protection/release 操作 | HTTPS REST API | Windows Credential Manager 目标 `github-yjp` | token 属于 `stride-ground`；禁止使用 `gh` CLI；不得输出、复制、入库或写入 remote URL |
 | GitHub Actions checkout | HTTPS | GitHub Actions 临时凭据 | CI runner 内部例外，不作为本地/手工操作先例 |
 
-`gh` CLI 当前登录账号不是凭据权威。若 `gh` 登录账号、SSH 认证结果或 API `/user` 结果不是 `stride-ground`，停止并询问用户；不得静默切换账号或搜用其他 token。私钥和 token 内容永远不得打印、提交或写入 issue/PR/log。
+`gh` CLI 当前登录账号不是凭据权威；即使它能认证，也不得用于创建/合并 PR、查询或修改 branch protection、release、issue 或其他 GitHub API 操作。此类操作必须直接使用 HTTPS REST API，并在内存中读取 Windows Credential Manager 目标 `github-yjp` 的 token；可先调用 `/user` 验证返回 login 为 `stride-ground`。若不是 `stride-ground`，停止并询问用户；不得静默切换账号或搜用其他 token。私钥和 token 内容永远不得打印、提交或写入 issue/PR/log。
 
 ## 远端配置核对
 
@@ -47,3 +47,4 @@
 | 2026-12-06 | 初始记录 | 用户批准 main 保护、SSH/PR/CI 治理、AI 署名保留和作者身份 |
 | 2026-12-06 | 公开仓库并配置 main 保护 | D-0012 |
 | 2026-12-06 | 明确 merge/squash、分支清理、issue/PR/CI/merge 与凭据权威 | D-0013、D-0016 |
+| 2026-12-06 | 明确禁止用 `gh` 执行 GitHub API/PR 操作；必须使用 Windows Credential Manager token + HTTPS REST API | D-0017 |

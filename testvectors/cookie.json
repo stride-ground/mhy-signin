@@ -1,0 +1,45 @@
+{
+  "cookie_order": [
+    "ltoken",
+    "ltuid",
+    "account_id",
+    "cookie_token",
+    "login_ticket",
+    "ltoken_v2",
+    "ltuid_v2",
+    "ltmid_v2",
+    "cookie_token_v2",
+    "account_id_v2",
+    "account_mid_v2"
+  ],
+  "v2_to_v1_aliases": [
+    [
+      "ltoken_v2",
+      "ltoken"
+    ],
+    [
+      "ltuid_v2",
+      "ltuid"
+    ],
+    [
+      "account_id_v2",
+      "account_id"
+    ],
+    [
+      "cookie_token_v2",
+      "cookie_token"
+    ]
+  ],
+  "input_fields": {
+    "cookie_token_v2": "ct2",
+    "ltuid_v2": "12345",
+    "ltoken_v2": "lt2",
+    "login_ticket": "ticket",
+    "zz_extra": "last",
+    "account_mid_v2": "mid2",
+    "ltoken": "lt2",
+    "ltuid": "12345",
+    "cookie_token": "ct2"
+  },
+  "formatted": "ltoken=lt2;ltuid=12345;cookie_token=ct2;login_ticket=ticket;ltoken_v2=lt2;ltuid_v2=12345;cookie_token_v2=ct2;account_mid_v2=mid2;zz_extra=last;"
+}

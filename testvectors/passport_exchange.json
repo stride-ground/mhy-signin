@@ -1,0 +1,17 @@
+{
+  "target": 2,
+  "stoken": "FAKE_STOKEN",
+  "mid": "FAKE_MID",
+  "json_body_exact": "{\"dst_token_type\":2,\"src_token\":{\"token\":\"FAKE_STOKEN\",\"token_type\":1},\"mid\":\"FAKE_MID\"}",
+  "ds_header": "1765000000,abc123,7afab9530fc6bcf3ce0337c88d0ed4df",
+  "required_headers": {
+    "x-rpc-app_id": "bll8iq97cem8",
+    "x-rpc-client_type": "2",
+    "x-rpc-app_version": "2.117.0",
+    "x-rpc-game_biz": "bbs_cn",
+    "x-rpc-sys_version": "12",
+    "x-rpc-sdk_version": "2.44.0",
+    "x-rpc-account_version": "2.44.0",
+    "User-Agent": "okhttp/4.9.3"
+  }
+}
