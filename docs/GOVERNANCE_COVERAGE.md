@@ -35,7 +35,7 @@
 | `agents.constraint-mutation-guard` | AGENTS 约束区 mutation 授权与 guard | `conditional` | `applicable` | `covered` | target_path:AGENTS.md<br>target_path:docs/DECISIONS.md#D-0011<br>target_path:scripts/check_agents_mutation.py |
 | `agents.domain-rules` | 领域规则分层（多领域/多模块） | `conditional` | `applicable` | `covered` | target_path:docs/agent-rules/security.md<br>target_path:AGENTS.md 文档地图 |
 | `ci.quality-policy` | CI/CD 政策与边界 | `conditional` | `applicable` | `covered` | target_path:docs/CI_CD.md<br>target_path:.github/workflows/ci.yml |
-| `release.versioning` | 版本、tag、release 与 CHANGELOG | `conditional` | `applicable` | `covered` | target_path:VERSION<br>target_path:docs/VERSIONING.md<br>target_path:CHANGELOG.md |
+| `release.versioning` | 版本、tag、release 与 CHANGELOG | `conditional` | `applicable` | `covered` | target_path:VERSION<br>target_path:docs/VERSIONING.md<br>target_path:CHANGELOG.md<br>target_path:docs/RELEASE.md |
 | `runtime.install-source` | 运行时安装方式与来源的显式决策 | `conditional` | `not_applicable` | `not_applicable` | applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估 |
 | `branch.parallel-governance` | 多分支并行开发门禁 | `conditional` | `not_applicable` | `not_applicable` | applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估 |
 | `license.distribution` | 许可证与分发合规 | `conditional` | `applicable` | `covered` | target_path:LICENSE<br>decision:D-0012：公开仓库并采用 MIT License |
