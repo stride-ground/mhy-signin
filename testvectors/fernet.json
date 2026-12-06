@@ -1,0 +1,16 @@
+{
+  "source": "cryptography.fernet MultiFernet, Python reference fork d265ab8",
+  "key_ring": [
+    "FvE2zUzDqveXEAUmK8aPk2F9lFevKJ_nXCh7ZjabtvE=",
+    "j7UNzFbwFc7jVY3bhAT7aaup8t5YQz1nYC6sonvpGCI="
+  ],
+  "plaintext": "ltoken_v2=FAKE_TOKEN;account_mid_v2=fake_mid;",
+  "new_token_encrypted_with_first_key": "gAAAAABrFQZxLZ_LQ5MLnhJ7b6-x7eWCF7UTyzVfL4Mzkh86R7I9ODiUtUEJzQ8Q33ypWPINtiCwPxnBPAejktziZVVMauCd25ZwOTmmvxTtumUFK50QYDy1hqCqZgP9I0V324AQiFw5",
+  "old_token_encrypted_with_second_key": "gAAAAABrFQZxpCgRXO-U9ViSa_Y5zQRPV9F9FjM50zFrp0QtgWc-nWTznNvczHBSrsUECaBAxU7um3e8OCOOTpwJLzHYWy5dgL5VWiwlWgdD1gVUam_gjOXxPmm0o7BGPxFLC1fRZ5Dj",
+  "expect": {
+    "new_token_decrypts_with_ring": "ltoken_v2=FAKE_TOKEN;account_mid_v2=fake_mid;",
+    "old_token_decrypts_with_ring": "ltoken_v2=FAKE_TOKEN;account_mid_v2=fake_mid;",
+    "new_token_fails_with_second_key_only": true,
+    "format": "base64url(0x80 || uint64be timestamp || 16-byte iv || aes-cbc ciphertext || 32-byte hmac-sha256)"
+  }
+}

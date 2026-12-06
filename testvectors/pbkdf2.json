@@ -1,0 +1,8 @@
+{
+  "password": "correct horse battery staple",
+  "salt_hex": "00112233445566778899aabbccddeeff",
+  "iterations": 210000,
+  "algorithm": "pbkdf2_sha256",
+  "digest_hex": "482822af9008db02d89c1e832851adfe0c8c2d20c7200565d7eecad875cf43c3",
+  "encoded": "pbkdf2_sha256$210000$00112233445566778899aabbccddeeff$482822af9008db02d89c1e832851adfe0c8c2d20c7200565d7eecad875cf43c3"
+}

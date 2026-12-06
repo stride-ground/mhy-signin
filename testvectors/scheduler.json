@@ -1,0 +1,39 @@
+{
+  "job_date": "2026-12-07",
+  "wave": "first",
+  "seed": "2026-12-07|first",
+  "slot_count": 90,
+  "earliest_index": 5,
+  "occupied_slots": [
+    10
+  ],
+  "account_ids": [
+    3,
+    1,
+    9,
+    4,
+    7
+  ],
+  "pseudo_random_order": [
+    7,
+    4,
+    1,
+    9,
+    3
+  ],
+  "assignments": {
+    "7": 25,
+    "4": 51,
+    "1": 37,
+    "9": 79,
+    "3": 5
+  },
+  "overflow": [],
+  "jitter_seconds": {
+    "3": 22,
+    "1": 31,
+    "9": 29,
+    "4": 34,
+    "7": 35
+  }
+}
