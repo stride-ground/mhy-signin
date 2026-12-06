@@ -81,6 +81,7 @@ func scanJob(row interface{ Scan(...any) error }) (ScheduleJob, error) {
 	var rs, re sql.NullString
 	err := row.Scan(&j.ID, &j.JobDate, &j.Wave, &j.AccountID, &slot, &j.ScheduledAt, &j.Status, &run, &parent, &rs, &re, &j.CreatedAt, &j.UpdatedAt)
 	j.SlotIndex = ni(slot)
+	j.SlotValid = slot.Valid
 	j.RunID = 0
 	if run.Valid {
 		j.RunID = run.Int64
@@ -92,20 +93,29 @@ func scanJob(row interface{ Scan(...any) error }) (ScheduleJob, error) {
 	j.ResultErrorType = ns(re)
 	return j, err
 }
-func (db *DB) UpsertScheduleJob(j ScheduleJob) (int64, error) {
-	now := Now()
-	res, err := db.Exec(`INSERT INTO schedule_jobs(job_date,wave,account_id,slot_index,scheduled_at,status,parent_job_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(job_date,wave,account_id) DO UPDATE SET slot_index=excluded.slot_index,scheduled_at=excluded.scheduled_at,updated_at=excluded.updated_at`, j.JobDate, j.Wave, j.AccountID, j.SlotIndex, j.ScheduledAt, j.Status, nullInt(int(j.ParentJobID)), now, now)
-	if err != nil {
-		return 0, err
+
+func slotValue(j ScheduleJob) any {
+	if !j.SlotValid {
+		return nil
 	}
-	id, _ := res.LastInsertId()
-	if id != 0 {
-		return id, nil
-	}
-	var out int64
-	err = db.QueryRow("SELECT id FROM schedule_jobs WHERE job_date=? AND wave=? AND account_id=?", j.JobDate, j.Wave, j.AccountID).Scan(&out)
-	return out, err
+	return j.SlotIndex
 }
+
+func (db *DB) InsertScheduleJob(j ScheduleJob) (int64, bool, error) {
+	now := Now()
+	res, err := db.Exec(`INSERT OR IGNORE INTO schedule_jobs(job_date,wave,account_id,slot_index,scheduled_at,status,run_id,parent_job_id,result_error_type,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, j.JobDate, j.Wave, j.AccountID, slotValue(j), j.ScheduledAt, j.Status, nullInt(int(j.RunID)), nullInt(int(j.ParentJobID)), nullString(j.ResultErrorType), now, now)
+	if err != nil {
+		return 0, false, err
+	}
+	var id int64
+	err = db.QueryRow("SELECT id FROM schedule_jobs WHERE job_date=? AND wave=? AND account_id=?", j.JobDate, j.Wave, j.AccountID).Scan(&id)
+	if err != nil {
+		return 0, false, err
+	}
+	affected, _ := res.RowsAffected()
+	return id, affected == 1, nil
+}
+
 func (db *DB) DueScheduleJobs(now string, limit int) ([]ScheduleJob, error) {
 	rows, err := db.Query("SELECT "+jobCols+" FROM schedule_jobs WHERE status='pending' AND scheduled_at<=? ORDER BY scheduled_at LIMIT ?", now, limit)
 	if err != nil {
@@ -141,6 +151,47 @@ func (db *DB) ListScheduleJobs(day string, limit int) ([]ScheduleJob, error) {
 	}
 	return out, rows.Err()
 }
+
+func (db *DB) ListScheduleJobsByStatus(status string, limit int) ([]ScheduleJob, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := db.Query("SELECT "+jobCols+" FROM schedule_jobs WHERE status=? ORDER BY scheduled_at LIMIT ?", status, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ScheduleJob{}
+	for rows.Next() {
+		j, e := scanJob(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+func (db *DB) ListUpcomingScheduleJobs(day string, limit int) ([]ScheduleJob, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := db.Query("SELECT "+jobCols+" FROM schedule_jobs WHERE job_date>=? ORDER BY scheduled_at LIMIT ?", day, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ScheduleJob{}
+	for rows.Next() {
+		j, e := scanJob(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
 func (db *DB) GetScheduleJob(id int64) (ScheduleJob, error) {
 	j, e := scanJob(db.QueryRow("SELECT "+jobCols+" FROM schedule_jobs WHERE id=?", id))
 	if errors.Is(e, sql.ErrNoRows) {

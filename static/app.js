@@ -484,7 +484,7 @@ async function loadSchedulerStatus() {
   ].join('');
   const rows = data.jobs || [];
   if (!rows.length) {
-    $('schedulerRows').innerHTML = '<tr><td colspan="5">今日还没有调度任务；服务会在窗口前自动规划。</td></tr>';
+    $('schedulerRows').innerHTML = '<tr><td colspan="5">当前没有待执行调度；服务会自动规划下一波。</td></tr>';
     return;
   }
   $('schedulerRows').innerHTML = rows.map((row) => {

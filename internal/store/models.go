@@ -120,6 +120,7 @@ type ScheduleJob struct {
 	AccountID       int64  `json:"account_id"`
 	DisplayName     string `json:"display_name,omitempty"`
 	SlotIndex       int    `json:"slot_index"`
+	SlotValid       bool   `json:"-"`
 	ScheduledAt     string `json:"scheduled_at"`
 	Status          string `json:"status"`
 	RunID           int64  `json:"run_id"`
