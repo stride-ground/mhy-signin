@@ -131,4 +131,5 @@
 - 日期：2026-12-06
 - 批准证据：用户明确要求把 issue/PR/CI/merge 写入约束，并写清密钥位置以避免远端操作权限/凭据混乱。
 - 决策：Git transport 使用 OpenSSH alias `github-yjp`（`github.com`、user `git`、identity file `~/.ssh/id_ed25519_yjp`）；GitHub API/PR/branch protection 使用 Windows Credential Manager 目标 `github-yjp` 中属于 `stride-ground` 的 token；`gh` CLI 当前登录账号不是凭据权威，不得静默使用其他账号或 token。
+- 约束区影响：本决策明确授权修改 `AGENTS.md` 约束区，把 issue/PR/CI/merge 流程和远端凭据权威写入核心不变量。
 - 影响：远端操作前必须确认凭据；凭据缺失、认证到错误账号或需要切换账号时停止并询问。token、私钥内容不得输出、复制或入库。
