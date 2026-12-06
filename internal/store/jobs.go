@@ -1,0 +1,161 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+)
+
+func (db *DB) CreateNotificationEvent(e NotificationEvent) (int64, error) {
+	res, err := db.Exec("INSERT INTO notification_events(account_id,event_type,recipient,status,subject,body,not_before,created_at) VALUES(?,?,?,?,?,?,?,?)", nullInt(int(e.AccountID)), e.EventType, e.Recipient, e.Status, e.Subject, e.Body, nullString(e.NotBefore), Now())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+func (db *DB) ListNotificationEvents(limit int) ([]NotificationEvent, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := db.Query("SELECT id,account_id,event_type,recipient,status,error_message_safe,subject,body,not_before,processed_at,created_at FROM notification_events ORDER BY id DESC LIMIT ?", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []NotificationEvent{}
+	for rows.Next() {
+		var e NotificationEvent
+		var aid sql.NullInt64
+		var em, nb, pa sql.NullString
+		if err := rows.Scan(&e.ID, &aid, &e.EventType, &e.Recipient, &e.Status, &em, &e.Subject, &e.Body, &nb, &pa, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		if aid.Valid {
+			e.AccountID = aid.Int64
+		}
+		e.ErrorMessageSafe = ns(em)
+		e.NotBefore = ns(nb)
+		e.ProcessedAt = ns(pa)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+func (db *DB) DueNotificationEvents(now string, limit int) ([]NotificationEvent, error) {
+	rows, err := db.Query("SELECT id,account_id,event_type,recipient,status,error_message_safe,subject,body,not_before,processed_at,created_at FROM notification_events WHERE status='pending' AND (not_before IS NULL OR not_before<=?) ORDER BY id LIMIT ?", now, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []NotificationEvent{}
+	for rows.Next() {
+		var e NotificationEvent
+		var aid sql.NullInt64
+		var em, nb, pa sql.NullString
+		if err := rows.Scan(&e.ID, &aid, &e.EventType, &e.Recipient, &e.Status, &em, &e.Subject, &e.Body, &nb, &pa, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		if aid.Valid {
+			e.AccountID = aid.Int64
+		}
+		e.ErrorMessageSafe = ns(em)
+		e.NotBefore = ns(nb)
+		e.ProcessedAt = ns(pa)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+func (db *DB) MarkNotificationEvent(id int64, status, errorMessage string) error {
+	_, err := db.Exec("UPDATE notification_events SET status=?,error_message_safe=?,processed_at=? WHERE id=?", status, nullString(errorMessage), Now(), id)
+	return err
+}
+func (db *DB) CountPendingNotifications() (int, error) {
+	var n int
+	err := db.QueryRow("SELECT COUNT(*) FROM notification_events WHERE status='pending'").Scan(&n)
+	return n, err
+}
+
+const jobCols = "id,job_date,wave,account_id,slot_index,scheduled_at,status,run_id,parent_job_id,result_status,result_error_type,created_at,updated_at"
+
+func scanJob(row interface{ Scan(...any) error }) (ScheduleJob, error) {
+	var j ScheduleJob
+	var slot, run, parent sql.NullInt64
+	var rs, re sql.NullString
+	err := row.Scan(&j.ID, &j.JobDate, &j.Wave, &j.AccountID, &slot, &j.ScheduledAt, &j.Status, &run, &parent, &rs, &re, &j.CreatedAt, &j.UpdatedAt)
+	j.SlotIndex = ni(slot)
+	j.RunID = 0
+	if run.Valid {
+		j.RunID = run.Int64
+	}
+	if parent.Valid {
+		j.ParentJobID = parent.Int64
+	}
+	j.ResultStatus = ns(rs)
+	j.ResultErrorType = ns(re)
+	return j, err
+}
+func (db *DB) UpsertScheduleJob(j ScheduleJob) (int64, error) {
+	now := Now()
+	res, err := db.Exec(`INSERT INTO schedule_jobs(job_date,wave,account_id,slot_index,scheduled_at,status,parent_job_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(job_date,wave,account_id) DO UPDATE SET slot_index=excluded.slot_index,scheduled_at=excluded.scheduled_at,updated_at=excluded.updated_at`, j.JobDate, j.Wave, j.AccountID, j.SlotIndex, j.ScheduledAt, j.Status, nullInt(int(j.ParentJobID)), now, now)
+	if err != nil {
+		return 0, err
+	}
+	id, _ := res.LastInsertId()
+	if id != 0 {
+		return id, nil
+	}
+	var out int64
+	err = db.QueryRow("SELECT id FROM schedule_jobs WHERE job_date=? AND wave=? AND account_id=?", j.JobDate, j.Wave, j.AccountID).Scan(&out)
+	return out, err
+}
+func (db *DB) DueScheduleJobs(now string, limit int) ([]ScheduleJob, error) {
+	rows, err := db.Query("SELECT "+jobCols+" FROM schedule_jobs WHERE status='pending' AND scheduled_at<=? ORDER BY scheduled_at LIMIT ?", now, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ScheduleJob{}
+	for rows.Next() {
+		j, e := scanJob(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+func (db *DB) ListScheduleJobs(day string, limit int) ([]ScheduleJob, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := db.Query("SELECT "+jobCols+" FROM schedule_jobs WHERE job_date=? ORDER BY scheduled_at LIMIT ?", day, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ScheduleJob{}
+	for rows.Next() {
+		j, e := scanJob(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+func (db *DB) GetScheduleJob(id int64) (ScheduleJob, error) {
+	j, e := scanJob(db.QueryRow("SELECT "+jobCols+" FROM schedule_jobs WHERE id=?", id))
+	if errors.Is(e, sql.ErrNoRows) {
+		return j, ErrNotFound
+	}
+	return j, e
+}
+func (db *DB) UpdateScheduleJobStatus(id int64, status string, runID int64, resultStatus, resultError string) error {
+	_, err := db.Exec("UPDATE schedule_jobs SET status=?,run_id=?,result_status=?,result_error_type=?,updated_at=? WHERE id=?", status, nullInt(int(runID)), nullString(resultStatus), nullString(resultError), Now(), id)
+	return err
+}
+func (db *DB) FirstWaveJob(day string, accountID int64) (ScheduleJob, error) {
+	j, e := scanJob(db.QueryRow("SELECT "+jobCols+" FROM schedule_jobs WHERE job_date=? AND wave='first' AND account_id=?", day, accountID))
+	if errors.Is(e, sql.ErrNoRows) {
+		return j, ErrNotFound
+	}
+	return j, e
+}

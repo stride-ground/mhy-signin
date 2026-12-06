@@ -1,0 +1,340 @@
+package web
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/stride-ground/mhy-signin/internal/notifier"
+	"github.com/stride-ground/mhy-signin/internal/sec"
+	"github.com/stride-ground/mhy-signin/internal/store"
+)
+
+func (s *Server) adminScheduler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, 405, "method not allowed")
+		return
+	}
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	writeJSON(w, 200, s.scheduler.Status())
+}
+func (s *Server) adminNotificationEvents(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, 405, "method not allowed")
+		return
+	}
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	status := r.URL.Query().Get("status")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	events, err := s.db.ListNotificationEvents(limit)
+	if err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	if status != "" {
+		filtered := []store.NotificationEvent{}
+		for _, e := range events {
+			if e.Status == status {
+				filtered = append(filtered, e)
+			}
+		}
+		events = filtered
+	}
+	writeJSON(w, 200, events)
+}
+func (s *Server) adminAuditLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, 405, "method not allowed")
+		return
+	}
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	logs, err := s.db.ListAuditLogs(limit)
+	if err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, logs)
+}
+
+func userOut(u store.WebUser) map[string]any {
+	return map[string]any{"id": u.ID, "username": u.Username, "role": u.Role, "enabled": u.Enabled, "created_at": u.CreatedAt, "last_login_at": nullable(u.LastLoginAt)}
+}
+func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/api/admin/users" {
+		writeError(w, 404, "not found")
+		return
+	}
+	sess, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		users, err := s.db.ListUsers()
+		if err != nil {
+			writeError(w, 500, err.Error())
+			return
+		}
+		out := []map[string]any{}
+		for _, u := range users {
+			out = append(out, userOut(u))
+		}
+		writeJSON(w, 200, out)
+	case http.MethodPost:
+		if !s.requireCSRF(w, r, sess) {
+			return
+		}
+		var in userCreateIn
+		if decodeJSON(r, &in) != nil || in.Username == "" || in.Password == "" {
+			writeError(w, 422, "请求格式不正确")
+			return
+		}
+		if in.Role == "" {
+			in.Role = "user"
+		}
+		if in.Role != "admin" && in.Role != "user" {
+			writeError(w, 422, "role 必须是 admin 或 user")
+			return
+		}
+		hash, err := sec.HashPassword(in.Password)
+		if err != nil {
+			writeError(w, 500, "密码哈希失败")
+			return
+		}
+		u, err := s.db.CreateUser(in.Username, hash, in.Role)
+		if err != nil {
+			writeError(w, 409, "用户名已存在")
+			return
+		}
+		s.audit(sess, r, "user.create", "user", fmtInt(u.ID), map[string]any{"username": u.Username, "role": u.Role})
+		writeJSON(w, 201, userOut(u))
+	default:
+		writeError(w, 405, "method not allowed")
+	}
+}
+func (s *Server) adminUserByID(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		writeError(w, 405, "method not allowed")
+		return
+	}
+	sess, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	id := idAt(r.URL.Path, "/api/admin/users/")
+	u, err := s.db.GetUser(id)
+	if err != nil {
+		writeError(w, 404, "用户不存在")
+		return
+	}
+	var in userPatchIn
+	if decodeJSON(r, &in) != nil {
+		writeError(w, 422, "请求格式不正确")
+		return
+	}
+	if in.Password != nil {
+		if *in.Password == "" {
+			writeError(w, 422, "password 不能为空")
+			return
+		}
+		hash, err := sec.HashPassword(*in.Password)
+		if err != nil {
+			writeError(w, 500, "密码哈希失败")
+			return
+		}
+		u.PasswordHash = hash
+	}
+	if in.Role != nil {
+		if *in.Role != "admin" && *in.Role != "user" {
+			writeError(w, 422, "role 必须是 admin 或 user")
+			return
+		}
+		u.Role = *in.Role
+	}
+	if in.Enabled != nil {
+		u.Enabled = *in.Enabled
+	}
+	if u.Username == sess.Username {
+		if in.Role != nil && u.Role != "admin" {
+			writeError(w, 409, "不能移除自己的管理员权限")
+			return
+		}
+		if in.Enabled != nil && !u.Enabled {
+			writeError(w, 409, "不能禁用自己")
+			return
+		}
+	}
+	enabled := u.Enabled
+	updated, err := s.db.PatchUser(id, u.PasswordHash, u.Role, &enabled)
+	if err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	s.audit(sess, r, "user.update", "user", fmtInt(id), map[string]any{"username": updated.Username})
+	writeJSON(w, 200, userOut(updated))
+}
+
+type notificationSettingsIn struct {
+	SMTPHost                       *string `json:"smtp_host"`
+	SMTPPort                       *int    `json:"smtp_port"`
+	SMTPUsername                   *string `json:"smtp_username"`
+	SMTPPassword                   *string `json:"smtp_password"`
+	SMTPFrom                       *string `json:"smtp_from"`
+	SMTPUseTLS                     *bool   `json:"smtp_use_tls"`
+	AdminNotifyEnabled             *bool   `json:"admin_notify_enabled"`
+	AdminNotifyEmail               *string `json:"admin_notify_email"`
+	AdminNotifyOnFailure           *bool   `json:"admin_notify_on_failure"`
+	AdminNotifyOnCaptcha           *bool   `json:"admin_notify_on_captcha"`
+	AdminNotifyOnCredentialExpired *bool   `json:"admin_notify_on_credential_expired"`
+	AdminNotifyDigest              *bool   `json:"admin_notify_digest"`
+	RateLimitMinutes               *int    `json:"rate_limit_minutes"`
+}
+
+func settingsOut(v store.NotificationSettings) map[string]any {
+	return map[string]any{"smtp_host": v.SMTPHost, "smtp_port": v.SMTPPort, "smtp_username": v.SMTPUsername, "smtp_from": v.SMTPFrom, "smtp_use_tls": v.SMTPUseTLS, "has_smtp_password": v.SMTPPasswordEnc != "", "admin_notify_enabled": v.AdminNotifyEnabled, "admin_notify_email": v.AdminNotifyEmail, "admin_notify_on_failure": v.AdminNotifyOnFailure, "admin_notify_on_captcha": v.AdminNotifyOnCaptcha, "admin_notify_on_credential_expired": v.AdminNotifyOnCredentialExpired, "admin_notify_digest": v.AdminNotifyDigest, "rate_limit_minutes": v.RateLimitMinutes}
+}
+func (s *Server) notificationSettings(w http.ResponseWriter, r *http.Request) {
+	sess, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	v, err := s.db.GetNotificationSettings()
+	if err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	if r.Method == http.MethodGet {
+		writeJSON(w, 200, settingsOut(v))
+		return
+	}
+	if r.Method != http.MethodPatch {
+		writeError(w, 405, "method not allowed")
+		return
+	}
+	if !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var in notificationSettingsIn
+	if decodeJSON(r, &in) != nil {
+		writeError(w, 422, "请求格式不正确")
+		return
+	}
+	if in.SMTPHost != nil {
+		v.SMTPHost = *in.SMTPHost
+	}
+	if in.SMTPPort != nil {
+		v.SMTPPort = *in.SMTPPort
+	}
+	if in.SMTPUsername != nil {
+		v.SMTPUsername = *in.SMTPUsername
+	}
+	if in.SMTPFrom != nil {
+		v.SMTPFrom = *in.SMTPFrom
+	}
+	if in.SMTPUseTLS != nil {
+		v.SMTPUseTLS = *in.SMTPUseTLS
+	}
+	if in.AdminNotifyEnabled != nil {
+		v.AdminNotifyEnabled = *in.AdminNotifyEnabled
+	}
+	if in.AdminNotifyEmail != nil {
+		v.AdminNotifyEmail = *in.AdminNotifyEmail
+	}
+	if in.AdminNotifyOnFailure != nil {
+		v.AdminNotifyOnFailure = *in.AdminNotifyOnFailure
+	}
+	if in.AdminNotifyOnCaptcha != nil {
+		v.AdminNotifyOnCaptcha = *in.AdminNotifyOnCaptcha
+	}
+	if in.AdminNotifyOnCredentialExpired != nil {
+		v.AdminNotifyOnCredentialExpired = *in.AdminNotifyOnCredentialExpired
+	}
+	if in.AdminNotifyDigest != nil {
+		v.AdminNotifyDigest = *in.AdminNotifyDigest
+	}
+	if in.RateLimitMinutes != nil {
+		if *in.RateLimitMinutes < 1 || *in.RateLimitMinutes > 10080 {
+			writeError(w, 422, "rate_limit_minutes 必须在 1-10080 之间")
+			return
+		}
+		v.RateLimitMinutes = *in.RateLimitMinutes
+	}
+	if in.SMTPPassword != nil {
+		if *in.SMTPPassword != "" {
+			enc, err := s.box.EncryptSecret(*in.SMTPPassword)
+			if err != nil {
+				writeError(w, 500, "密码加密失败")
+				return
+			}
+			v.SMTPPasswordEnc = enc
+		} else {
+			v.SMTPPasswordEnc = ""
+		}
+	}
+	updated, err := s.db.UpdateNotificationSettings(v)
+	if err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	s.audit(sess, r, "settings.notifications.update", "notification_settings", "1", map[string]any{})
+	writeJSON(w, 200, settingsOut(updated))
+}
+
+type digestTestIn struct {
+	Recipient string `json:"recipient"`
+}
+
+func (s *Server) notificationDigest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, 405, "method not allowed")
+		return
+	}
+	sess, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var in digestTestIn
+	_ = decodeJSON(r, &in)
+	if in.Recipient == "" {
+		writeError(w, 422, "recipient 不能为空")
+		return
+	}
+	v, _ := s.db.GetNotificationSettings()
+	subject, body := "自动签到日报（手动触发）", "这是手动触发的管理员日报测试。详细逐账号日报将在完整联调阶段对齐。"
+	err := notifier.SendEmail(v, decryptBox(s.box, v.SMTPPasswordEnc), in.Recipient, subject, body)
+	if err != nil {
+		writeError(w, 502, "邮件发送失败")
+		return
+	}
+	s.audit(sess, r, "settings.notifications.digest", "notification_settings", "1", map[string]any{"recipient": in.Recipient})
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+func (s *Server) notificationTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, 405, "method not allowed")
+		return
+	}
+	sess, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var in digestTestIn
+	if decodeJSON(r, &in) != nil || in.Recipient == "" {
+		writeError(w, 422, "recipient 不能为空")
+		return
+	}
+	v, _ := s.db.GetNotificationSettings()
+	err := notifier.SendEmail(v, decryptBox(s.box, v.SMTPPasswordEnc), in.Recipient, "mhy-signin 通知测试", "这是一封通知配置测试邮件。")
+	if err != nil {
+		writeError(w, 502, "邮件发送失败")
+		return
+	}
+	s.audit(sess, r, "settings.notifications.test", "notification_settings", "1", map[string]any{"recipient": in.Recipient})
+	writeJSON(w, 200, map[string]any{"ok": true})
+}

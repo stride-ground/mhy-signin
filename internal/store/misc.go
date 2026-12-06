@@ -1,0 +1,70 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+)
+
+func (db *DB) Audit(actor, action, targetType, targetID, ip, detailJSON string) error {
+	if detailJSON == "" {
+		detailJSON = "{}"
+	}
+	_, err := db.Exec("INSERT INTO audit_logs(actor,action,target_type,target_id,ip,created_at,detail_json_safe) VALUES(?,?,?,?,?,?,?)", actor, action, targetType, targetID, ip, Now(), detailJSON)
+	return err
+}
+
+func (db *DB) ListAuditLogs(limit int) ([]AuditLog, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := db.Query("SELECT id,actor,action,target_type,target_id,ip,created_at,detail_json_safe FROM audit_logs ORDER BY id DESC LIMIT ?", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AuditLog{}
+	for rows.Next() {
+		var a AuditLog
+		if err := rows.Scan(&a.ID, &a.Actor, &a.Action, &a.TargetType, &a.TargetID, &a.IP, &a.CreatedAt, &a.DetailJSONSafe); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+const loginCols = "id,flow,ticket,status,qr_url,device_id,credentials_enc_json,display_name,created_by,result_account_id,error_message_safe,created_at,expires_at"
+
+func scanLogin(row interface{ Scan(...any) error }) (LoginSession, error) {
+	var s LoginSession
+	var rid sql.NullInt64
+	var em, exp sql.NullString
+	err := row.Scan(&s.ID, &s.Flow, &s.Ticket, &s.Status, &s.QRURL, &s.DeviceID, &s.CredentialsEncJSON, &s.DisplayName, &s.CreatedBy, &rid, &em, &s.CreatedAt, &exp)
+	s.ResultAccountID = 0
+	if rid.Valid {
+		s.ResultAccountID = rid.Int64
+	}
+	s.ErrorMessageSafe = ns(em)
+	s.ExpiresAt = ns(exp)
+	return s, err
+}
+
+func (db *DB) CreateLoginSession(s LoginSession) (LoginSession, error) {
+	res, err := db.Exec("INSERT INTO login_sessions(flow,ticket,status,qr_url,device_id,credentials_enc_json,display_name,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)", s.Flow, s.Ticket, s.Status, s.QRURL, s.DeviceID, s.CredentialsEncJSON, s.DisplayName, s.CreatedBy, Now(), nullString(s.ExpiresAt))
+	if err != nil {
+		return s, err
+	}
+	id, _ := res.LastInsertId()
+	return db.GetLoginSession(id)
+}
+func (db *DB) GetLoginSession(id int64) (LoginSession, error) {
+	s, err := scanLogin(db.QueryRow("SELECT "+loginCols+" FROM login_sessions WHERE id=?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, ErrNotFound
+	}
+	return s, err
+}
+func (db *DB) UpdateLoginSession(s LoginSession) error {
+	_, err := db.Exec("UPDATE login_sessions SET ticket=?,status=?,qr_url=?,device_id=?,credentials_enc_json=?,display_name=?,created_by=?,result_account_id=?,error_message_safe=?,expires_at=? WHERE id=?", s.Ticket, s.Status, s.QRURL, s.DeviceID, s.CredentialsEncJSON, s.DisplayName, s.CreatedBy, nullInt(int(s.ResultAccountID)), nullString(s.ErrorMessageSafe), nullString(s.ExpiresAt), s.ID)
+	return err
+}

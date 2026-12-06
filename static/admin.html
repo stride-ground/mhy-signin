@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>管理员设置 - 米游社签到管理</title>
+  <link rel="stylesheet" href="/static/styles.css?v=scheduler-1">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <h1>管理员设置</h1>
+        <p>SMTP、管理员通知和登录用户管理</p>
+      </div>
+      <nav id="mainNav" class="topnav hidden" aria-label="主导航">
+        <a href="/" id="navSignin">签到管理</a>
+        <a href="/admin" id="navAdmin" class="hidden">管理员设置</a>
+      </nav>
+      <div class="session-tools">
+        <span id="sessionBadge" class="badge off hidden"></span>
+        <button id="logoutBtn" class="secondary hidden">退出登录</button>
+      </div>
+    </header>
+
+    <section id="loginPanel" class="card narrow hidden">
+      <h2>登录</h2>
+      <form id="loginForm">
+        <label>用户名
+          <input id="loginUsername" autocomplete="username" required>
+        </label>
+        <label>密码
+          <input id="loginPassword" type="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit">登录</button>
+      </form>
+    </section>
+
+    <section id="appPanel" class="hidden">
+      <div id="adminView" class="hidden">
+        <div class="grid two">
+          <section class="card">
+            <h2>SMTP 与管理员通知</h2>
+            <p class="muted">仅管理员可见和修改；普通用户只能配置自己账号的通知邮箱。</p>
+            <form id="notificationForm" class="grid two compact">
+              <label>SMTP Host
+                <input id="smtpHost" placeholder="smtp.example.com">
+              </label>
+              <label>端口
+                <input id="smtpPort" type="number" value="465" min="1" max="65535">
+              </label>
+              <label>用户名
+                <input id="smtpUsername">
+              </label>
+              <label>密码/授权码
+                <input id="smtpPassword" type="password" placeholder="留空表示不修改">
+              </label>
+              <label>发件人
+                <input id="smtpFrom" placeholder="bot@example.com">
+              </label>
+              <label class="checkline"><input id="smtpUseTls" type="checkbox" checked> 启用 TLS/SSL</label>
+              <label class="checkline"><input id="adminNotifyEnabled" type="checkbox"> 同步通知管理员</label>
+              <label>管理员邮箱
+                <input id="adminNotifyEmail" type="email">
+              </label>
+              <label>限流分钟数
+                <input id="rateLimitMinutes" type="number" value="360" min="1" max="10080">
+              </label>
+              <label class="checkline"><input id="adminNotifyFailure" type="checkbox" checked> 失败同步</label>
+              <label class="checkline"><input id="adminNotifyCaptcha" type="checkbox" checked> 验证码同步</label>
+              <label class="checkline"><input id="adminNotifyCredential" type="checkbox" checked> 凭据失效同步</label>
+              <label class="checkline"><input id="adminNotifyDigest" type="checkbox"> 每日摘要</label>
+              <label>测试收件人
+                <input id="testRecipient" type="email">
+              </label>
+              <div class="actions span-all">
+                <button type="submit">保存通知设置</button>
+                <button type="button" id="sendTestEmail" class="secondary">发送测试邮件</button>
+                <button type="button" id="sendDigestEmail" class="secondary">发送每日摘要</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="card">
+            <h2>登录用户管理</h2>
+            <p class="muted">管理员创建普通用户或额外管理员；不能禁用/降级最后一个启用的管理员。</p>
+            <form id="userForm" class="grid three compact">
+              <label>用户名
+                <input id="newUsername" required maxlength="64" autocomplete="off">
+              </label>
+              <label>初始密码
+                <input id="newUserPassword" type="password" required minlength="8" autocomplete="new-password">
+              </label>
+              <label>角色
+                <select id="newUserRole">
+                  <option value="user" selected>用户</option>
+                  <option value="admin">管理员</option>
+                </select>
+              </label>
+              <div class="actions span-all">
+                <button type="submit">创建登录用户</button>
+              </div>
+            </form>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>用户名</th>
+                    <th>角色</th>
+                    <th>状态</th>
+                    <th>最近登录</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="userRows"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <section class="card">
+          <div class="section-title">
+            <h2>自动调度状态</h2>
+            <button type="button" id="refreshSchedulerStatus" class="secondary">刷新</button>
+          </div>
+          <p class="muted">第一波 04:30-06:00 按分钟格伪随机错开；可重试失败在 06:30-08:30 重试一次；通知邮件最早 08:45 后每分钟最多一封。</p>
+          <div id="schedulerSummary" class="badges"></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>波次</th><th>账号</th><th>计划时间</th><th>状态</th><th>结果</th></tr></thead>
+              <tbody id="schedulerRows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-title">
+            <h2>用户行为审计</h2>
+            <div><label class="checkline"><input id="showReadAudit" type="checkbox"> 显示查询/登录</label><button type="button" id="refreshAuditLogs" class="secondary">刷新</button></div>
+          </div>
+          <p class="muted">重点展示账号和登录用户的增删改操作；查询/登录也会记录，但默认折叠。</p>
+          <div class="table-wrap"><table><thead><tr><th>时间</th><th>用户</th><th>操作</th><th>对象</th><th>IP</th><th>摘要</th></tr></thead><tbody id="auditRows"></tbody></table></div>
+        </section>
+
+        <section class="card">
+          <div class="section-title">
+            <h2>通知发送记录</h2>
+            <button type="button" id="refreshNotificationEvents" class="secondary">刷新</button>
+          </div>
+          <p class="muted">展示最近的失败、验证码、凭据失效和测试/系统通知投递结果。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>时间</th><th>账号</th><th>事件</th><th>收件人</th><th>状态</th><th>错误</th></tr></thead>
+              <tbody id="notificationEventRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <div id="toast" class="toast hidden"></div>
+  </main>
+  <script src="/static/app.js?v=scheduler-1" defer></script>
+</body>
+</html>

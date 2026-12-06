@@ -1,0 +1,131 @@
+package store
+
+type WebUser struct {
+	ID           int64  `json:"id"`
+	Username     string `json:"username"`
+	PasswordHash string `json:"-"`
+	Role         string `json:"role"`
+	Enabled      bool   `json:"enabled"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
+	LastLoginAt  string `json:"last_login_at"`
+}
+
+type Account struct {
+	ID                        int64
+	DisplayName               string
+	CreatedBy                 string
+	Enabled                   bool
+	UID                       string
+	STUID                     string
+	MID                       string
+	CNCookieEnc               string
+	STokenEnc                 string
+	OSCookieEnc               string
+	CloudTokensEncJSON        string
+	CloudTokenKeys            string
+	DeviceJSON                string
+	TaskConfigJSON            string
+	NotifyEmailEnabled        bool
+	NotifyEmail               string
+	NotifyOnFailure           bool
+	NotifyOnCaptcha           bool
+	NotifyOnCredentialExpired bool
+	NotifyOnSuccess           bool
+	CreatedAt                 string
+	UpdatedAt                 string
+	LastLoginAt               string
+	LastRunAt                 string
+	LastStatus                string
+	LastErrorType             string
+}
+
+type RunRecord struct {
+	ID               int64
+	AccountID        int64
+	Status           string
+	SummaryJSON      string
+	ErrorType        string
+	ErrorMessageSafe string
+	OutputTailSafe   string
+	StartedAt        string
+	FinishedAt       string
+	DurationMS       int
+	TriggerType      string
+}
+
+type NotificationSettings struct {
+	SMTPHost                       string
+	SMTPPort                       int
+	SMTPUsername                   string
+	SMTPPasswordEnc                string
+	SMTPUseTLS                     bool
+	SMTPFrom                       string
+	AdminNotifyEnabled             bool
+	AdminNotifyEmail               string
+	AdminNotifyOnFailure           bool
+	AdminNotifyOnCaptcha           bool
+	AdminNotifyOnCredentialExpired bool
+	AdminNotifyDigest              bool
+	RateLimitMinutes               int
+	UpdatedAt                      string
+}
+
+type LoginSession struct {
+	ID                 int64
+	Flow               string
+	Ticket             string
+	Status             string
+	QRURL              string
+	DeviceID           string
+	CredentialsEncJSON string
+	DisplayName        string
+	CreatedBy          string
+	ResultAccountID    int64
+	ErrorMessageSafe   string
+	CreatedAt          string
+	ExpiresAt          string
+}
+
+type AuditLog struct {
+	ID             int64  `json:"id"`
+	Actor          string `json:"actor"`
+	Action         string `json:"action"`
+	TargetType     string `json:"target_type"`
+	TargetID       string `json:"target_id"`
+	IP             string `json:"ip"`
+	CreatedAt      string `json:"created_at"`
+	DetailJSONSafe string `json:"detail"`
+}
+
+type NotificationEvent struct {
+	ID                 int64  `json:"id"`
+	AccountID          int64  `json:"account_id"`
+	AccountDisplayName string `json:"account_display_name,omitempty"`
+	EventType          string `json:"event_type"`
+	Recipient          string `json:"recipient"`
+	Status             string `json:"status"`
+	ErrorMessageSafe   string `json:"error_message_safe"`
+	Subject            string `json:"-"`
+	Body               string `json:"-"`
+	NotBefore          string `json:"not_before"`
+	ProcessedAt        string `json:"processed_at"`
+	CreatedAt          string `json:"created_at"`
+}
+
+type ScheduleJob struct {
+	ID              int64  `json:"id"`
+	JobDate         string `json:"job_date"`
+	Wave            string `json:"wave"`
+	AccountID       int64  `json:"account_id"`
+	DisplayName     string `json:"display_name,omitempty"`
+	SlotIndex       int    `json:"slot_index"`
+	ScheduledAt     string `json:"scheduled_at"`
+	Status          string `json:"status"`
+	RunID           int64  `json:"run_id"`
+	ParentJobID     int64  `json:"parent_job_id"`
+	ResultStatus    string `json:"result_status"`
+	ResultErrorType string `json:"result_error_type"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
+}

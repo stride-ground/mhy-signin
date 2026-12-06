@@ -35,3 +35,7 @@ __pycache__/
 *.swp
 Thumbs.db
 .DS_Store
+
+# 本地构建产物
+/build/
+server.pid
