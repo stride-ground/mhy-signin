@@ -2,7 +2,7 @@
 
 ## 当前快照
 
-- 阶段：Go v1 主要功能已在 `feat/full-implementation` 完成首版实现并做过受控真实冒烟；仍在完整联调前。
+- 阶段：Go v1 首版已合并进 `main`；调度自动规划与 WebUI 下次执行时间可见性正在 `fix/scheduler-visibility` 修复验证；仍在完整联调前。
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
@@ -23,9 +23,10 @@
 
 ## 验证快照
 
-时间：2026-12-06 15:25（Asia/Shanghai），本机 Windows 工作区。
+时间：2026-12-06 17:05（Asia/Shanghai），本机 Windows 工作区。
 
 - 本仓库：`go test ./...` 与 `go vet ./...` 通过；Windows 与 Linux/amd64 binary 均可构建。
+- 调度修复验证：`internal/sched` 新增注入时间测试，覆盖下午新增账号自动规划到次日、窗口前增量新增账号、成功 job 归档为 `succeeded`、可重试失败生成 `retry` pending job；`go test ./internal/sched` 通过。
 - 受控真实冒烟：使用复制到仓库外的真实 `.env`/SQLite 设置启动服务；登录、账号列表、凭据校验、App-BBS QR 创建与 PNG 接口成功；触发一个真实账号手动签到，运行记录为 `success`，约 52 秒，输出不含 Cookie/SToken 明文标记。完整联调尚未执行。
 - 本机 Go 工具链检查：`go version go1.25.10 windows/amd64`。
 - Python 参照 fork 复验：`uv run pytest` 结果为 77 passed，2 warnings，耗时约 15.5 秒。

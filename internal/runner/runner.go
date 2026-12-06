@@ -112,13 +112,16 @@ func (m *Manager) execute(runID int64) {
 	duration := int(time.Since(started) / time.Millisecond)
 	_ = m.db.FinishRun(runID, status, string(summaryBytes), errorType, message, message, duration)
 	_ = m.db.MarkAccountRun(account.ID, status, errorType)
-	m.queueRunNotification(account, run.TriggerType, status, errorType, message)
+	if run.TriggerType == "manual" {
+		m.queueRunNotification(account, run.TriggerType, status, errorType, message)
+	}
+}
+
+func (m *Manager) QueueRunNotification(account store.Account, trigger, status, errorType, message string) {
+	m.queueRunNotification(account, trigger, status, errorType, message)
 }
 
 func (m *Manager) queueRunNotification(account store.Account, trigger, status, errorType, message string) {
-	if trigger != "manual" && trigger != "auto" && trigger != "retry" {
-		return
-	}
 	settings, err := m.db.GetNotificationSettings()
 	if err != nil {
 		return
