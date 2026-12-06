@@ -143,3 +143,13 @@
 - 决策：GitHub PR、issue、CI 查询、merge、branch protection、release 等非 Git transport 操作必须使用 Windows Credential Manager 目标 `github-yjp` 中属于 `stride-ground` 的 token + HTTPS REST API；禁止使用 `gh` CLI 执行这些操作。
 - 约束区影响：本决策明确授权修改 `AGENTS.md` 约束区中的远端传输约定和远端凭据权威表述。
 - 影响：执行 API 操作前可先调用 `/user` 验证 login；若不是 `stride-ground`，停止并询问。token 只能短时存在于内存，不得打印、复制入库、写入 remote URL、issue/PR/log。
+
+### D-0018：编辑既有账号时允许扫码重新授权并直接绑定该账号
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确指出“编辑配置时缺少二维码登录，如果原配置登录失效的，无法通过二维码重新授权”，要求在编辑配置中提供二维码重新授权能力。
+- 决策：扫码登录会话创建时允许携带 `account_id`，`login_sessions` 新增 `bind_account_id` 列记录绑定意图；扫码确认后若存在绑定意图，凭据（国服 Cookie、SToken、uid/stuid/mid）直接加密写入该既有账号，不再按展示名 upsert，也不创建新账号；未携带 `account_id` 时保持原有按展示名创建/覆盖语义。绑定目标账号不存在时创建会话返回 404；确认时目标已被删除则不写入并给出安全错误提示。
+- 边界：扫码绑定在确认时立即生效，不经过编辑表单的“保存修改”与“确认更改凭据”勾选；UI 必须明示该覆盖语义并回显扫码 UID 供用户核对是否扫错账号。本决策只覆盖国服扫码凭据重授权，不改变凭据显式确认、串行签到和 App-BBS 唯一通道等既有约束。
+- 影响：数据库 migration 为既有 `login_sessions` 表追加 `bind_account_id` 列（`ALTER TABLE`，可重复执行）；前端编辑模式重新展示扫码面板并切换为重新授权语义。
+

@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"github.com/stride-ground/mhy-signin/internal/auth"
 	"net/http"
 	"strings"
 	"time"
@@ -31,18 +32,30 @@ func (s *Server) qrCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 422, "当前版本只支持 app_bbs 扫码通道")
 		return
 	}
+	var bindAccountID int64
+	if in.AccountID != 0 {
+		if _, err := s.db.GetAccount(in.AccountID); err != nil {
+			writeError(w, 404, "要绑定的账号不存在")
+			return
+		}
+		bindAccountID = in.AccountID
+	}
+	if bindAccountID == 0 && strings.TrimSpace(in.DisplayName) == "" {
+		writeError(w, 422, "缺少展示名或绑定账号")
+		return
+	}
 	deviceID := qrlogin.NewDeviceID()
 	ticket, qrURL, msg, err := s.qr.CreateQR(in.Flow, deviceID)
 	if err != nil {
 		writeError(w, 502, "二维码创建失败："+msg)
 		return
 	}
-	ls, err := s.db.CreateLoginSession(store.LoginSession{Flow: in.Flow, Ticket: ticket, Status: "created", QRURL: qrURL, DeviceID: deviceID, DisplayName: strings.TrimSpace(in.DisplayName), CreatedBy: sess.Username, ExpiresAt: time.Now().Add(10 * time.Minute).UTC().Format("2006-01-02T15:04:05.999999+00:00")})
+	ls, err := s.db.CreateLoginSession(store.LoginSession{Flow: in.Flow, Ticket: ticket, Status: "created", QRURL: qrURL, DeviceID: deviceID, DisplayName: strings.TrimSpace(in.DisplayName), CreatedBy: sess.Username, BindAccountID: bindAccountID, ExpiresAt: time.Now().Add(10 * time.Minute).UTC().Format("2006-01-02T15:04:05.999999+00:00")})
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
-	s.audit(sess, r, "qr.create", "login_session", fmtInt(ls.ID), map[string]any{"flow": in.Flow})
+	s.audit(sess, r, "qr.create", "login_session", fmtInt(ls.ID), map[string]any{"flow": in.Flow, "bind_account_id": bindAccountID})
 	writeJSON(w, 201, map[string]any{"session_id": ls.ID, "flow": ls.Flow, "qr_url": ls.QRURL, "status": ls.Status})
 }
 
@@ -64,7 +77,7 @@ func (s *Server) qrSubroutes(w http.ResponseWriter, r *http.Request) {
 }
 
 func qrStatusOut(sess store.LoginSession, message string, keys []string, uid string) map[string]any {
-	return map[string]any{"session_id": sess.ID, "status": sess.Status, "message": message, "credential_keys": keys, "uid": uid}
+	return map[string]any{"session_id": sess.ID, "status": sess.Status, "message": message, "credential_keys": keys, "uid": uid, "account_id": sess.ResultAccountID, "bind_account_id": sess.BindAccountID}
 }
 
 func (s *Server) qrStatus(w http.ResponseWriter, r *http.Request, id int64) {
@@ -119,10 +132,20 @@ func (s *Server) qrStatus(w http.ResponseWriter, r *http.Request, id int64) {
 		if v, ok := result.UserInfo["aid"].(string); ok {
 			uid = v
 		}
-		if ls.DisplayName != "" {
+		if ls.BindAccountID != 0 {
+			accountID, bindErr := s.bindQRAccount(ls, cookies, result.UserInfo)
+			if accountID != 0 {
+				ls.ResultAccountID = accountID
+				s.auditQRCredentialWrite(r, ls, accountID, "qr.rebind")
+			}
+			if bindErr != "" {
+				ls.ErrorMessageSafe = bindErr
+			}
+		} else if ls.DisplayName != "" {
 			accountID := s.upsertQRAccount(ls, cookies, result.UserInfo)
 			if accountID != 0 {
 				ls.ResultAccountID = accountID
+				s.auditQRCredentialWrite(r, ls, accountID, "qr.upsert")
 			}
 		}
 	}
@@ -130,7 +153,17 @@ func (s *Server) qrStatus(w http.ResponseWriter, r *http.Request, id int64) {
 	writeJSON(w, 200, qrStatusOut(ls, ls.ErrorMessageSafe, keys, uid))
 }
 
-func (s *Server) upsertQRAccount(ls store.LoginSession, cookies map[string]string, userInfo map[string]any) int64 {
+func (s *Server) auditQRCredentialWrite(r *http.Request, ls store.LoginSession, accountID int64, action string) {
+	a, err := s.db.GetAccount(accountID)
+	detail := map[string]any{"login_session_id": ls.ID, "via": "scan_confirm"}
+	if err == nil {
+		detail["display_name"] = a.DisplayName
+	}
+	b, _ := json.Marshal(detail)
+	_ = s.db.Audit(ls.CreatedBy, action, "account", fmtInt(accountID), auth.ClientIP(r), string(b))
+}
+
+func qrCredentials(cookies map[string]string, userInfo map[string]any) credentialsIn {
 	cookie := qrlogin.FormatAccountCookie(cookies)
 	stoken := cookies["stoken_v2"]
 	if stoken == "" {
@@ -147,11 +180,15 @@ func (s *Server) upsertQRAccount(ls store.LoginSession, cookies map[string]strin
 	if mid == "" {
 		mid = cookies["account_mid_v2"]
 	}
+	return credentialsIn{CNCookie: &cookie, SToken: &stoken, UID: &uid, STUID: &uid, MID: &mid}
+}
+
+func (s *Server) upsertQRAccount(ls store.LoginSession, cookies map[string]string, userInfo map[string]any) int64 {
 	a, err := s.db.GetAccountByDisplayName(ls.DisplayName)
 	if err != nil {
 		a = store.Account{DisplayName: ls.DisplayName, CreatedBy: ls.CreatedBy, Enabled: true, DeviceJSON: jsonMarshal(DefaultDevice()), TaskConfigJSON: jsonMarshal(DefaultTaskConfig()), NotifyOnFailure: true, NotifyOnCaptcha: true, NotifyOnCredentialExpired: true}
 	}
-	creds := credentialsIn{CNCookie: &cookie, SToken: &stoken, UID: &uid, STUID: &uid, MID: &mid}
+	creds := qrCredentials(cookies, userInfo)
 	if err := applyCredentials(s.box, &a, &creds); err != nil {
 		return 0
 	}
@@ -167,6 +204,22 @@ func (s *Server) upsertQRAccount(ls store.LoginSession, cookies map[string]strin
 		return created.ID
 	}
 	return 0
+}
+
+func (s *Server) bindQRAccount(ls store.LoginSession, cookies map[string]string, userInfo map[string]any) (int64, string) {
+	a, err := s.db.GetAccount(ls.BindAccountID)
+	if err != nil {
+		return 0, "扫码确认成功，但目标账号已被删除，凭据未写入"
+	}
+	creds := qrCredentials(cookies, userInfo)
+	if err := applyCredentials(s.box, &a, &creds); err != nil {
+		return 0, "凭据加密失败"
+	}
+	updated, err := s.db.UpdateAccount(a)
+	if err != nil {
+		return 0, "凭据保存失败"
+	}
+	return updated.ID, ""
 }
 func stringValue(v any) string { s, _ := v.(string); return s }
 
