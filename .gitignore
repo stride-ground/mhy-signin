@@ -10,6 +10,10 @@
 *.out
 vendor/
 
+# Python 治理脚本缓存（仅仓库检查使用）
+__pycache__/
+*.py[cod]
+
 # 秘密信息与本地配置（任何情况下不进仓库）
 .env
 .env.*

@@ -1,0 +1,105 @@
+# 测试计划
+
+## 测试原则
+
+- 安全关键行为必须有自动化测试：加密落库、API 不回显秘密、SMTP 密码加密、CSRF、通知脱敏。
+- 不使用真实米哈游账号做默认自动化测试；真实扫码/签到验证只能作为人工 smoke test。
+- 失败通知测试不得连接真实邮件服务器。
+- Python 版 pytest 套件是行为参照，不是直接运行依赖；Go 版需要用测试向量和 Go test 锁定语义。
+- 第一版签到位移只覆盖米游社社区签到和国服游戏签到；延期模块不得被误报为已执行。
+
+## 阶段 0：测试向量
+
+先用 Python 参照实现生成并固定以下测试向量：
+
+| 编号 | 场景 | 关键断言 |
+|---|---|---|
+| T-0001 | Fernet 单密钥加密/解密 | Go 解密 Python token；Go 加密结果可被 Python 解密；格式为 0x80 + timestamp + IV + ciphertext + HMAC |
+| T-0002 | Fernet key ring | 加密永远使用第一个 key；旧 key 密文仍可解密 |
+| T-0003 | PBKDF2 密码哈希 | `pbkdf2_sha256$210000$salt_hex$digest_hex` 与 Python 样例一致 |
+| T-0004 | Cookie alias 同步与排序 | `_v2` 别名同步、 `_COOKIE_ORDER` 顺序和末尾分号语义一致 |
+| T-0005 | DS 签名 | web/x6/passport 三类 salt、body/query 字节和时间戳/nonce 固定时输出一致 |
+| T-0006 | passport exchange 请求体 | JSON key 顺序、字节内容、DS header 与参照一致 |
+| T-0007 | 调度分钟格 | 同一日期/波次/账号集合得到相同伪随机顺序；分钟格唯一且在窗口内 |
+| T-0008 | 通知文案 | 用户简版/管理员详版分层，且不包含秘密值 |
+
+## 自动化测试范围
+
+### 1. crypto/security
+
+- `enc:v1:` 信封校验；
+- 错误 key 解密失败；
+- key ring 解密旧 key；
+- 输出脱敏；
+- session 签名、CSRF 常时间比较。
+
+### 2. store/repository
+
+- SQLite schema 创建与幂等 migration；
+- 读取 Python 版 schema fixture；
+- 账号凭据加密落库；
+- 展示名唯一性语义；
+- 凭据编辑显式确认；
+- 云游戏 Token 状态能存储但第一版不执行云游戏。
+
+### 3. Web API
+
+- 未登录不可访问账号 API；
+- 普通用户不可访问管理员 API；
+- CSRF 缺失不可写；
+- 账号 CRUD、运行记录、审计、通知设置的语义兼容；
+- 422/400/403 等错误状态码满足前端依赖，不要求 FastAPI 错误 body 字节级一致。
+
+### 4. YAML 批量导入
+
+- 需要登录和 CSRF；
+- 每批最多 50 个文件、单个文件最大 256 KiB UTF-8；
+- 服务端按提交顺序逐项处理，单项失败不阻止后续项；
+- 默认拒绝同名覆盖，显式确认后按替换语义更新；
+- API 响应和审计日志不包含 YAML 原文、Cookie、SToken 或 Token；
+- YAML 解析错误不回显原文片段；
+- 国际服/云游戏/网页活动配置被导入或警告的语义必须明确测试，不得表现为已支持执行。
+
+### 5. 扫码登录
+
+- QR 创建/确认状态解析；
+- App-BBS 产品身份使用 `bll8iq97cem8` / client_type `2` / `bbs_cn`，但走 app endpoint；
+- SToken V2 exchange 补齐 LToken/CookieToken；
+- 确认后自动建号且不 echo secret；
+- 不实现旧 HYPContainer `flow=app` 和 Web flow。
+
+### 6. 签到 runtime
+
+- 米游社社区任务HTTP 请求、重试、随机 sleep 注入点；
+- 国服游戏签到请求、DS 签名、cookie header；
+- 凭据刷新回写；
+- `StokenError`/`CookieError` 破坏性占位符不覆盖 Web 凭据；
+- 触发验证码时产生结构化 captcha 状态；
+- 不使用真实服务器做默认测试，外部 HTTP 全部可注入/fake。
+
+### 7. runner/scheduler/notifier
+
+- runner 单 worker 串行；
+- 手动/调度触发写 run_records；
+- 第一波 04:30-06:00 持久化规划且不重复规划；
+- failure/partial 自动安排一次 06:30-08:30 重试；
+- credential_expired/captcha 不重试；
+- 重试成功不发送第一波失败通知；
+- 签到事件邮件最早 08:45 后投递，最多每分钟一封；
+- 管理员每日摘要只在邮件窗口后排队一次。
+
+## 人工/真实环境验证
+
+以下场景不能由普通自动化测试替代：
+
+- 真实米游社 App-BBS 扫码闭环；
+- 真实 SToken 换 LToken/CookieToken；
+- 真实账号米游社社区签到和国服游戏签到；
+- 真实凭据刷新回写；
+- 至少一个真实每日自动调度窗口；
+- 真实 SMTP 服务发送邮件；
+- nginx HTTPS 反向代理后的 session cookie 行为。
+
+## 验收证据
+
+本地验证结果写入 [PROJECT_STATUS](PROJECT_STATUS.md)，并注明命令、时间和限制。CI 结果以 GitHub Actions 页面为准，不把“当前 CI 状态”写成仓库内静态事实。

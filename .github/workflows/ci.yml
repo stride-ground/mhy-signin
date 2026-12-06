@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - main
+      - 'feat/**'
+      - 'fix/**'
+      - 'docs/**'
+      - 'chore/**'
+      - 'ci/**'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Compile governance scripts
+        run: python -m py_compile scripts/*.py
+
+      - name: Scan for high-confidence secrets
+        run: python scripts/check_secrets.py .
+
+      - name: Check Markdown local links
+        run: python scripts/check_markdown_links.py .
+
+      - name: Check document authority registry
+        run: python scripts/check_doc_authority.py
+
+      - name: Check project status time semantics
+        run: python scripts/check_project_status.py --require-sections
+
+      - name: Check document lifecycle consistency
+        run: python scripts/check_doc_lifecycle.py
+
+      - name: Check commit messages
+        run: python scripts/check_commit_messages.py --git-range origin/main..HEAD --repo . --allow-ai-attribution
+
+      - name: Check AGENTS constraint mutations
+        run: python scripts/check_agents_mutation.py --base main
+
+      - name: Check Go implementation when present
+        shell: bash
+        run: |
+          if [ -f go.mod ]; then
+            gofmt -l .
+            test -z "$(gofmt -l .)"
+            go test ./...
+            go vet ./...
+            GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin
+          else
+            echo "go.mod not present; skipping Go checks"
+          fi
