@@ -133,3 +133,13 @@
 - 决策：Git transport 使用 OpenSSH alias `github-yjp`（`github.com`、user `git`、identity file `~/.ssh/id_ed25519_yjp`）；GitHub API/PR/branch protection 使用 Windows Credential Manager 目标 `github-yjp` 中属于 `stride-ground` 的 token；`gh` CLI 当前登录账号不是凭据权威，不得静默使用其他账号或 token。
 - 约束区影响：本决策明确授权修改 `AGENTS.md` 约束区，把 issue/PR/CI/merge 流程和远端凭据权威写入核心不变量。
 - 影响：远端操作前必须确认凭据；凭据缺失、认证到错误账号或需要切换账号时停止并询问。token、私钥内容不得输出、复制或入库。
+
+
+### D-0017：GitHub API/PR 操作禁止使用 `gh` CLI
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确指出“gh 登录不是这个账号”，要求“文档写清楚 PR 等不要使用 gh 用 https”。
+- 决策：GitHub PR、issue、CI 查询、merge、branch protection、release 等非 Git transport 操作必须使用 Windows Credential Manager 目标 `github-yjp` 中属于 `stride-ground` 的 token + HTTPS REST API；禁止使用 `gh` CLI 执行这些操作。
+- 约束区影响：本决策明确授权修改 `AGENTS.md` 约束区中的远端传输约定和远端凭据权威表述。
+- 影响：执行 API 操作前可先调用 `/user` 验证 login；若不是 `stride-ground`，停止并询问。token 只能短时存在于内存，不得打印、复制入库、写入 remote URL、issue/PR/log。
