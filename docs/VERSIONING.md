@@ -22,4 +22,4 @@
 - 外部 `static/` 目录；
 - `.env.example` 和部署文档。
 
-是否需要 GitHub Release、压缩包、校验和或自动发布流水线，尚未批准。
+GitHub Release、压缩包和校验和流程见 [RELEASE](RELEASE.md)；自动发布流水线尚未批准。

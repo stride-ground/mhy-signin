@@ -168,6 +168,10 @@
         {
           "type": "target_path",
           "value": "CHANGELOG.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/RELEASE.md"
         }
       ],
       "id": "release.versioning",

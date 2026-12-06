@@ -102,3 +102,33 @@
 - 决策：`stride-ground/mhy-signin` 使用公开可见性；项目许可证采用 MIT License，权威文件为根目录 `LICENSE`。
 - 影响：公开仓库使 GitHub Free 可配置 `main` branch protection；后续所有提交、文档、CI 日志和 PR 内容都必须按公开可审计标准处理，严禁提交真实凭据或服务器秘密。
 - 边界：该决策只解决仓库可见性和许可证，不改变项目面向熟人社群内部部署的产品定位。
+
+### D-0013：PR 合并方式与已合并分支清理
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确指示“具体是 merge 和 squash 由 agent 自行决定”“已经合并的分支可以被删除”。
+- 决策：agent 可按提交历史价值在 merge commit 与 squash 之间自行选择；确认 PR 已合并后，可删除对应本地和远端短期分支。
+- 边界：不得删除未合并分支、保护分支或长期分支；删除前必须确认 PR merged 且 `main` 已包含对应结果。
+
+### D-0014：延期模块的数据保留与提示语义
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户对延期模块语义选择“按你建议执行”。
+- 决策：国际服、云游戏执行和网页活动相关配置在 YAML 导入/账号数据中应尽量保留；UI/API 必须明确标识“已保存，但当前版本不支持执行”；手动和自动执行只运行第一版支持任务，延期模块不得计入成功、失败或重试；YAML importer 的 warning 可列出延期模块类型，但不得回显秘密或 YAML 原文。
+
+### D-0015：建立 release 流程文档
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确要求“需要 release 流程文档”。
+- 决策：建立 `docs/RELEASE.md` 作为 release 流程权威；版本号/tag/release 仍需当次明确授权，文档存在不代表允许自动发布。
+
+### D-0016：issue/PR/CI/merge 流程与远端凭据权威
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确要求把 issue/PR/CI/merge 写入约束，并写清密钥位置以避免远端操作权限/凭据混乱。
+- 决策：Git transport 使用 OpenSSH alias `github-yjp`（`github.com`、user `git`、identity file `~/.ssh/id_ed25519_yjp`）；GitHub API/PR/branch protection 使用 Windows Credential Manager 目标 `github-yjp` 中属于 `stride-ground` 的 token；`gh` CLI 当前登录账号不是凭据权威，不得静默使用其他账号或 token。
+- 影响：远端操作前必须确认凭据；凭据缺失、认证到错误账号或需要切换账号时停止并询问。token、私钥内容不得输出、复制或入库。

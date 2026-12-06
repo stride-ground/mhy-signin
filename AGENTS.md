@@ -13,7 +13,7 @@
 >
 > ⚠️ **远端传输约定**（Remote Transport Policy）
 > 记录于 2026-12-06。
-> 约定：Git clone/fetch/pull/push 使用 SSH；本仓库优先使用 OpenSSH alias `github-yjp`；PR/API/分支保护等非 Git transport 操作如获授权，可使用 token + HTTPS，不使用其他 GitHub 账号或 token。
+> 约定：Git clone/fetch/pull/push 使用 SSH；本仓库使用 OpenSSH alias `github-yjp`（identity file `~/.ssh/id_ed25519_yjp`）；PR/API/分支保护等非 Git transport 操作如获授权，必须使用 Windows Credential Manager 目标 `github-yjp` 中属于 `stride-ground` 的 token + HTTPS，不使用其他 GitHub 账号或 token。
 > 修改约定请直接编辑本行；详细规则见 [GIT_GOVERNANCE](docs/GIT_GOVERNANCE.md)。
 <!-- CONSTRAINTS:END -->
 
@@ -53,7 +53,7 @@
 | 部署、systemd、nginx、备份与回滚 | [DEPLOYMENT](docs/DEPLOYMENT.md) | 部署契约变化时更新 |
 | 信息权威来源与机器检查 registry | [INFORMATION_AUTHORITY](docs/INFORMATION_AUTHORITY.md)、`docs/authority-registry.json` | 新增事实类型或权威位置变化时同步更新 |
 | 治理覆盖 artifact | [GOVERNANCE_COVERAGE](docs/GOVERNANCE_COVERAGE.md)、`docs/GOVERNANCE_COVERAGE.json` | 治理项适用性或覆盖状态变化时重新生成/审核 |
-| 版本、tag、release 策略 | [VERSIONING](docs/VERSIONING.md)、`VERSION`、`CHANGELOG.md` | 版本政策或用户可见变化时更新 |
+| 版本、tag、release 策略 | [VERSIONING](docs/VERSIONING.md)、[RELEASE](docs/RELEASE.md)、`VERSION`、`CHANGELOG.md` | 版本/发布政策变化时更新；用户可见变化记 CHANGELOG |
 | 许可证 | `LICENSE`、[DECISIONS](docs/DECISIONS.md) | 许可证或公开分发边界变化时更新 |
 | 安全边界、敏感数据、泄漏响应 | [SECURITY](SECURITY.md) | 安全边界变化时更新 |
 | 凭据/协议安全领域规则 | [security](docs/agent-rules/security.md) | 领域约束变化时更新；上升为全局约束需用户批准 |
@@ -71,6 +71,8 @@
 8. 不反向代理米哈游密码登录主流程；扫码登录只保留已验证的 App-BBS 通道，手动凭据兜底。
 9. 默认保持签到串行执行；即使 Go 版不再有 Python 全局配置限制，未经单独评审和用户批准不得开启并发签到。
 10. `main` 是主分支；禁止直接修改/直接 push `main`，功能开发必须使用短期分支，经 PR 且 CI 绿后合入。
+11. issue/PR/CI/merge 流程：issue 用于较大任务或跨 PR 跟踪，必须写清背景、范围和验收；PR 必须来自短期分支并包含 Summary/Test plan/必要决策引用；required check `validate` 成功后才能 merge；agent 可自行选择 merge commit 或 squash；确认合并后可删除对应短期本地/远端分支。
+12. 远端凭据权威：Git SSH 使用 `github-yjp` alias；GitHub API 使用 Windows Credential Manager 目标 `github-yjp` 的 `stride-ground` token；不得输出/保存 token 或私钥内容，不得静默改用 `gh` 当前账号或其他凭据，认证不符时停止并询问。
 
 ## Git 与提交约束
 
