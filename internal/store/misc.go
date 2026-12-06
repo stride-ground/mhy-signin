@@ -33,13 +33,17 @@ func (db *DB) ListAuditLogs(limit int) ([]AuditLog, error) {
 	return out, rows.Err()
 }
 
-const loginCols = "id,flow,ticket,status,qr_url,device_id,credentials_enc_json,display_name,created_by,result_account_id,error_message_safe,created_at,expires_at"
+const loginCols = "id,flow,ticket,status,qr_url,device_id,credentials_enc_json,display_name,created_by,bind_account_id,result_account_id,error_message_safe,created_at,expires_at"
 
 func scanLogin(row interface{ Scan(...any) error }) (LoginSession, error) {
 	var s LoginSession
-	var rid sql.NullInt64
+	var bid, rid sql.NullInt64
 	var em, exp sql.NullString
-	err := row.Scan(&s.ID, &s.Flow, &s.Ticket, &s.Status, &s.QRURL, &s.DeviceID, &s.CredentialsEncJSON, &s.DisplayName, &s.CreatedBy, &rid, &em, &s.CreatedAt, &exp)
+	err := row.Scan(&s.ID, &s.Flow, &s.Ticket, &s.Status, &s.QRURL, &s.DeviceID, &s.CredentialsEncJSON, &s.DisplayName, &s.CreatedBy, &bid, &rid, &em, &s.CreatedAt, &exp)
+	s.BindAccountID = 0
+	if bid.Valid {
+		s.BindAccountID = bid.Int64
+	}
 	s.ResultAccountID = 0
 	if rid.Valid {
 		s.ResultAccountID = rid.Int64
@@ -50,7 +54,7 @@ func scanLogin(row interface{ Scan(...any) error }) (LoginSession, error) {
 }
 
 func (db *DB) CreateLoginSession(s LoginSession) (LoginSession, error) {
-	res, err := db.Exec("INSERT INTO login_sessions(flow,ticket,status,qr_url,device_id,credentials_enc_json,display_name,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)", s.Flow, s.Ticket, s.Status, s.QRURL, s.DeviceID, s.CredentialsEncJSON, s.DisplayName, s.CreatedBy, Now(), nullString(s.ExpiresAt))
+	res, err := db.Exec("INSERT INTO login_sessions(flow,ticket,status,qr_url,device_id,credentials_enc_json,display_name,created_by,bind_account_id,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", s.Flow, s.Ticket, s.Status, s.QRURL, s.DeviceID, s.CredentialsEncJSON, s.DisplayName, s.CreatedBy, nullInt(int(s.BindAccountID)), Now(), nullString(s.ExpiresAt))
 	if err != nil {
 		return s, err
 	}
@@ -65,6 +69,6 @@ func (db *DB) GetLoginSession(id int64) (LoginSession, error) {
 	return s, err
 }
 func (db *DB) UpdateLoginSession(s LoginSession) error {
-	_, err := db.Exec("UPDATE login_sessions SET ticket=?,status=?,qr_url=?,device_id=?,credentials_enc_json=?,display_name=?,created_by=?,result_account_id=?,error_message_safe=?,expires_at=? WHERE id=?", s.Ticket, s.Status, s.QRURL, s.DeviceID, s.CredentialsEncJSON, s.DisplayName, s.CreatedBy, nullInt(int(s.ResultAccountID)), nullString(s.ErrorMessageSafe), nullString(s.ExpiresAt), s.ID)
+	_, err := db.Exec("UPDATE login_sessions SET ticket=?,status=?,qr_url=?,device_id=?,credentials_enc_json=?,display_name=?,created_by=?,bind_account_id=?,result_account_id=?,error_message_safe=?,expires_at=? WHERE id=?", s.Ticket, s.Status, s.QRURL, s.DeviceID, s.CredentialsEncJSON, s.DisplayName, s.CreatedBy, nullInt(int(s.BindAccountID)), nullInt(int(s.ResultAccountID)), nullString(s.ErrorMessageSafe), nullString(s.ExpiresAt), s.ID)
 	return err
 }

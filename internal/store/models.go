@@ -81,6 +81,7 @@ type LoginSession struct {
 	CredentialsEncJSON string
 	DisplayName        string
 	CreatedBy          string
+	BindAccountID      int64
 	ResultAccountID    int64
 	ErrorMessageSafe   string
 	CreatedAt          string

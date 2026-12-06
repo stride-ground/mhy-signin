@@ -169,6 +169,7 @@ type userPatchIn struct {
 type qrCreateIn struct {
 	Flow        string `json:"flow"`
 	DisplayName string `json:"display_name"`
+	AccountID   int64  `json:"account_id"`
 }
 type legacyItemIn struct {
 	Filename    string `json:"filename"`

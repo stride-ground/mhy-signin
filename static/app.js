@@ -76,7 +76,8 @@ function applyRole(role) {
   $('navAdmin').classList.toggle('hidden', !isAdmin);
   $('navSignin').classList.toggle('active', !isAdminPage);
   $('navAdmin').classList.toggle('active', isAdminPage);
-  $('sessionBadge').textContent = isAdmin ? '管理员' : '用户';
+  const who = currentUsername ? ` ${currentUsername}` : '';
+  $('sessionBadge').textContent = isAdmin ? `欢迎管理员${who}` : `欢迎用户${who}`;
   $('sessionBadge').className = `badge ${isAdmin ? 'warn' : 'off'}`;
   if (hasAdminUi()) $('adminView').classList.toggle('hidden', !(isAdminPage && isAdmin));
   if (hasSigninUi()) $('signinView').classList.remove('hidden');
@@ -161,6 +162,63 @@ function valueOrUndefined(id) {
   return value === '' ? undefined : value;
 }
 
+function showFormFeedback(message, type) {
+  const el = $('formFeedbackBanner');
+  if (!el) return;
+  el.textContent = message;
+  el.className = `form-feedback ${type}`;
+}
+
+function hideFormFeedback() {
+  const el = $('formFeedbackBanner');
+  if (!el) return;
+  el.textContent = '';
+  el.classList.add('hidden');
+  el.classList.remove('success', 'error');
+}
+
+const FORM_STATE_IDS = [
+  'displayName', 'accountEnabled', 'notifyEnabled', 'notifyEmail',
+  'notifyFailure', 'notifyCaptcha', 'notifyCredential', 'notifySuccess',
+  'taskBbs', 'taskCn', 'cnGenshin', 'cnHonkai2', 'cnHonkai3rd', 'cnTears', 'cnHonkaiSr', 'cnZzz', 'cnPlanet',
+  'taskOs', 'osGenshin', 'osHonkai3rd', 'osTears', 'osHonkaiSr', 'osZzz', 'osPlanet',
+  'cloudCn', 'cloudCnGenshin', 'cloudCnZzz', 'cloudOs', 'cloudOsGenshin', 'webActivity',
+  'uid', 'stuid', 'mid', 'stoken', 'cnCookie', 'osCookie', 'cloudGenshinCn', 'cloudZzzCn', 'cloudGenshinOs',
+  'confirmCredentialChange',
+];
+
+let editSnapshot = null;
+let qrContext = null;
+let pendingExitAction = null;
+
+function snapshotAccountForm() {
+  const state = {};
+  FORM_STATE_IDS.forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    state[id] = el.type === 'checkbox' ? el.checked : el.value;
+  });
+  return JSON.stringify(state);
+}
+
+function hasUnsavedChanges() {
+  return editSnapshot !== null && snapshotAccountForm() !== editSnapshot;
+}
+
+function closeExitEditModal() {
+  if ($('exitEditModal')) $('exitEditModal').classList.add('hidden');
+  pendingExitAction = null;
+}
+
+function requestExitEdit(action) {
+  if (hasUnsavedChanges() && $('exitEditModal')) {
+    pendingExitAction = action;
+    $('exitEditModal').classList.remove('hidden');
+    return;
+  }
+  action();
+}
+
 const TASK_GROUPS = {
   taskCn: ['cnGenshin','cnHonkai2','cnHonkai3rd','cnTears','cnHonkaiSr','cnZzz','cnPlanet'],
   taskOs: ['osGenshin','osHonkai3rd','osTears','osHonkaiSr','osZzz','osPlanet'],
@@ -222,9 +280,30 @@ function setCredentialInputsEnabled(enabled) {
 function setCredentialEditMode(editing) {
   if (!$('credentialLockPanel')) return;
   $('credentialLockPanel').classList.toggle('hidden', !editing);
-  if ($('scanAddPanel')) $('scanAddPanel').classList.toggle('hidden', editing);
   $('confirmCredentialChange').checked = false;
   setCredentialInputsEnabled(!editing);
+  if ($('scanPanelTitle')) {
+    if (editing) {
+      $('scanPanelTitle').textContent = '扫码重新授权（推荐）';
+      $('scanPanelHint').textContent = '凭据失效时无需手动填写，使用米游社 App 扫码确认后会立即更新当前账号的国服 Cookie 与 SToken，不需要再点击保存。注意：扫码会覆盖当前账号凭据，请确认扫码登录的是同一个米哈游账号。';
+    } else {
+      $('scanPanelTitle').textContent = '方式一：扫码授权添加（推荐）';
+      $('scanPanelHint').textContent = '先填写上方“展示名”，再生成二维码；扫码确认后会使用该展示名自动创建账号，无需手动填写 Cookie 或 SToken。';
+    }
+  }
+  if ($('manualPanelTitle')) {
+    if (editing) {
+      $('manualPanelTitle').textContent = '手动修改凭据';
+      $('manualPanelHint').textContent = '不明白的字段不要填写；编辑时留空表示不修改，只有勾选下方“确认更改凭据”后填写的内容才会在保存时生效。';
+    } else {
+      $('manualPanelTitle').textContent = '方式二：手动填写凭据';
+      $('manualPanelHint').textContent = '如果你不清楚如何填写 Cookie、SToken 或云游戏 Token，建议使用上方“扫码授权添加”；不明白的字段不要填写，留空不会创建有效凭据。';
+    }
+  }
+  if ($('createQrBtn')) $('createQrBtn').textContent = editing ? '生成重新授权二维码' : '生成二维码';
+  if ($('exitEditBtn')) $('exitEditBtn').classList.toggle('hidden', !editing);
+  if ($('resetAccountForm')) $('resetAccountForm').classList.toggle('hidden', editing);
+  if ($('saveAccountBtn')) $('saveAccountBtn').textContent = editing ? '保存修改' : '保存账号';
 }
 
 function buildCredentials() {
@@ -248,6 +327,8 @@ function buildCredentials() {
 function resetAccountForm() {
   $('accountForm').reset();
   $('accountId').value = '';
+  editSnapshot = null;
+  hideFormFeedback();
   if ($('qrPanel')) $('qrPanel').classList.add('hidden');
   setCredentialEditMode(false);
   $('accountFormTitle').textContent = '添加账号';
@@ -299,6 +380,7 @@ function fillAccountForm(account) {
   setChecked('cloudOsGenshin', task.cloud_games?.os?.genshin?.enable);
   setChecked('webActivity', task.web_activity?.enable);
   syncTaskGroupState();
+  editSnapshot = snapshotAccountForm();
 }
 
 window.editAccount = function editAccount(id) {
@@ -307,7 +389,7 @@ window.editAccount = function editAccount(id) {
   if (!confirm(`确定要编辑这个账号吗？
 账号：${account.display_name}`)) return;
   if (account.created_by !== currentUsername && !confirm('这个配置并不是由你创建，确定要修改吗？确认后允许修改。')) return;
-  fillAccountForm(account);
+  requestExitEdit(() => fillAccountForm(account));
 };
 
 window.validateAccount = async function validateAccount(id) {
@@ -590,9 +672,21 @@ async function pollQr(id) {
     $('qrStatus').textContent = `状态：${data.status}${data.uid ? '，UID：' + data.uid : ''}`;
     if (data.status === 'confirmed') {
       clearInterval(qrTimer); qrTimer = null;
-      toast('扫码已确认，账号已按当前展示名自动绑定。', 'success');
-      resetAccountForm();
-      loadAccounts();
+      if (qrContext && qrContext.mode === 'edit') {
+        $('qrPanel').classList.add('hidden');
+        if (data.account_id) {
+          showFormFeedback(`扫码重新授权成功：已更新「${qrContext.displayName}」的国服 Cookie 与 SToken（UID：${data.uid || '未知'}）。请核对 UID 是否为当前账号的米哈游 UID；如不一致说明扫错了账号，需要重新扫码授权。`, 'success');
+        } else {
+          showFormFeedback(`扫码已确认，但凭据写入失败：${data.message || '未知错误'}。请重新扫码，或改用下方手动填写凭据。`, 'error');
+        }
+        qrContext = null;
+        loadAccounts();
+      } else {
+        toast('扫码已确认，账号已按当前展示名自动绑定。', 'success');
+        qrContext = null;
+        resetAccountForm();
+        loadAccounts();
+      }
     } else if (['expired','error'].includes(data.status)) {
       clearInterval(qrTimer); qrTimer = null;
     }
@@ -623,9 +717,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if ($('createQrBtn')) $('createQrBtn').addEventListener('click', async () => {
     try {
-      const displayName = $('displayName').value.trim();
-      if (!displayName) { toast('请先填写展示名，再生成扫码授权二维码。', 'error'); return; }
-      const data = await api('/api/auth/mihoyo/qr', {method: 'POST', body: JSON.stringify({flow: $('qrFlow').value, display_name: displayName})});
+      const editingId = Number($('accountId').value || 0);
+      let body;
+      if (editingId) {
+        body = {flow: $('qrFlow').value, account_id: editingId};
+        qrContext = {mode: 'edit', accountId: editingId, displayName: $('displayName').value.trim() || '当前账号'};
+      } else {
+        const displayName = $('displayName').value.trim();
+        if (!displayName) { toast('请先填写展示名，再生成扫码授权二维码。', 'error'); return; }
+        body = {flow: $('qrFlow').value, display_name: displayName};
+        qrContext = {mode: 'add'};
+      }
+      const data = await api('/api/auth/mihoyo/qr', {method: 'POST', body: JSON.stringify(body)});
       $('qrImage').src = `/api/auth/mihoyo/qr/${data.session_id}/image`;
       $('qrPanel').classList.remove('hidden');
       $('qrStatus').textContent = '状态：created，请使用米游社 App 扫码';
@@ -648,6 +751,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   if ($('legacyImportRows')) renderLegacyImportRows();
   if ($('resetAccountForm')) $('resetAccountForm').addEventListener('click', resetAccountForm);
+  if ($('exitEditBtn')) $('exitEditBtn').addEventListener('click', () => {
+    requestExitEdit(resetAccountForm);
+  });
+  if ($('confirmExitEdit')) $('confirmExitEdit').addEventListener('click', () => {
+    const action = pendingExitAction;
+    closeExitEditModal();
+    if (action) action();
+  });
+  if ($('stayEditBtn')) $('stayEditBtn').addEventListener('click', closeExitEditModal);
+  if ($('exitEditModal')) $('exitEditModal').addEventListener('click', (event) => {
+    if (event.target === $('exitEditModal')) closeExitEditModal();
+  });
+  if ($('accountForm')) $('accountForm').addEventListener('input', hideFormFeedback);
   if ($('confirmCredentialChange')) $('confirmCredentialChange').addEventListener('change', () => {
     setCredentialInputsEnabled(checked('confirmCredentialChange'));
   });
@@ -673,13 +789,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!payload.notify_email) delete payload.notify_email;
     try {
       if (id) {
-        await api(`/api/accounts/${id}`, {method: 'PATCH', body: JSON.stringify(payload)});
-        toast('账号已更新；未勾选确认时凭据保持原设置，留空字段也不会被修改。', 'success');
+        const updated = await api(`/api/accounts/${id}`, {method: 'PATCH', body: JSON.stringify(payload)});
+        toast(`对「${updated.display_name}」的修改已保存成功。`, 'success');
+        fillAccountForm(updated);
+        showFormFeedback(`对「${updated.display_name}」的修改已保存成功。下方展示的是保存后的当前配置；未勾选“确认更改凭据”时凭据保持原设置，留空字段不会被修改。`, 'success');
       } else {
-        await api('/api/accounts/manual', {method: 'POST', body: JSON.stringify(payload)});
-        toast('账号已创建，敏感凭据已加密保存。', 'success');
+        const created = await api('/api/accounts/manual', {method: 'POST', body: JSON.stringify(payload)});
+        toast(`账号「${created.display_name}」已创建成功。`, 'success');
+        resetAccountForm();
+        showFormFeedback(`账号「${created.display_name}」已创建成功，敏感凭据已加密保存。可在左侧列表点击“编辑”查看或调整配置。`, 'success');
       }
-      resetAccountForm();
       await loadAccounts();
     } catch (error) { toast(error.message, 'error'); }
   });

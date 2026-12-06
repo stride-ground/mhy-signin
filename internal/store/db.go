@@ -87,8 +87,30 @@ func nullInt(v int) any {
 }
 
 func migrateExisting(db *sql.DB) error {
+	for _, table := range []struct {
+		name    string
+		columns []struct{ column, ddl string }
+	}{
+		{"notification_events", []struct{ column, ddl string }{
+			{"subject", "ALTER TABLE notification_events ADD COLUMN subject TEXT NOT NULL DEFAULT ''"},
+			{"body", "ALTER TABLE notification_events ADD COLUMN body TEXT NOT NULL DEFAULT ''"},
+			{"not_before", "ALTER TABLE notification_events ADD COLUMN not_before TEXT"},
+			{"processed_at", "ALTER TABLE notification_events ADD COLUMN processed_at TEXT"},
+		}},
+		{"login_sessions", []struct{ column, ddl string }{
+			{"bind_account_id", "ALTER TABLE login_sessions ADD COLUMN bind_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL"},
+		}},
+	} {
+		if err := ensureColumns(db, table.name, table.columns); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ensureColumns(db *sql.DB, table string, migrations []struct{ column, ddl string }) error {
 	var tableName string
-	err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name='notification_events'").Scan(&tableName)
+	err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&tableName)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -96,7 +118,7 @@ func migrateExisting(db *sql.DB) error {
 		return err
 	}
 	cols := map[string]bool{}
-	rows, err := db.Query("PRAGMA table_info(notification_events)")
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return err
 	}
@@ -113,12 +135,7 @@ func migrateExisting(db *sql.DB) error {
 		cols[name] = true
 	}
 	rows.Close()
-	for _, migration := range []struct{ column, ddl string }{
-		{"subject", "ALTER TABLE notification_events ADD COLUMN subject TEXT NOT NULL DEFAULT ''"},
-		{"body", "ALTER TABLE notification_events ADD COLUMN body TEXT NOT NULL DEFAULT ''"},
-		{"not_before", "ALTER TABLE notification_events ADD COLUMN not_before TEXT"},
-		{"processed_at", "ALTER TABLE notification_events ADD COLUMN processed_at TEXT"},
-	} {
+	for _, migration := range migrations {
 		if !cols[migration.column] {
 			if _, err := db.Exec(migration.ddl); err != nil {
 				return err
@@ -208,6 +225,7 @@ CREATE TABLE IF NOT EXISTS login_sessions (
  credentials_enc_json TEXT NOT NULL DEFAULT '',
  display_name TEXT NOT NULL DEFAULT '',
  created_by TEXT NOT NULL DEFAULT '',
+ bind_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
  result_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
  error_message_safe TEXT,
  created_at TEXT NOT NULL,

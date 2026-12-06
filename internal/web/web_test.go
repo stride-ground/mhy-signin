@@ -5,17 +5,19 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stride-ground/mhy-signin/internal/auth"
 	"github.com/stride-ground/mhy-signin/internal/config"
+	"github.com/stride-ground/mhy-signin/internal/qrlogin"
 	"github.com/stride-ground/mhy-signin/internal/runner"
 	"github.com/stride-ground/mhy-signin/internal/sched"
 	"github.com/stride-ground/mhy-signin/internal/sec"
 	"github.com/stride-ground/mhy-signin/internal/store"
 )
 
-func testServer(t *testing.T) (*httptest.Server, *store.DB) {
+func newTestParts(t *testing.T) (*Server, *store.DB) {
 	t.Helper()
 	db, err := store.Open(":memory:")
 	if err != nil {
@@ -31,7 +33,13 @@ func testServer(t *testing.T) (*httptest.Server, *store.DB) {
 	rm := runner.NewManager(db, box, "Asia/Shanghai", "")
 	sc := sched.New(db, rm, "Asia/Shanghai")
 	cfg := config.Config{StaticDir: "../../static", ScheduleTimezone: "Asia/Shanghai"}
-	return httptest.NewServer(NewServer(cfg, db, box, auth.NewManager(), rm, sc)), db
+	return NewServer(cfg, db, box, auth.NewManager(), rm, sc), db
+}
+
+func testServer(t *testing.T) (*httptest.Server, *store.DB) {
+	t.Helper()
+	srv, db := newTestParts(t)
+	return httptest.NewServer(srv), db
 }
 func post(t *testing.T, base, path, cookie, csrf string, body any) (int, map[string]any) {
 	b, _ := json.Marshal(body)
@@ -94,3 +102,138 @@ func TestAuthCSRFAndAccountLifecycle(t *testing.T) {
 		t.Fatalf("validate got %d %#v", status, out)
 	}
 }
+
+func loginCookieCSRF(t *testing.T, base string) (string, string) {
+	t.Helper()
+	resp, err := http.Post(base+"/api/auth/login", "application/json", bytes.NewReader([]byte(`{"username":"admin","password":"pass123"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cookie string
+	for _, c := range resp.Cookies() {
+		if c.Name == "session" {
+			cookie = c.String()
+		}
+	}
+	var loginBody map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&loginBody)
+	resp.Body.Close()
+	csrf, _ := loginBody["csrf_token"].(string)
+	if cookie == "" || csrf == "" {
+		t.Fatalf("login cookie/csrf missing: %#v", loginBody)
+	}
+	return cookie, csrf
+}
+
+func TestQRCreateBindValidation(t *testing.T) {
+	ts, db := testServer(t)
+	defer ts.Close()
+	defer db.Close()
+	cookie, csrf := loginCookieCSRF(t, ts.URL)
+
+	status, out := post(t, ts.URL, "/api/auth/mihoyo/qr", cookie, csrf, map[string]any{"flow": "app_bbs", "account_id": 424242})
+	if status != 404 {
+		t.Fatalf("bind to missing account got %d %#v", status, out)
+	}
+
+	status, out = post(t, ts.URL, "/api/auth/mihoyo/qr", cookie, csrf, map[string]any{"flow": "app_bbs"})
+	if status != 422 {
+		t.Fatalf("missing display name and account id got %d %#v", status, out)
+	}
+}
+
+func TestLoginSessionBindAccountIDRoundtrip(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a, err := db.CreateAccount(store.Account{DisplayName: "占位账号", CreatedBy: "admin", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls, err := db.CreateLoginSession(store.LoginSession{Flow: "app_bbs", Ticket: "t", Status: "created", BindAccountID: a.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ls.BindAccountID != a.ID {
+		t.Fatalf("create roundtrip bind_account_id=%d", ls.BindAccountID)
+	}
+	ls.ResultAccountID = a.ID
+	if err := db.UpdateLoginSession(ls); err != nil {
+		t.Fatal(err)
+	}
+	back, err := db.GetLoginSession(ls.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.BindAccountID != a.ID || back.ResultAccountID != a.ID {
+		t.Fatalf("update roundtrip bind=%d result=%d", back.BindAccountID, back.ResultAccountID)
+	}
+}
+
+func TestBindQRAccount(t *testing.T) {
+	srv, db := newTestParts(t)
+	defer db.Close()
+
+	a := store.Account{DisplayName: "重授权账号", CreatedBy: "admin", Enabled: true, DeviceJSON: "{}", TaskConfigJSON: "{}", UID: "111", STUID: "111", MID: "oldmid"}
+	oldCreds := credentialsIn{CNCookie: strptr("ltuid=111; cookie_token=old;"), SToken: strptr("oldstoken")}
+	if err := applyCredentials(srv.box, &a, &oldCreds); err != nil {
+		t.Fatal(err)
+	}
+	created, err := db.CreateAccount(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldCookieEnc := created.CNCookieEnc
+
+	rawCookies := map[string]string{"ltuid_v2": "222", "ltoken_v2": "newltoken", "cookie_token_v2": "newct", "account_mid_v2": "newmid", "stoken_v2": "newstoken"}
+	userInfo := map[string]any{"aid": "222", "mid": "newmid"}
+	cookies, completeErrs := qrlogin.CompleteCookies(srv.qr, rawCookies, userInfo, "test-device")
+	if len(completeErrs) > 0 {
+		t.Fatalf("CompleteCookies errors: %v", completeErrs)
+	}
+	ls := store.LoginSession{BindAccountID: created.ID}
+	accountID, bindErr := srv.bindQRAccount(ls, cookies, userInfo)
+	if bindErr != "" || accountID != created.ID {
+		t.Fatalf("bindQRAccount id=%d err=%q", accountID, bindErr)
+	}
+
+	back, err := db.GetAccount(created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.UID != "222" || back.STUID != "222" || back.MID != "newmid" {
+		t.Fatalf("ids not updated: uid=%q stuid=%q mid=%q", back.UID, back.STUID, back.MID)
+	}
+	if back.CNCookieEnc == "" || back.CNCookieEnc == oldCookieEnc {
+		t.Fatal("cn cookie not rotated")
+	}
+	plain := decryptBox(srv.box, back.CNCookieEnc)
+	if !strings.Contains(plain, "cookie_token") || !strings.Contains(plain, "newct") || !strings.Contains(plain, "ltoken") {
+		t.Fatalf("decrypted cookie missing new secrets: %q", plain)
+	}
+	if strings.Contains(plain, "newstoken") {
+		t.Fatalf("stoken leaked into account cookie: %q", plain)
+	}
+	if strings.Contains(back.CNCookieEnc, "newct") {
+		t.Fatal("plaintext secret stored in db")
+	}
+	if decryptBox(srv.box, back.STokenEnc) != "newstoken" {
+		t.Fatal("stoken not updated")
+	}
+	if back.DisplayName != "重授权账号" || !back.Enabled {
+		t.Fatalf("unrelated fields changed: %#v", back)
+	}
+	list, err := db.ListAccounts(false)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("account count changed: %d", len(list))
+	}
+
+	missingID, missingErr := srv.bindQRAccount(store.LoginSession{BindAccountID: 99999}, cookies, userInfo)
+	if missingID != 0 || missingErr == "" {
+		t.Fatalf("bind to missing account id=%d err=%q", missingID, missingErr)
+	}
+}
+
+func strptr(v string) *string { return &v }
