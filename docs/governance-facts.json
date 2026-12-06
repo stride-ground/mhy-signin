@@ -1,0 +1,67 @@
+{
+  "has_deployment": {
+    "value": true,
+    "source": "user_answer",
+    "evidence": "User approved Linux/amd64 + systemd + nginx reverse proxy"
+  },
+  "has_ui": {
+    "value": true,
+    "source": "repo_evidence",
+    "evidence": "Project reuses a native HTML/CSS/JS admin UI"
+  },
+  "installed_runtime_asset": {
+    "value": false,
+    "source": "repo_evidence",
+    "evidence": "Output is a service binary, not an agent runtime asset"
+  },
+  "library_cli_or_skill": {
+    "value": false,
+    "source": "repo_evidence",
+    "evidence": "Output is a service binary, not a library, CLI, or agent skill"
+  },
+  "long_lived_project": {
+    "value": true,
+    "source": "user_answer",
+    "evidence": "User approved a complete Go replacement with independent evolution"
+  },
+  "multi_branch_parallel": {
+    "value": false,
+    "source": "user_answer",
+    "evidence": "Short-lived branches are required; no long-lived parallel feature branches approved"
+  },
+  "multi_doc": {
+    "value": true,
+    "source": "repo_evidence",
+    "evidence": "This baseline creates multiple long-lived governance and product documents"
+  },
+  "multi_domain": {
+    "value": true,
+    "source": "repo_evidence",
+    "evidence": "Web API, QR login, sign-in runtime, scheduler, notifier, importer, and crypto are distinct domains"
+  },
+  "public_or_distributed": {
+    "value": false,
+    "source": "user_answer",
+    "evidence": "Private trusted-community internal service; not public distribution"
+  },
+  "security_sensitive": {
+    "value": true,
+    "source": "repo_evidence",
+    "evidence": "Project handles account session credentials, SMTP passwords, and encryption keys"
+  },
+  "uses_agents_constraints": {
+    "value": true,
+    "source": "repo_evidence",
+    "evidence": "AGENTS.md uses CONSTRAINTS zones"
+  },
+  "uses_ci_or_release": {
+    "value": true,
+    "source": "user_answer",
+    "evidence": "User requires PR CI green before merge"
+  },
+  "uses_git": {
+    "value": true,
+    "source": "repo_evidence",
+    "evidence": "Repository has git history and an approved branching policy"
+  }
+}

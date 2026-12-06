@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "project": "mhy-signin",
+  "facts": [
+    {
+      "id": "project-status",
+      "description": "当前阶段、验证快照、批准状态、未决事项",
+      "authority": "docs/PROJECT_STATUS.md",
+      "forbiddenElsewhere": [
+        "当前阶段：",
+        "验证快照（当前）",
+        "待决定："
+      ],
+      "allowedIn": [
+        "docs/PROJECT_STATUS.md",
+        "docs/DECISIONS.md"
+      ]
+    },
+    {
+      "id": "git-governance",
+      "description": "作者身份、AI 署名、push/merge 权限、远端传输和分支保护政策",
+      "authority": "docs/GIT_GOVERNANCE.md",
+      "forbiddenElsewhere": [
+        "当前约定：`允许保留署名推送`",
+        "允许的本地作者为"
+      ],
+      "allowedIn": [
+        "docs/GIT_GOVERNANCE.md",
+        "AGENTS.md"
+      ]
+    },
+    {
+      "id": "commit-policy",
+      "description": "commit message 结构、语言、正文与验证要求",
+      "authority": "docs/COMMIT_MESSAGES.md",
+      "forbiddenElsewhere": [
+        "`验证：` 必填"
+      ],
+      "allowedIn": [
+        "docs/COMMIT_MESSAGES.md",
+        "AGENTS.md"
+      ]
+    },
+    {
+      "id": "product-scope",
+      "description": "第一版批准范围、延期范围和非目标",
+      "authority": "docs/PRD.md",
+      "forbiddenElsewhere": [
+        "第一版批准范围",
+        "第一版明确延期范围"
+      ],
+      "allowedIn": [
+        "docs/PRD.md",
+        "docs/PROJECT_DISCOVERY.md",
+        "docs/RESEARCH.md"
+      ]
+    },
+    {
+      "id": "security-policy",
+      "description": "秘密资产、加密存储、禁止事项和泄漏响应",
+      "authority": "SECURITY.md",
+      "forbiddenElsewhere": [
+        "数据库中不得保存明文 Cookie",
+        "泄漏响应"
+      ],
+      "allowedIn": [
+        "SECURITY.md",
+        "AGENTS.md",
+        "docs/ARCHITECTURE.md"
+      ]
+    }
+  ],
+  "scan": {
+    "include": [
+      "*.md",
+      "docs/**/*.md"
+    ],
+    "exclude": [
+      "docs/changes/**"
+    ]
+  }
+}

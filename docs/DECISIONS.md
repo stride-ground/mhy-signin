@@ -1,0 +1,95 @@
+# 决策记录
+
+本文件记录已批准决策、批准证据、替代方案和影响。状态枚举使用机器可读英文：`proposed` / `approved` / `rejected` / `superseded`。
+
+### D-0001：使用 `main` 作为主干并禁止直接修改
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确要求“使用 main 为主分支，main 需要保护，禁止直接 main 修改，需要开分支，CI PR CI 绿再合并进 main”。
+- 决策：`main` 是唯一主干分支；功能开发使用短期分支，经 PR 且 required CI 绿后合入；政策上禁止直接 push/直接修改 `main`。
+- 影响：仓库初始化后需要把本地 `master` 改名为 `main`；远端 branch protection 按该政策配置。
+- 待补充：具体 PR 合并方式和合并后分支清理策略仍待用户确认。
+
+### D-0002：本地 Git 作者身份
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：本仓库初始提交已按用户既有项目约定使用 `desktop <yjpcrseukw@outlook.com>`，用户本轮要求沿用该治理体系。
+- 决策：本仓库本地提交使用 `desktop <yjpcrseukw@outlook.com>`；发现其他作者身份时暂停并询问，不静默改写历史。
+- 影响：提交前检查 author/committer；如未来需要 GitHub merge commit 自动身份，必须单独记录。
+
+### D-0003：允许保留 AI 署名
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确说明“保留 ai 署名”。
+- 决策：本仓库 commit 可以保留 `Generated with` / `Co-Authored-By` 等 AI 署名；push 前仍检查是否存在敏感信息或非预期作者。
+- 影响：commit message checker 使用 `--allow-ai-attribution`；AI 署名不替代作者身份检查。
+
+### D-0004：远端传输与 GitHub API 凭据边界
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户要求创建与本地同步的远端仓库，并沿用与 Python fork 相同的 SSH/分支保护治理方向。
+- 决策：Git clone/fetch/pull/push 使用 SSH，优先使用 OpenSSH alias `github-yjp`；PR/API/分支保护等非 Git transport 操作如获授权，可使用 token + HTTPS；不得把 token 写入 remote URL、仓库、日志或文档。
+- 影响：设置 remote 前检查 SSH alias；发现 active GitHub CLI 账号与目标账号不一致时，不得错用账号创建远端。
+
+### D-0005：Go 版目标是完整替代并独立演进
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户对目标问题选择“A”，并明确“go 独立演进，只做功能参考与对齐”。
+- 决策：Go 版目标是完整替代 Python 社区版 fork 的 Web 服务能力；Python fork 和上游只作为功能参考与对齐来源，不建立逐行同步义务。
+- 替代方案：核心功能先行或暂停重写；用户已选择完整替代。
+- 影响：第一版范围按 PRD 执行；上游协议变化只在需要时人工评估对齐。
+
+### D-0006：第一版功能范围与延期范围
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确选择“完整 web 导入”；明确“国际服，云游戏，网页端暂时不上，延后移植”；明确“只保留 app_bbs”；按上下文确认验证码 provider/云游戏 Token 捕获器不进第一版。
+- 决策：第一版包含完整 Web YAML 批量导入、App-BBS 扫码、米游社社区签到、国服游戏签到、手动/自动执行、通知、审计和管理端能力；国际服、云游戏执行、网页活动、验证码 provider、云游戏 Token 捕获器、旧 `flow=app` 和 Web 扫码 flow 延后或放弃。
+- 影响：legacy YAML 中延期模块的配置可能仍被读取或保留，但第一版不得表现为已支持执行；精确 UI/API 提示语义需在 API/data contract 审核门确认。
+- 边界：不放弃账号中云游戏 Token 的加密存储/导入能力，但不执行云游戏签到。
+
+### D-0007：部署形态
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确选择“外部”并指定“linux/amd64 systemd nginx 反代”。
+- 决策：部署形态为 Linux/amd64 静态 Go 二进制 + 同目录外部 `static/` 前端 + SQLite 数据库；systemd 管理进程；nginx 反向代理 HTTPS。
+- 替代方案：`go:embed` 单文件内嵌前端；用户选择外部静态目录。
+- 影响：前端更新不需要重新编译二进制，但部署包必须同时包含二进制和 `static/`。
+
+### D-0008：兼容策略为语义兼容
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确选择“语义兼容”。
+- 决策：API 路由、方法、JSON 字段、权限、状态码和前端依赖行为保持语义兼容；不要求 FastAPI/Pydantic 错误 body 字节级一致。SQLite 数据、Fernet 加密和 PBKDF2 密码哈希必须兼容；session cookie 是瞬态状态，不要求跨实现兼容。
+- 影响：迁移时用户可能需要重新登录，但不能要求重新录入凭据或重置密码。
+
+### D-0009：接受推荐 Go 依赖策略
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户对依赖问题回答“接受推荐”。
+- 决策：允许少量静态编译进二进制的 Go module：优先 `modernc.org/sqlite`、`skip2/go-qrcode`、`golang.org/x/crypto`；因完整 Web YAML 导入获批，实施时可增加稳定 YAML parser。避免 CGO。
+- 影响：“无依赖”指部署产物无外部运行时依赖，不是禁止 Go module。
+
+### D-0010：放弃 Python Docker buildx 发布路径
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户在 Go 版决策中对 Python Docker 发布配置问题明确选择“放弃”。
+- 决策：Go 项目不继承 Python fork 的 Docker buildx 发布路径；部署 artifact 以 Go 二进制和 `static/` 为核心。
+- 影响：是否需要 GitHub Release、压缩包或校验和发布流程另行决策；本决策不等于已批准 release/tag。
+
+### D-0011：建立文档治理与 AGENTS 约束区基线
+
+- 状态：approved
+- 日期：2026-12-06
+- 批准证据：用户明确同意“先更新文档，做好文档治理”，并在同一轮指定 AI 署名、作者身份、远端传输、主分支保护和 PR/CI 门禁要求。
+- 决策：建立根 `AGENTS.md`、状态/决策/Git/commit/CI/安全/部署/信息权威文档；`AGENTS.md` 使用 `CONSTRAINTS` 约束区。约束区未来变更必须被用户明确点名或对应 D/CR 记录覆盖，并在 commit message 中引用相应决策编号。
+- 影响：本次创建 `AGENTS.md` 约束区本身就是按 D-0011 批准的初始基线；后续修改不得把模糊指令当作授权。

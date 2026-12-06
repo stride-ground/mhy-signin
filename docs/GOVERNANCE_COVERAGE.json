@@ -1,0 +1,336 @@
+{
+  "artifact_type": "agents-md-authoring.governance-coverage",
+  "companion": {
+    "contract_sha256": "d5ebfaba5d352e7f078c0b2532fed55323cf47b3a7f21aed93a16ad959e622d2",
+    "contract_version": "1.3.0",
+    "name": "agents-md-authoring",
+    "status": "available"
+  },
+  "completion": {
+    "blocking_reasons": [],
+    "status": "complete"
+  },
+  "generated_at": "2026-12-06T06:08:14Z",
+  "items": [
+    {
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "AGENTS.md"
+        },
+        {
+          "type": "target_path",
+          "value": "README.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/PRD.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/ARCHITECTURE.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/DEVELOPMENT.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/TEST_PLAN.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/PROJECT_DISCOVERY.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/PROJECT_STATUS.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/DECISIONS.md"
+        }
+      ],
+      "id": "core.docs-skeleton",
+      "status": "covered"
+    },
+    {
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "docs/GIT_GOVERNANCE.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/COMMIT_MESSAGES.md"
+        },
+        {
+          "type": "decision",
+          "value": "D-0001：main 分支与 PR/CI 门禁"
+        },
+        {
+          "type": "decision",
+          "value": "D-0002：作者身份"
+        },
+        {
+          "type": "decision",
+          "value": "D-0003：AI 署名"
+        },
+        {
+          "type": "decision",
+          "value": "D-0004：远端传输"
+        }
+      ],
+      "id": "git.commit-governance",
+      "status": "covered"
+    },
+    {
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "docs/INFORMATION_AUTHORITY.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/authority-registry.json"
+        },
+        {
+          "type": "target_path",
+          "value": "scripts/check_doc_authority.py"
+        }
+      ],
+      "id": "info.single-authority",
+      "status": "covered"
+    },
+    {
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "AGENTS.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/DECISIONS.md#D-0011"
+        },
+        {
+          "type": "target_path",
+          "value": "scripts/check_agents_mutation.py"
+        }
+      ],
+      "id": "agents.constraint-mutation-guard",
+      "status": "covered"
+    },
+    {
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "docs/agent-rules/security.md"
+        },
+        {
+          "type": "target_path",
+          "value": "AGENTS.md 文档地图"
+        }
+      ],
+      "id": "agents.domain-rules",
+      "status": "covered"
+    },
+    {
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "docs/CI_CD.md"
+        },
+        {
+          "type": "target_path",
+          "value": ".github/workflows/ci.yml"
+        }
+      ],
+      "id": "ci.quality-policy",
+      "status": "covered"
+    },
+    {
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "VERSION"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/VERSIONING.md"
+        },
+        {
+          "type": "target_path",
+          "value": "CHANGELOG.md"
+        }
+      ],
+      "id": "release.versioning",
+      "status": "covered"
+    },
+    {
+      "applicability": "not_applicable",
+      "id": "runtime.install-source",
+      "not_applicable_reason": "applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估",
+      "status": "not_applicable"
+    },
+    {
+      "applicability": "not_applicable",
+      "id": "branch.parallel-governance",
+      "not_applicable_reason": "applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估",
+      "status": "not_applicable"
+    },
+    {
+      "applicability": "not_applicable",
+      "id": "license.distribution",
+      "not_applicable_reason": "applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估",
+      "status": "not_applicable"
+    },
+    {
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "SECURITY.md"
+        },
+        {
+          "type": "target_path",
+          "value": ".gitignore"
+        },
+        {
+          "type": "target_path",
+          "value": ".env.example"
+        },
+        {
+          "type": "target_path",
+          "value": "scripts/check_secrets.py"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/agent-rules/security.md"
+        }
+      ],
+      "id": "security.secrets-hygiene",
+      "status": "covered"
+    },
+    {
+      "applicability": "applicable",
+      "id": "ui.review-materials",
+      "notes": "既有 UI 复用场景下的显式裁剪；不是静默省略。",
+      "status": "waived",
+      "waiver": {
+        "approved_by": "用户",
+        "evidence": "用户选择外部 static/ 原生前端语义复用，目标是迁移既有管理台而不是重设计 UI；裁剪记录见 docs/STAGE_GATES.md",
+        "revisit_when": "重设计页面、增加复杂新页面或前端语义偏离 Python 版时"
+      }
+    },
+    {
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "docs/DEPLOYMENT.md"
+        },
+        {
+          "type": "decision",
+          "value": "D-0007：部署形态"
+        }
+      ],
+      "id": "deploy.deployment",
+      "status": "covered"
+    },
+    {
+      "applicability": "applicable",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "docs/DECISIONS.md"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/STAGE_GATES.md"
+        },
+        {
+          "type": "target_path",
+          "value": "scripts/check_doc_lifecycle.py"
+        }
+      ],
+      "id": "docs.lifecycle-consistency",
+      "status": "covered"
+    }
+  ],
+  "predicates": {
+    "has_deployment": {
+      "evidence": "User approved Linux/amd64 + systemd + nginx reverse proxy",
+      "source": "user_answer",
+      "value": "true"
+    },
+    "has_ui": {
+      "evidence": "Project reuses a native HTML/CSS/JS admin UI",
+      "source": "repo_evidence",
+      "value": "true"
+    },
+    "installed_runtime_asset": {
+      "evidence": "Output is a service binary, not an agent runtime asset",
+      "source": "repo_evidence",
+      "value": "false"
+    },
+    "library_cli_or_skill": {
+      "evidence": "Output is a service binary, not a library, CLI, or agent skill",
+      "source": "repo_evidence",
+      "value": "false"
+    },
+    "long_lived_project": {
+      "evidence": "User approved a complete Go replacement with independent evolution",
+      "source": "user_answer",
+      "value": "true"
+    },
+    "multi_branch_parallel": {
+      "evidence": "Short-lived branches are required; no long-lived parallel feature branches approved",
+      "source": "user_answer",
+      "value": "false"
+    },
+    "multi_doc": {
+      "evidence": "This baseline creates multiple long-lived governance and product documents",
+      "source": "repo_evidence",
+      "value": "true"
+    },
+    "multi_domain": {
+      "evidence": "Web API, QR login, sign-in runtime, scheduler, notifier, importer, and crypto are distinct domains",
+      "source": "repo_evidence",
+      "value": "true"
+    },
+    "public_or_distributed": {
+      "evidence": "Private trusted-community internal service; not public distribution",
+      "source": "user_answer",
+      "value": "false"
+    },
+    "security_sensitive": {
+      "evidence": "Project handles account session credentials, SMTP passwords, and encryption keys",
+      "source": "repo_evidence",
+      "value": "true"
+    },
+    "uses_agents_constraints": {
+      "evidence": "AGENTS.md uses CONSTRAINTS zones",
+      "source": "repo_evidence",
+      "value": "true"
+    },
+    "uses_ci_or_release": {
+      "evidence": "User requires PR CI green before merge",
+      "source": "user_answer",
+      "value": "true"
+    },
+    "uses_git": {
+      "evidence": "Repository has git history and an approved branching policy",
+      "source": "repo_evidence",
+      "value": "true"
+    }
+  },
+  "project_specific_extensions": [],
+  "schema_version": "1.0.0"
+}
