@@ -14,6 +14,16 @@ function escapeHtml(value) {
   }[ch]));
 }
 
+
+function formatUtc8(value) {
+  if (!value) return '';
+  const source = new Date(value);
+  if (Number.isNaN(source.getTime())) return String(value);
+  const shifted = new Date(source.getTime() + 8 * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())} ${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}:${pad(shifted.getUTCSeconds())}`;
+}
+
 function toast(message, type = '') {
   const el = $('toast');
   el.textContent = message;
@@ -110,7 +120,7 @@ function credentialBadges(account) {
 function statusBadge(account) {
   const status = account.last_status || '未运行';
   const cls = status === 'success' ? 'ok' : status === 'captcha' ? 'warn' : status === 'failed' ? 'err' : 'off';
-  const time = account.last_run_at ? `<br><small>${escapeHtml(account.last_run_at)}</small>` : '';
+  const time = account.last_run_at ? `<br><small>${escapeHtml(formatUtc8(account.last_run_at))}</small>` : '';
   return `<span class="badge ${cls}">${escapeHtml(status)}</span>${time}`;
 }
 
@@ -120,10 +130,12 @@ function renderAccounts() {
     tbody.innerHTML = '<tr><td colspan="4">还没有账号，请在右侧添加。</td></tr>';
     return;
   }
-  tbody.innerHTML = accounts.map((account) => `
+  tbody.innerHTML = accounts.map((account) => {
+    const next = account.next_run_at ? `<br><small>下次自动执行：${escapeHtml(formatUtc8(account.next_run_at))}</small>` : `<br><small>下次自动执行：待规划</small>`;
+    return `
     <tr>
       <td><strong>${escapeHtml(account.display_name)}</strong><br>
-        <small>${account.enabled ? '已启用' : '已停用'} · ${escapeHtml(account.stuid_masked || account.uid_masked || '未绑定UID')} · 创建者：${escapeHtml(account.created_by || '未知')}</small>
+        <small>${account.enabled ? '已启用' : '已停用'} · ${escapeHtml(account.stuid_masked || account.uid_masked || '未绑定UID')} · 创建者：${escapeHtml(account.created_by || '未知')}</small>${next}
       </td>
       <td>${credentialBadges(account)}</td>
       <td>${statusBadge(account)}</td>
@@ -133,7 +145,8 @@ function renderAccounts() {
         <button class="small" onclick="runAccount(${account.id})">运行</button>
         <button class="small danger" onclick="removeAccount(${account.id})">删除</button>
       </td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
 }
 
 async function loadAccounts() {
@@ -365,7 +378,8 @@ function renderLegacyImportRows() {
       <td><strong>${escapeHtml(item.filename)}</strong></td>
       <td><input class="legacy-name-input" data-index="${index}" value="${escapeHtml(item.displayName)}" maxlength="80" ${item.content ? '' : 'disabled'}></td>
       <td>${legacyImportResultHtml(item)}</td>
-    </tr>`).join('');
+    </tr>`
+  ).join('');
   updateLegacyImportControls();
 }
 
@@ -462,7 +476,7 @@ async function loadAuditLogs() {
   const tbody = $('auditRows');
   if (!visible.length) { tbody.innerHTML = '<tr><td colspan="6">暂无重点审计记录。</td></tr>'; return; }
   tbody.innerHTML = visible.map((row) => `<tr>
-    <td><small>${escapeHtml(row.created_at)}</small></td><td>${escapeHtml(row.actor)}</td><td>${escapeHtml(row.action)}</td>
+    <td><small>${escapeHtml(formatUtc8(row.created_at))}</small></td><td>${escapeHtml(row.actor)}</td><td>${escapeHtml(row.action)}</td>
     <td>${escapeHtml(row.target_label || row.target_type)}</td><td>${escapeHtml(row.ip)}</td><td><small>${escapeHtml(JSON.stringify(row.detail || {}))}</small></td>
   </tr>`).join('');
 }
@@ -475,11 +489,12 @@ async function loadSchedulerStatus() {
     retry_scheduled: '已安排重试', skipped: '已跳过',
   };
   const waveText = {first: '第一波', retry: '重试'};
+  if ($('nextRunAt')) $('nextRunAt').textContent = data.next_run_at ? formatUtc8(data.next_run_at) : '暂无待执行调度';
   $('schedulerSummary').innerHTML = [
     `<span class="badge ${data.running ? 'ok' : 'err'}">${data.running ? '调度器运行中' : '调度器未运行'}</span>`,
     `<span class="badge off">时区 ${escapeHtml(data.timezone)}</span>`,
     `<span class="badge off">待发邮件 ${escapeHtml(data.pending_notifications)}</span>`,
-    data.next_run_at ? `<span class="badge warn">下次 ${escapeHtml(data.next_run_at)}</span>` : '<span class="badge off">今日无待执行</span>',
+    data.next_run_at ? `<span class="badge warn">下次预计执行（UTC+8）：${escapeHtml(formatUtc8(data.next_run_at))}</span>` : '<span class="badge off">暂无待执行调度</span>',
     data.last_error ? `<span class="badge err">错误 ${escapeHtml(data.last_error)}</span>` : '',
   ].join('');
   const rows = data.jobs || [];
@@ -494,7 +509,7 @@ async function loadSchedulerStatus() {
     return `<tr>
       <td>${escapeHtml(waveText[row.wave] || row.wave)}</td>
       <td>${escapeHtml(row.display_name)}</td>
-      <td><small>${escapeHtml(row.scheduled_at)}</small></td>
+      <td><small>${escapeHtml(formatUtc8(row.scheduled_at))}</small></td>
       <td><span class="badge ${cls}">${escapeHtml(state)}</span></td>
       <td><small>${escapeHtml(result || '—')}</small></td>
     </tr>`;
@@ -506,7 +521,7 @@ async function loadNotificationEvents() {
   const tbody = $('notificationEventRows');
   if (!rows.length) { tbody.innerHTML = '<tr><td colspan="6">暂无通知记录。</td></tr>'; return; }
   tbody.innerHTML = rows.map((row) => `<tr>
-    <td><small>${escapeHtml(row.created_at)}</small></td>
+    <td><small>${escapeHtml(formatUtc8(row.created_at))}</small></td>
     <td>${escapeHtml(row.account_display_name)}</td>
     <td>${escapeHtml(row.event_type)}</td>
     <td>${escapeHtml(row.recipient)}</td>
@@ -526,13 +541,14 @@ function renderUsers(users) {
       <td><strong>${escapeHtml(user.username)}</strong></td>
       <td><span class="badge ${user.role === 'admin' ? 'warn' : 'off'}">${user.role === 'admin' ? '管理员' : '用户'}</span></td>
       <td><span class="badge ${user.enabled ? 'ok' : 'err'}">${user.enabled ? '启用' : '停用'}</span></td>
-      <td><small>${escapeHtml(user.last_login_at || '从未登录')}</small></td>
+      <td><small>${escapeHtml(user.last_login_at ? formatUtc8(user.last_login_at) : '从未登录')}</small></td>
       <td>
         <button class="small secondary" onclick="toggleUser(${user.id}, ${user.enabled ? 'false' : 'true'})">${user.enabled ? '停用' : '启用'}</button>
         <button class="small secondary" onclick="setUserRole(${user.id}, '${user.role === 'admin' ? 'user' : 'admin'}')">${user.role === 'admin' ? '降为用户' : '设为管理员'}</button>
         <button class="small secondary" onclick="resetUserPassword(${user.id})">重置密码</button>
       </td>
-    </tr>`).join('');
+    </tr>`
+  ).join('');
 }
 
 async function loadUsers() {

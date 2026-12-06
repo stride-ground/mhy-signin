@@ -160,7 +160,11 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 		}
 		out := []map[string]any{}
 		for _, a := range list {
-			out = append(out, accountOut(s.box, a))
+			item := accountOut(s.box, a)
+			if next := s.db.NextPendingScheduleAt(a.ID, store.Now()); next != "" {
+				item["next_run_at"] = next
+			}
+			out = append(out, item)
 		}
 		writeJSON(w, 200, out)
 		return

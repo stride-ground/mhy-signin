@@ -123,10 +123,11 @@
             <button type="button" id="refreshSchedulerStatus" class="secondary">刷新</button>
           </div>
           <p class="muted">第一波 04:30-06:00 按分钟格伪随机错开；可重试失败在 06:30-08:30 重试一次；通知邮件最早 08:45 后每分钟最多一封。</p>
+          <p><strong>下一次预计执行（UTC+8）：</strong><span id="nextRunAt">加载中…</span></p>
           <div id="schedulerSummary" class="badges"></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>波次</th><th>账号</th><th>计划时间</th><th>状态</th><th>结果</th></tr></thead>
+              <thead><tr><th>波次</th><th>账号</th><th>计划时间（UTC+8）</th><th>状态</th><th>结果</th></tr></thead>
               <tbody id="schedulerRows"></tbody>
             </table>
           </div>

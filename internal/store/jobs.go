@@ -210,3 +210,11 @@ func (db *DB) FirstWaveJob(day string, accountID int64) (ScheduleJob, error) {
 	}
 	return j, e
 }
+
+func (db *DB) NextPendingScheduleAt(accountID int64, now string) string {
+	var out string
+	if err := db.QueryRow("SELECT scheduled_at FROM schedule_jobs WHERE account_id=? AND status='pending' AND scheduled_at>=? ORDER BY scheduled_at LIMIT 1", accountID, now).Scan(&out); err != nil {
+		return ""
+	}
+	return out
+}
