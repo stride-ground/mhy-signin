@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stride-ground/mhy-signin/internal/guidance"
 	"github.com/stride-ground/mhy-signin/internal/notifier"
 	"github.com/stride-ground/mhy-signin/internal/sec"
 	"github.com/stride-ground/mhy-signin/internal/signin"
@@ -113,15 +114,31 @@ func (m *Manager) execute(runID int64) {
 	_ = m.db.FinishRun(runID, status, string(summaryBytes), errorType, message, message, duration)
 	_ = m.db.MarkAccountRun(account.ID, status, errorType)
 	if run.TriggerType == "manual" {
-		m.queueRunNotification(account, run.TriggerType, status, errorType, message, signin.UserSafeDetailLines(result.Tasks), signin.UserSafeDetailFocus(result.Tasks))
+		m.queueRunNotification(account, run.TriggerType, status, errorType, message, signin.UserSafeDetailLines(result.Tasks), signin.UserSafeDetailFocus(result.Tasks), IssueKeysForTasks(result.Tasks))
 	}
 }
 
-func (m *Manager) QueueRunNotification(account store.Account, trigger, status, errorType, message string, detailLines []string, detailFocus string) {
-	m.queueRunNotification(account, trigger, status, errorType, message, detailLines, detailFocus)
+func IssueKeysForTasks(tasks []signin.TaskResult) []string {
+	keys := []string{}
+	seen := map[string]bool{}
+	for _, task := range tasks {
+		if task.Status != "failed" && task.Status != "partial" && task.Status != "captcha" && task.Status != "credential_expired" {
+			continue
+		}
+		key := guidance.ClassifyTask(task.Key, task.Status, task.Reason)
+		if !seen[key] {
+			seen[key] = true
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
-func (m *Manager) queueRunNotification(account store.Account, trigger, status, errorType, message string, detailLines []string, detailFocus string) {
+func (m *Manager) QueueRunNotification(account store.Account, trigger, status, errorType, message string, detailLines []string, detailFocus string, issueKeys []string) {
+	m.queueRunNotification(account, trigger, status, errorType, message, detailLines, detailFocus, issueKeys)
+}
+
+func (m *Manager) queueRunNotification(account store.Account, trigger, status, errorType, message string, detailLines []string, detailFocus string, issueKeys []string) {
 	settings, err := m.db.GetNotificationSettings()
 	if err != nil {
 		return
@@ -132,12 +149,12 @@ func (m *Manager) queueRunNotification(account store.Account, trigger, status, e
 	maskedUID := sec.MaskIdentifier(account.UID, 4)
 	notBefore := notifier.NotificationNotBefore(m.timezone)
 	if account.NotifyEmailEnabled && account.NotifyEmail != "" && enabledForAccount {
-		ev := notifier.Event{AccountID: account.ID, DisplayName: account.DisplayName, MaskedUID: maskedUID, EventType: eventType, Module: "signin", Message: message, SuggestedAction: "", DetailLines: detailLines, DetailFocus: detailFocus}
+		ev := notifier.Event{AccountID: account.ID, DisplayName: account.DisplayName, MaskedUID: maskedUID, EventType: eventType, TriggerType: trigger, Module: "signin", Message: message, SuggestedAction: "", DetailLines: detailLines, DetailFocus: detailFocus, IssueKeys: issueKeys}
 		subject, body := notifier.BuildEventMessage(ev, false)
 		_, _ = m.db.CreateNotificationEvent(store.NotificationEvent{AccountID: account.ID, EventType: eventType, Recipient: account.NotifyEmail, Status: "pending", Subject: notifier.SanitizeEmailHeader(subject), Body: body, NotBefore: notBefore})
 	}
 	if settings.AdminNotifyEnabled && settings.AdminNotifyEmail != "" && enabledForAdmin {
-		ev := notifier.Event{AccountID: account.ID, DisplayName: account.DisplayName, MaskedUID: maskedUID, EventType: eventType, Module: "signin", Message: message, SuggestedAction: "", DetailLines: detailLines, DetailFocus: detailFocus}
+		ev := notifier.Event{AccountID: account.ID, DisplayName: account.DisplayName, MaskedUID: maskedUID, EventType: eventType, TriggerType: trigger, Module: "signin", Message: message, SuggestedAction: "", DetailLines: detailLines, DetailFocus: detailFocus, IssueKeys: issueKeys}
 		subject, body := notifier.BuildEventMessage(ev, true)
 		_, _ = m.db.CreateNotificationEvent(store.NotificationEvent{AccountID: account.ID, EventType: eventType, Recipient: settings.AdminNotifyEmail, Status: "pending", Subject: notifier.SanitizeEmailHeader(subject), Body: body, NotBefore: notBefore})
 	}

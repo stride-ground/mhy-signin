@@ -237,3 +237,76 @@ func TestBindQRAccount(t *testing.T) {
 }
 
 func strptr(v string) *string { return &v }
+
+func TestDefaultTaskConfigAndLatestRunDetails(t *testing.T) {
+	cfg := DefaultTaskConfig()
+	bbs, _ := cfg["mihoyobbs"].(map[string]any)
+	list, _ := bbs["checkin_list"].([]any)
+	if len(list) != 1 || list[0] != 5.0 {
+		t.Fatalf("default bbs checkin_list=%#v", list)
+	}
+
+	ts, db := testServer(t)
+	defer ts.Close()
+	defer db.Close()
+	cookie, csrf := loginCookieCSRF(t, ts.URL)
+	status, out := post(t, ts.URL, "/api/accounts/manual", cookie, csrf, map[string]any{"display_name": "明细账号"})
+	if status != 201 {
+		t.Fatalf("create got %d %#v", status, out)
+	}
+	id := int64(out["id"].(float64))
+	run, err := db.CreateRun(id, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := `{"task_results":[{"key":"mihoyobbs","name":"米游社社区签到","status":"captcha","reason":"触发验证码，社区签到未完成"},{"key":"games.cn.genshin","name":"原神游戏签到","status":"success"}]}`
+	if err := db.FinishRun(run.ID, "captcha", summary, "captcha", "社区签到触发验证码", "", 100); err != nil {
+		t.Fatal(err)
+	}
+	firstID, _, err := db.InsertScheduleJob(store.ScheduleJob{JobDate: "2026-12-09", Wave: "first", AccountID: id, SlotIndex: 1, SlotValid: true, ScheduledAt: "2026-12-08T20:30:00.000000+00:00", Status: "retry_scheduled", RunID: run.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = db.InsertScheduleJob(store.ScheduleJob{JobDate: "2026-12-09", Wave: "retry", AccountID: id, SlotIndex: 2, SlotValid: true, ScheduledAt: "2026-12-08T22:30:00.000000+00:00", Status: "pending", ParentJobID: firstID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest("GET", ts.URL+"/api/accounts", nil)
+	req.Header.Set("Cookie", cookie)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var accounts []map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&accounts); err != nil {
+		t.Fatal(err)
+	}
+	if len(accounts) != 1 {
+		t.Fatalf("accounts len=%d", len(accounts))
+	}
+	latest, _ := accounts[0]["latest_run"].(map[string]any)
+	tasks, _ := latest["task_results"].([]any)
+	if len(tasks) != 2 {
+		t.Fatalf("latest_run task_results=%#v", latest)
+	}
+	first, _ := tasks[0].(map[string]any)
+	if first["key"] != "mihoyobbs" || first["status"] != "captcha" || first["issue_key"] != "captcha_community" {
+		t.Fatalf("first task=%#v", first)
+	}
+	second, _ := tasks[1].(map[string]any)
+	if second["issue_key"] != nil {
+		t.Fatalf("success task should not have issue_key: %#v", second)
+	}
+	if latest["schedule_wave"] != "first" || latest["schedule_status"] != "retry_scheduled" || latest["retry_status"] != "pending" || latest["retry_scheduled_at"] == "" {
+		t.Fatalf("retry metadata missing: %#v", latest)
+	}
+	guidanceItems, _ := latest["guidance"].([]any)
+	if len(guidanceItems) != 1 {
+		t.Fatalf("latest_run guidance=%#v", latest["guidance"])
+	}
+	guidanceItem, _ := guidanceItems[0].(map[string]any)
+	if guidanceItem["key"] != "captcha_community" || guidanceItem["title"] == "" || guidanceItem["text"] == "" {
+		t.Fatalf("guidance item=%#v", guidanceItem)
+	}
+}

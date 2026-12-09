@@ -203,6 +203,22 @@ func (db *DB) UpdateScheduleJobStatus(id int64, status string, runID int64, resu
 	_, err := db.Exec("UPDATE schedule_jobs SET status=?,run_id=?,result_status=?,result_error_type=?,updated_at=? WHERE id=?", status, nullInt(int(runID)), nullString(resultStatus), nullString(resultError), Now(), id)
 	return err
 }
+func (db *DB) GetScheduleJobByRunID(runID int64) (ScheduleJob, error) {
+	j, e := scanJob(db.QueryRow("SELECT "+jobCols+" FROM schedule_jobs WHERE run_id=? ORDER BY id DESC LIMIT 1", runID))
+	if errors.Is(e, sql.ErrNoRows) {
+		return j, ErrNotFound
+	}
+	return j, e
+}
+
+func (db *DB) LatestRetryJobForParent(parentJobID int64) (ScheduleJob, error) {
+	j, e := scanJob(db.QueryRow("SELECT "+jobCols+" FROM schedule_jobs WHERE parent_job_id=? AND wave='retry' ORDER BY id DESC LIMIT 1", parentJobID))
+	if errors.Is(e, sql.ErrNoRows) {
+		return j, ErrNotFound
+	}
+	return j, e
+}
+
 func (db *DB) FirstWaveJob(day string, accountID int64) (ScheduleJob, error) {
 	j, e := scanJob(db.QueryRow("SELECT "+jobCols+" FROM schedule_jobs WHERE job_date=? AND wave='first' AND account_id=?", day, accountID))
 	if errors.Is(e, sql.ErrNoRows) {

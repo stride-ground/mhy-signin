@@ -7,8 +7,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stride-ground/mhy-signin/internal/guidance"
 	"github.com/stride-ground/mhy-signin/internal/importer"
 	"github.com/stride-ground/mhy-signin/internal/sec"
+	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
 )
 
@@ -143,6 +145,23 @@ func displayNameTaken(db *store.DB, name string, exclude int64) bool {
 	return false
 }
 
+type taskResultWithIssue struct {
+	signin.TaskResult
+	IssueKey string `json:"issue_key,omitempty"`
+}
+
+func taskResultsWithIssues(tasks []signin.TaskResult) []taskResultWithIssue {
+	out := make([]taskResultWithIssue, 0, len(tasks))
+	for _, task := range tasks {
+		item := taskResultWithIssue{TaskResult: task}
+		if task.Status == "failed" || task.Status == "partial" || task.Status == "captcha" || task.Status == "credential_expired" {
+			item.IssueKey = guidance.ClassifyTask(task.Key, task.Status, task.Reason)
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/api/accounts" {
 		writeError(w, 404, "not found")
@@ -163,6 +182,34 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 			item := accountOut(s.box, a)
 			if next := s.db.NextPendingScheduleAt(a.ID, store.Now()); next != "" {
 				item["next_run_at"] = next
+			}
+			if run, err := s.db.LatestRunForAccount(a.ID); err == nil {
+				tasks := signin.TaskResultsFromSummaryJSON(run.SummaryJSON)
+				latest := map[string]any{"id": run.ID, "status": run.Status, "error_type": nullable(run.ErrorType), "finished_at": nullable(run.FinishedAt), "duration_ms": run.DurationMS, "trigger_type": run.TriggerType, "task_results": taskResultsWithIssues(tasks)}
+				var job store.ScheduleJob
+				hasJob := false
+				var retry store.ScheduleJob
+				hasRetry := false
+				retryScheduledAt := ""
+				if found, err := s.db.GetScheduleJobByRunID(run.ID); err == nil {
+					job = found
+					hasJob = true
+					latest["schedule_wave"] = job.Wave
+					latest["schedule_status"] = job.Status
+					if job.Wave == "first" {
+						if foundRetry, err := s.db.LatestRetryJobForParent(job.ID); err == nil {
+							retry = foundRetry
+							hasRetry = true
+							retryScheduledAt = retry.ScheduledAt
+							latest["retry_status"] = retry.Status
+							latest["retry_scheduled_at"] = retry.ScheduledAt
+							latest["retry_run_id"] = retry.RunID
+						}
+					}
+				}
+				state := runGuidanceState(run, job, hasJob, retry, hasRetry)
+				latest["guidance"] = buildRunGuidance(run, tasks, state, guidanceTemplateVars(retryScheduledAt, s.cfg.ScheduleTimezone))
+				item["latest_run"] = latest
 			}
 			out = append(out, item)
 		}

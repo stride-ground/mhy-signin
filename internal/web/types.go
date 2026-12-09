@@ -97,7 +97,7 @@ func (s *Server) audit(sess auth.Session, r *http.Request, action, targetType, t
 
 func DefaultTaskConfig() map[string]any {
 	return map[string]any{
-		"mihoyobbs":    map[string]any{"enable": true, "checkin": true, "checkin_list": []any{5.0, 2.0}},
+		"mihoyobbs":    map[string]any{"enable": true, "checkin": true, "checkin_list": []any{5.0}},
 		"games":        map[string]any{"cn": map[string]any{"enable": true, "genshin": map[string]any{"checkin": true}, "honkai2": map[string]any{"checkin": false}, "honkai3rd": map[string]any{"checkin": false}, "tears_of_themis": map[string]any{"checkin": false}, "honkai_sr": map[string]any{"checkin": false}, "zzz": map[string]any{"checkin": false}, "planet": map[string]any{"checkin": false}}, "os": map[string]any{"enable": false, "genshin": map[string]any{"checkin": false}, "honkai3rd": map[string]any{"checkin": false}, "tears_of_themis": map[string]any{"checkin": false}, "honkai_sr": map[string]any{"checkin": false}, "zzz": map[string]any{"checkin": false}, "planet": map[string]any{"checkin": false}}},
 		"cloud_games":  map[string]any{"cn": map[string]any{"enable": false, "genshin": map[string]any{"enable": false}, "zzz": map[string]any{"enable": false}}, "os": map[string]any{"enable": false, "genshin": map[string]any{"enable": false}}},
 		"web_activity": map[string]any{"enable": false, "activities": []any{}},

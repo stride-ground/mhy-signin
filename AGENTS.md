@@ -44,6 +44,7 @@
 | 产品目标、范围、验收标准 | [PRD](docs/PRD.md) | 批准后实质变化先记录 [DECISIONS](docs/DECISIONS.md)，必要时建 `docs/changes/CR-<id>.md` |
 | Python 参照、Go 重写调研、移植陷阱 | [RESEARCH](docs/RESEARCH.md) | 新调研证据追加或重写对应章节，并同步 DECISIONS |
 | 架构、模块边界、数据流、凭据流 | [ARCHITECTURE](docs/ARCHITECTURE.md) | 结构变化时更新 |
+| 异常分类与操作指引 | `internal/guidance/registry.json`、结构说明见 [ARCHITECTURE](docs/ARCHITECTURE.md) | 文案/匹配规则变化时更新 registry；结构语义变化时同步 ARCHITECTURE 和 DECISIONS |
 | 环境、启动、测试、验证命令 | [DEVELOPMENT](docs/DEVELOPMENT.md) | 命令或流程变化时更新，验证快照写 PROJECT_STATUS |
 | 测试策略与关键场景 | [TEST_PLAN](docs/TEST_PLAN.md) | 测试策略变化时更新，实际结果写 PROJECT_STATUS |
 | 决策、批准证据、替代方案 | [DECISIONS](docs/DECISIONS.md) | 新决策或批准立即更新 |
