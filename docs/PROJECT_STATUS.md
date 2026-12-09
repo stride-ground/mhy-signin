@@ -33,6 +33,15 @@
 - 未做真实服务器/生产 HTTPS 代理验证；公告秘密形状校验只覆盖高置信度模式，不替代管理员自律。
 - 合并后复验（2026-12-09 12:10 Asia/Shanghai）：PR #17 并入后以 merge 方式同步 `origin/main`（`5dc837c`），`docs/PROJECT_STATUS.md` 验证快照并列冲突已按时间倒序保留双方条目解决；`go test ./...`、`go vet ./...`、Linux/amd64 构建、`gofmt`、`node --check`、`git diff --check`、全部 python 治理检查和 `check_commit_messages` 复验通过。
 
+分支 `fix/signin-action-clarity` 验证观察（2026-12-09 12:18 Asia/Shanghai，notebook 本机 linked worktree，rebase 到 `origin/main` `2a150e8` 后，尚未合并）：
+
+- `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`test -z "$(gofmt -l .)"` 通过。
+- `node --check static/app.js`、`git diff --check` 通过。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- `python scripts/worktree.py check --no-fetch` 通过，确认 `origin/main` 是 HEAD ancestor、工作区干净且分支未跟踪 main。
+- 受控浏览器 smoke（假密钥、临时 SQLite、headless Chrome CDP，无真实凭据，未点击真实签到）：管理员登录成功；使用假凭据创建账号成功；账号列表不再渲染“校验”按钮，操作包含“立即签到/编辑/删除”；表头显示“已保存凭据/最近签到结果”；说明文案明确已保存不代表有效且“立即签到”才真实执行；凭据 badge 为中性“已存/未填”且无绿色对勾；保存成功横幅引导点击“立即签到”；保留的 `/validate-credentials` API 对假完整字段返回 200 且 `ok=true`；账号 DOM 与 `/api/accounts` 响应不含假 Cookie/SToken 明文。
+- 未验证真实签到执行；本变更只调整前端语义与反馈，不改 runner 或 `/validate-credentials` API 行为。
+
 分支 `fix/signin-failure-detail` 验证观察（2026-12-09 11:34 Asia/Shanghai，notebook 本机 linked worktree，rebase 到 `origin/main` `ff14634` 后，尚未合并）：
 
 - `gofmt` 全仓库无未格式化 Go 文件；rebase 后 `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除。

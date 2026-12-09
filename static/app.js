@@ -115,7 +115,7 @@ function credentialBadges(account) {
     ['国际云原神', account.cloud_token_status.os_genshin],
   ];
   return `<div class="badges">${items.map(([name, ok]) =>
-    `<span class="badge ${ok ? 'ok' : 'off'}">${name}${ok ? '✓' : '—'}</span>`).join('')}</div>`;
+    `<span class="badge${ok ? '' : ' off'}" title="只表示已保存该字段，不代表凭据有效或已完成签到">${name}${ok ? '已存' : '未填'}</span>`).join('')}</div>`;
 }
 
 function statusBadge(account) {
@@ -141,9 +141,8 @@ function renderAccounts() {
       <td>${credentialBadges(account)}</td>
       <td>${statusBadge(account)}</td>
       <td>
+        <button class="small" title="真实执行一次签到；结果稍后写入最近签到结果" onclick="runAccount(${account.id})">立即签到</button>
         <button class="small secondary" onclick="editAccount(${account.id})">编辑</button>
-        <button class="small secondary" onclick="validateAccount(${account.id})">校验</button>
-        <button class="small" onclick="runAccount(${account.id})">运行</button>
         <button class="small danger" onclick="removeAccount(${account.id})">删除</button>
       </td>
     </tr>`;
@@ -392,17 +391,10 @@ window.editAccount = function editAccount(id) {
   requestExitEdit(() => fillAccountForm(account));
 };
 
-window.validateAccount = async function validateAccount(id) {
-  try {
-    const result = await api(`/api/accounts/${id}/validate-credentials`, {method: 'POST', body: '{}'});
-    toast(JSON.stringify(result.checks, null, 2), result.ok ? 'success' : 'error');
-  } catch (error) { toast(error.message, 'error'); }
-};
-
 window.runAccount = async function runAccount(id) {
   try {
-    await api(`/api/accounts/${id}/run`, {method: 'POST', body: '{}'});
-    toast('已加入串行执行队列；由于签到需要访问米哈游接口，请稍后刷新查看状态。', 'success');
+    const run = await api(`/api/accounts/${id}/run`, {method: 'POST', body: '{}'});
+    toast(`已加入串行签到队列（运行记录 #${run.id}），将真实访问米哈游接口；结果不会立即显示，请稍后刷新查看“最近签到结果”。`, 'success');
     setTimeout(loadAccounts, 6000);
   } catch (error) { toast(error.message, 'error'); }
 };
@@ -868,7 +860,7 @@ async function pollQr(id) {
         qrContext = null;
         loadAccounts();
       } else {
-        toast('扫码已确认，账号已按当前展示名自动绑定。', 'success');
+        toast('扫码已确认，账号已按当前展示名自动绑定；如需验证能否跑通，请点击列表中的“立即签到”。', 'success');
         qrContext = null;
         resetAccountForm();
         loadAccounts();
@@ -978,12 +970,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         const updated = await api(`/api/accounts/${id}`, {method: 'PATCH', body: JSON.stringify(payload)});
         toast(`对「${updated.display_name}」的修改已保存成功。`, 'success');
         fillAccountForm(updated);
-        showFormFeedback(`对「${updated.display_name}」的修改已保存成功。下方展示的是保存后的当前配置；未勾选“确认更改凭据”时凭据保持原设置，留空字段不会被修改。`, 'success');
+        showFormFeedback(`对「${updated.display_name}」的修改已保存成功。下方展示的是保存后的当前配置；未勾选“确认更改凭据”时凭据保持原设置，留空字段不会被修改。如需验证修改后能否跑通，请点击左侧列表中的“立即签到”。`, 'success');
       } else {
         const created = await api('/api/accounts/manual', {method: 'POST', body: JSON.stringify(payload)});
         toast(`账号「${created.display_name}」已创建成功。`, 'success');
         resetAccountForm();
-        showFormFeedback(`账号「${created.display_name}」已创建成功，敏感凭据已加密保存。可在左侧列表点击“编辑”查看或调整配置。`, 'success');
+        showFormFeedback(`账号「${created.display_name}」已创建成功，敏感凭据已加密保存。凭据 badge 只表示字段已保存，不代表凭据有效；如需确认能否跑通，请在左侧列表点击“立即签到”。`, 'success');
       }
       await loadAccounts();
     } catch (error) { toast(error.message, 'error'); }
