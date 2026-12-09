@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-当前阶段、验证快照和未决事项见 [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)；本 README 不维护实时状态。
+在稳定化验收完成前，任何线上使用都按试运行对待，稳定性不做保障。当前阶段、验证快照和未决事项见 [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)；本 README 不维护实时状态。
 
 ## 核心文档
 
