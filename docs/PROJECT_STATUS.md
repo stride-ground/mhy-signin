@@ -2,7 +2,7 @@
 
 ## 当前快照
 
-- 阶段：agent 日志令牌、公开服务发现/公告与签到入口语义批次已合并进 `main`；v0.2.0 已发布（prerelease），v0.3.0 发布准备中；仍在完整联调前。
+- 阶段：Go 服务已在线上试运行，稳定性不做保障；社区签到板块配置、验证码引导与统一异常操作指引批次已合并进 `main`；v0.3.0 已发布（prerelease），v0.4.0 release 准备中。GitHub Release、CI 和实际部署状态以现场查询为准。
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
@@ -22,6 +22,13 @@
 | 远端分支是否已同步 | `git ls-remote` / GitHub 页面 | push 后、同步本地前 |
 
 ## 验证快照
+
+分支 `chore/release-v0.4.0` 验证观察（2026-12-09 17:47 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- release 准备把 `VERSION` 与 `internal/buildinfo.Version` 同步到 0.4.0 后，`go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。
+- `node --check static/app.js`、`git diff --check` 通过。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- 本分支只整理 release 元数据、CHANGELOG 与线上试运行状态文档，未改 UI 或签到运行逻辑，未重复浏览器 smoke；未做真实服务器/生产 HTTPS 代理验证。
 
 分支 `feat/bbs-captcha-guidance` 全异常指引验证观察（2026-12-09 17:00 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
@@ -114,8 +121,8 @@
 
 ## 未完成/风险
 
-- Go v1 首版实现已存在，但仍是联调前质量：HTTP API 细节、调度状态映射、通知 digest/rate-limit 语义和错误 shape 需要与 Python 参照逐项对齐；不得视为生产就绪。
-- Python 参照版真实每日调度窗口、真实凭据刷新回写、真实事件邮件投递仍需继续观察；这些不阻塞 Go 地基，但会影响最终切换验收。
+- Go 服务已在线上试运行，但完整真实联调和生产切换验收仍未完成：HTTP API 细节、调度状态映射、通知 digest/rate-limit 语义和错误 shape 需要继续对齐；稳定性、兼容性和完整替换 Python 服务均不做保障。
+- 真实每日自动调度窗口、真实凭据刷新回写和真实事件邮件投递仍需继续观察；线上试运行观察不能替代这些验收。
 - 自动调度容量仍是 04:30-06:00 半开窗口最多 90 个分钟格；更大账号规模需要另行决策。
 
 ## 待决定
@@ -124,4 +131,4 @@
 
 ## 下一步
 
-1. 完成 v0.3.0 release（tag、打包、GitHub Release、SHA256 复核）；随后补齐接口级测试、修正联调差异并进行完整真实联调。
+1. 完成并部署 v0.4.0 后继续观察线上试运行；随后补齐接口级测试、修正联调差异，并完成完整真实联调、至少一个自动调度窗口和 SMTP 验收。

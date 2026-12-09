@@ -2,9 +2,9 @@
 
 ## 版本文件
 
-`VERSION` 是当前开发目标版本号，使用 Semantic Versioning。
+`VERSION` 是 release 准备与发布时使用的版本号，使用 Semantic Versioning。release 准备分支把它提升到目标版本；tag、`internal/buildinfo.Version` 与 `VERSION` 必须一致。
 
-当前项目尚未发布任何可用版本；`VERSION` 只表示开发目标，不代表已发布。
+仓库中的 `VERSION` 不单独证明对应 GitHub Release 已经发布；实际 release、CI 和部署状态以现场查询为准。项目当前处于线上试运行阶段，稳定性不做保障；在稳定化验收完成前，GitHub Release 应继续标记为 prerelease。
 
 ## 规则
 
