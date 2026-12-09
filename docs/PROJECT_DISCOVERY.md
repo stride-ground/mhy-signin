@@ -39,9 +39,7 @@
 
 ### 待确认
 
-1. GitHub PR 合并方式（merge commit / squash / rebase）和合并后分支清理策略。
-2. 延期模块在 UI/API/导入结果中的精确提示语义。
-3. 项目许可证是否保持私有内部使用、暂不声明公开许可证。
+1. 初始化遗留待确认项已闭环：merge/squash 与分支清理见 D-0013，延期模块提示语义见 D-0014，公开仓库与 MIT License 见 D-0012；后续未决事项以 [PROJECT_STATUS](PROJECT_STATUS.md) 为准。
 
 ## 治理事实分类
 
@@ -56,10 +54,10 @@
 | has_ui | true | 复用原生 HTML/CSS/JS 管理台 |
 | has_deployment | true | 目标部署为 Linux/amd64 + systemd + nginx |
 | multi_domain | true | Web API、扫码、签到 runtime、调度、通知、导入、加密分属不同领域 |
-| public_or_distributed | false | 当前定位为私有熟人社群内部服务，不公开分发 |
+| public_or_distributed | true | D-0012：用户选择公开仓库并采用 MIT License |
 | installed_runtime_asset | false | 产物不是安装到 agent runtime 的 skill/插件 |
 | library_cli_or_skill | false | 产物是服务二进制，不是库、CLI 或 agent skill |
-| multi_branch_parallel | false | 用户要求短期分支，但未批准多条长期并行 feature 分支 |
+| multi_branch_parallel | true | D-0020：用户批准以 git worktree 支持多 agent 并行开发 |
 
 ## 主要风险
 

@@ -9,7 +9,24 @@
 
 ## 当前仓库状态
 
-当前还没有 `go.mod` 和 Go 业务代码。本文件中的 Go 命令是实现阶段的约定；文档治理检查命令在当前阶段已经适用。
+以下文档治理命令适用于当前仓库；Go 命令在 `go.mod` 存在时适用。实时阶段和验证快照以 [PROJECT_STATUS](PROJECT_STATUS.md) 为准。
+
+## Worktree 并行开发命令
+
+布局、强制同步和冲突处理规则以 [WORKTREE](WORKTREE.md) 为权威。常用命令：
+
+```bash
+# 在主工作区或任一 linked worktree 中查看 canonical 根目录与当前布局
+python scripts/worktree.py root
+python scripts/worktree.py list
+
+# 从最新 origin/main 创建新短期分支 worktree
+python scripts/worktree.py create docs/example-task
+
+# 在所属 worktree 内同步最新 origin/main；冲突解决并复验后再检查
+python scripts/worktree.py sync
+python scripts/worktree.py check
+```
 
 ## 文档治理检查
 
@@ -44,6 +61,8 @@ python -m json.tool testvectors/ds.json >/dev/null
 ```
 
 ## Go 开发命令（实现阶段适用）
+
+仓库通过 `.gitattributes` 固定 `*.go` 使用 LF，避免 Windows `core.autocrlf=true` 新建 worktree 后 `gofmt -l` 全量误报；旧工作区如仍检出 CRLF，可先执行一次 `gofmt -w .`。
 
 初始化后权威命令以 `go.mod` 和本文件更新为准，预期命令为：
 

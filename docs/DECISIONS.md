@@ -162,3 +162,13 @@
 - 决策：本地提交作者身份按机器区分，邮箱均为 `yjpcrseukw@outlook.com`：desktop 机器使用 `desktop`、notebook 机器使用 `notebook`；Git SSH 使用的 OpenSSH alias 同样按机器区分：desktop 为 `github-yjp`（identity file `~/.ssh/id_ed25519_yjp`）、notebook 为 `github-sig-yjp`（identity file `~/.ssh/id_ed25519_sig_yjp`）；所有 alias 必须认证到 `stride-ground`。新增机器的身份与 alias 取值必须先在 GIT_GOVERNANCE 登记再使用；发现名单外作者身份时仍然暂停并询问。
 - 约束区影响：本决策明确授权修改 `AGENTS.md` 约束区中贡献者身份约定、远端传输约定、核心不变量第 12 条和“Git 与提交约束”的机器相关表述（agents 约束区 mutation 覆盖证据）。
 - 影响：细化 D-0002 与 D-0016 中机器相关取值；两决策其余部分（邮箱、暂停并询问、token 凭据权威、禁止 `gh`）继续有效。Windows Credential Manager 目标 `github-yjp` 是机器无关的 token 凭据权威，保持不变。
+
+### D-0020：采用主工作区 + 专用根目录 linked worktrees 的并行开发模式
+
+- 状态：approved
+- 日期：2026-12-09
+- 批准证据：用户明确要求“将本项目变成worktree模式，方便agent并行开发”，要求 worktree 都放在一个新建的、能一眼识别为本项目 worktree 工作文件夹的特定根目录下，并要求检查/补充 worktree 开发规范，至少满足各 worktree 在 push 前拉取最新 `main`、解决冲突后再 push。
+- 决策：本项目采用“原主工作区作为 `main` 基准 + 同级专用根目录 `mhy-signin-worktrees` 存放全部 linked worktrees”的布局；并行开发单位是一个任务、一个短期分支、一个 linked worktree、一个主要负责 agent/会话。分支目录命名采用 `<type>--<scope>`；helper 创建的 `<scope>` 不嵌套 `/`。每次 push 前必须 fetch 并同步最新 `origin/main`，解决冲突、重新验证并通过 `scripts/worktree.py check` 后才可 push；未推送分支优先 rebase 保持线性，已推送分支使用 merge 避免改写历史。实现可以并行，集成进 `main` 串行。
+- 替代方案：把仓库迁移为 bare repository 并让 `main` 也成为根目录下的普通 worktree；该方案布局更纯粹，但会破坏现有主工作区路径、IDE/信任目录和使用习惯，本次不采用。
+- 影响：新增 `docs/WORKTREE.md` 作为 worktree 布局、同步、并行边界和清理规则的权威；新增 `scripts/worktree.py` 提供创建、同步和 push 前检查；新增 `.gitattributes` 固定 Go 源码 LF，避免 Windows autocrlf worktree 中 gofmt 误报；`multi_branch_parallel` 治理谓词由 false 变为 true，`STAGE_GATES` 与治理覆盖 artifact 同步更新。该决策不改变 push、PR、merge、release/tag、远端设置或分支删除需要当次明确授权的边界。
+- 约束区影响：无；本次只向 `AGENTS.md` 信息区新增必读入口和文档地图行，不修改 CONSTRAINTS 约束区内容。
