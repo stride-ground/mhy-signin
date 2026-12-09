@@ -1,6 +1,8 @@
 package signin
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/stride-ground/mhy-signin/internal/mhyproto"
@@ -63,9 +65,140 @@ func (c *Client) Execute(ctx Context) Result {
 		res.StatusCode = 0
 		res.Status = "success"
 	}
+	tasks := append([]TaskResult{}, bbsRes.Tasks...)
+	tasks = append(tasks, gameRes.Tasks...)
+	res.Tasks = tasks
 	res.Summary["status_code"] = res.StatusCode
 	res.Summary["deferred_modules"] = deferred
+	res.Summary["task_results"] = tasks
 	return res
+}
+
+func taskStatusRank(status string) int {
+	switch status {
+	case "credential_expired":
+		return 4
+	case "captcha":
+		return 3
+	case "failed":
+		return 2
+	case "partial":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func (t *TaskResult) mark(status, reason string) {
+	if taskStatusRank(status) >= taskStatusRank(t.Status) {
+		t.Status = status
+	}
+	t.addReason(reason)
+}
+
+func (t *TaskResult) addReason(reason string) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return
+	}
+	for _, existing := range strings.Split(t.Reason, "；") {
+		if existing == reason {
+			return
+		}
+	}
+	if t.Reason != "" {
+		t.Reason += "；"
+	}
+	t.Reason += reason
+}
+
+func userSafeStatusText(status string) string {
+	switch status {
+	case "success":
+		return "成功"
+	case "partial":
+		return "部分失败"
+	case "failed":
+		return "失败"
+	case "captcha":
+		return "需要验证码"
+	case "credential_expired":
+		return "登录状态失效"
+	case "skipped":
+		return "未执行"
+	default:
+		return "状态未知"
+	}
+}
+
+func taskDisplayName(task TaskResult) string {
+	name := strings.TrimSpace(task.Name)
+	if name == "" {
+		name = strings.TrimSpace(task.Key)
+	}
+	return name
+}
+
+func UserSafeDetailLines(tasks []TaskResult) []string {
+	lines := []string{}
+	for _, task := range tasks {
+		name := taskDisplayName(task)
+		if name == "" {
+			continue
+		}
+		line := name + "：" + userSafeStatusText(task.Status)
+		if task.Reason != "" {
+			line += "（" + task.Reason + "）"
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+func UserSafeDetailFocus(tasks []TaskResult) string {
+	first := ""
+	bestRank := 0
+	count := 0
+	for _, task := range tasks {
+		rank := taskStatusRank(task.Status)
+		if rank == 0 {
+			continue
+		}
+		name := taskDisplayName(task)
+		if name == "" {
+			continue
+		}
+		if rank > bestRank {
+			bestRank = rank
+			first = name
+		}
+		count++
+	}
+	if count == 0 {
+		return ""
+	}
+	if count == 1 {
+		return first
+	}
+	return fmt.Sprintf("%s 等 %d 项", first, count)
+}
+
+func taskResultsFromSummaryJSON(summaryJSON string) []TaskResult {
+	var summary struct {
+		TaskResults []TaskResult `json:"task_results"`
+	}
+	if json.Unmarshal([]byte(summaryJSON), &summary) != nil {
+		return nil
+	}
+	return summary.TaskResults
+}
+
+func UserSafeDetailLinesFromSummaryJSON(summaryJSON string) []string {
+	return UserSafeDetailLines(taskResultsFromSummaryJSON(summaryJSON))
+}
+
+func UserSafeDetailFocusFromSummaryJSON(summaryJSON string) string {
+	return UserSafeDetailFocus(taskResultsFromSummaryJSON(summaryJSON))
 }
 
 func deferredModules(task map[string]any) []string {

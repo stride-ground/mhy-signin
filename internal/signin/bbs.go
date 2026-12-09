@@ -13,6 +13,15 @@ type moduleResult struct {
 	Partial           bool
 	Captcha           bool
 	CredentialExpired bool
+	Tasks             []TaskResult
+}
+
+func (r *moduleResult) merge(other moduleResult) {
+	r.Failed = r.Failed || other.Failed
+	r.Partial = r.Partial || other.Partial
+	r.Captcha = r.Captcha || other.Captcha
+	r.CredentialExpired = r.CredentialExpired || other.CredentialExpired
+	r.Tasks = append(r.Tasks, other.Tasks...)
 }
 
 var bbsForums = map[int]map[string]string{
@@ -59,27 +68,33 @@ func parseMissions(j map[string]any) missionState {
 func num(v any) float64  { f, _ := v.(float64); return f }
 func boolval(v any) bool { b, _ := v.(bool); return b }
 
-func (c *Client) runBBS(ctx Context) moduleResult {
+func (c *Client) runBBS(ctx Context) (res moduleResult) {
 	cfg := nested(ctx.TaskConfig, "mihoyobbs")
 	if !boolValue(cfg, "enable", true) {
 		return moduleResult{}
 	}
-	res := moduleResult{}
+	task := TaskResult{Key: "mihoyobbs", Name: "米游社社区签到", Status: "success"}
+	defer func() {
+		res.Tasks = append(res.Tasks, task)
+	}()
 	c.push("米游社：")
 	taskHeader := bbsHeaders(ctx, true)
 	j, _, err := doJSON(c.http(), "GET", BBSTasksURL+"?point_sn=myb", taskHeader, nil)
 	if err != nil {
 		res.Failed = true
+		task.mark("failed", "获取任务列表网络失败")
 		c.push("米游社：获取任务列表网络失败")
 		return res
 	}
 	if retcode(j) == -100 {
 		res.CredentialExpired = true
+		task.mark("credential_expired", "Cookie 已失效")
 		c.push("米游社：Cookie 已失效")
 		return res
 	}
 	if retcode(j) != 0 {
 		res.Failed = true
+		task.mark("failed", fmt.Sprintf("获取任务列表失败 retcode=%d", retcode(j)))
 		c.push("米游社：获取任务列表失败 retcode=%d", retcode(j))
 		return res
 	}
@@ -107,16 +122,19 @@ func (c *Client) runBBS(ctx Context) moduleResult {
 			out, _, err := doJSON(c.http(), "POST", BBSSignURL, h, body)
 			if err != nil {
 				res.Partial = true
+				task.mark("partial", forum["name"]+"签到网络失败")
 				c.push("%s：签到网络失败", forum["name"])
 				continue
 			}
 			if retcode(out) == 1034 {
 				res.Captcha = true
+				task.mark("captcha", "触发验证码，社区签到未完成")
 				c.push("社区签到触发验证码")
 				continue
 			}
 			if retcode(out) == -100 {
 				res.CredentialExpired = true
+				task.mark("credential_expired", "Cookie 已失效")
 				c.push("社区签到 Cookie 已失效")
 				return res
 			}
@@ -128,6 +146,7 @@ func (c *Client) runBBS(ctx Context) moduleResult {
 				c.push("%s%s", forum["name"], msg)
 			} else {
 				res.Partial = true
+				task.mark("partial", fmt.Sprintf("%s签到失败 retcode=%d", forum["name"], retcode(out)))
 				c.push("%s签到失败 retcode=%d", forum["name"], retcode(out))
 			}
 			c.wait()
@@ -148,6 +167,7 @@ func (c *Client) runBBS(ctx Context) moduleResult {
 		if likeEnabled && !state.Like && likeNeed > 0 {
 			if !c.likePost(ctx, post[0]) {
 				res.Partial = true
+				task.mark("partial", "点赞任务失败")
 			}
 			likeNeed--
 			c.wait()

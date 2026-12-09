@@ -2,6 +2,7 @@ package sched
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,5 +166,52 @@ func TestRetryableFailureSchedulesRetryAndUsesFrontendStatuses(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("retry job missing")
+	}
+}
+
+func TestScheduledCaptchaNotificationUsesStoredTaskDetails(t *testing.T) {
+	db, rm, sc := schedulerFixture(t)
+	defer db.Close()
+	defer rm.Close()
+	a := createEnabledAccount(t, db, "验证码账号")
+	a.NotifyEmailEnabled = true
+	a.NotifyEmail = "user@example.com"
+	a.NotifyOnCaptcha = true
+	if _, err := db.UpdateAccount(a); err != nil {
+		t.Fatal(err)
+	}
+	now := shanghai(2026, 12, 7, 5, 0)
+	summary := `{"task_results":[{"key":"mihoyobbs","name":"米游社社区签到","status":"captcha","reason":"触发验证码，社区签到未完成"},{"key":"games.cn.genshin","name":"原神游戏签到","status":"success"}]}`
+	run, err := db.CreateRun(a.ID, "schedule")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.FinishRun(run.ID, "captcha", summary, "captcha", "社区签到触发验证码", "", 1000); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = db.InsertScheduleJob(store.ScheduleJob{JobDate: "2026-12-07", Wave: "first", AccountID: a.ID, SlotIndex: 3, SlotValid: true, ScheduledAt: scheduledUTC("2026-12-07", "first", FirstStart, 3, a.ID, sc.tz), Status: "queued", RunID: run.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.RunOnceAt(now)
+
+	events, err := db.ListNotificationEvents(20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("notification events len=%d", len(events))
+	}
+	if !strings.Contains(events[0].Subject, "需要完成验证码（米游社社区签到）") {
+		t.Fatalf("notification subject missing task focus: %q", events[0].Subject)
+	}
+	body := events[0].Body
+	for _, want := range []string{
+		"米游社社区签到：需要验证码（触发验证码，社区签到未完成）",
+		"原神游戏签到：成功",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("scheduled notification body missing %q:\n%s", want, body)
+		}
 	}
 }
