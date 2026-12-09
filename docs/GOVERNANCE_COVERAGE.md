@@ -1,7 +1,7 @@
 # GOVERNANCE_COVERAGE
 
 - 项目：`mhy-signin`
-- 生成时间：`2026-12-06T06:08:14Z`
+- 生成时间：`2026-12-09T02:16:08Z`
 - companion：`agents-md-authoring`
 - companion 状态：`available`
 - contract version：`1.3.0`
@@ -16,7 +16,7 @@
 | `installed_runtime_asset` | `false` | `repo_evidence` | Output is a service binary, not an agent runtime asset |
 | `library_cli_or_skill` | `false` | `repo_evidence` | Output is a service binary, not a library, CLI, or agent skill |
 | `long_lived_project` | `true` | `user_answer` | User approved a complete Go replacement with independent evolution |
-| `multi_branch_parallel` | `false` | `user_answer` | Short-lived branches are required; no long-lived parallel feature branches approved |
+| `multi_branch_parallel` | `true` | `user_answer` | User approved parallel agent development with git worktrees on 2026-12-09 (D-0020) |
 | `multi_doc` | `true` | `repo_evidence` | This baseline creates multiple long-lived governance and product documents |
 | `multi_domain` | `true` | `repo_evidence` | Web API, QR login, sign-in runtime, scheduler, notifier, importer, and crypto are distinct domains |
 | `public_or_distributed` | `true` | `user_answer` | User chose to make the repository public so GitHub Free branch protection can be enabled |
@@ -37,7 +37,7 @@
 | `ci.quality-policy` | CI/CD 政策与边界 | `conditional` | `applicable` | `covered` | target_path:docs/CI_CD.md<br>target_path:.github/workflows/ci.yml |
 | `release.versioning` | 版本、tag、release 与 CHANGELOG | `conditional` | `applicable` | `covered` | target_path:VERSION<br>target_path:docs/VERSIONING.md<br>target_path:CHANGELOG.md<br>target_path:docs/RELEASE.md |
 | `runtime.install-source` | 运行时安装方式与来源的显式决策 | `conditional` | `not_applicable` | `not_applicable` | applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估 |
-| `branch.parallel-governance` | 多分支并行开发门禁 | `conditional` | `not_applicable` | `not_applicable` | applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估 |
+| `branch.parallel-governance` | 多分支并行开发门禁 | `conditional` | `applicable` | `covered` | target_path:docs/WORKTREE.md<br>target_path:scripts/worktree.py<br>target_path:docs/STAGE_GATES.md<br>decision:D-0020：采用主工作区 + 专用根目录 linked worktrees 的并行开发模式<br>notes:轻量适配：短期分支并行，ownership 由任务分派路径边界承载；出现长期并行 feature 或冲突失控时升级 registry / integration queue |
 | `license.distribution` | 许可证与分发合规 | `conditional` | `applicable` | `covered` | target_path:LICENSE<br>decision:D-0012：公开仓库并采用 MIT License |
 | `security.secrets-hygiene` | 安全/secrets 边界 | `conditional` | `applicable` | `covered` | target_path:SECURITY.md<br>target_path:.gitignore<br>target_path:.env.example<br>target_path:scripts/check_secrets.py<br>target_path:docs/agent-rules/security.md |
 | `ui.review-materials` | UI 审核材料与变更控制 | `conditional` | `applicable` | `waived` | 既有 UI 复用场景下的显式裁剪；不是静默省略。<br>waiver:用户 / 用户选择外部 static/ 原生前端语义复用，目标是迁移既有管理台而不是重设计 UI；裁剪记录见 docs/STAGE_GATES.md |

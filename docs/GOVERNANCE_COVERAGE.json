@@ -10,7 +10,7 @@
     "blocking_reasons": [],
     "status": "complete"
   },
-  "generated_at": "2026-12-06T06:08:14Z",
+  "generated_at": "2026-12-09T02:16:08Z",
   "items": [
     {
       "applicability": "applicable",
@@ -184,10 +184,28 @@
       "status": "not_applicable"
     },
     {
-      "applicability": "not_applicable",
+      "applicability": "applicable",
       "id": "branch.parallel-governance",
-      "not_applicable_reason": "applies_when 按当前 predicates 求值为 false；若项目事实变化必须重新评估",
-      "status": "not_applicable"
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "target_path",
+          "value": "docs/WORKTREE.md"
+        },
+        {
+          "type": "target_path",
+          "value": "scripts/worktree.py"
+        },
+        {
+          "type": "target_path",
+          "value": "docs/STAGE_GATES.md"
+        },
+        {
+          "type": "decision",
+          "value": "D-0020：采用主工作区 + 专用根目录 linked worktrees 的并行开发模式"
+        }
+      ],
+      "notes": "轻量适配：短期分支并行，ownership 由任务分派路径边界承载；出现长期并行 feature 或冲突失控时升级 registry / integration queue。"
     },
     {
       "applicability": "applicable",
@@ -304,9 +322,9 @@
       "value": "true"
     },
     "multi_branch_parallel": {
-      "evidence": "Short-lived branches are required; no long-lived parallel feature branches approved",
+      "evidence": "User approved parallel agent development with git worktrees on 2026-12-09 (D-0020)",
       "source": "user_answer",
-      "value": "false"
+      "value": "true"
     },
     "multi_doc": {
       "evidence": "This baseline creates multiple long-lived governance and product documents",

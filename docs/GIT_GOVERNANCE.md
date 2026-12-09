@@ -19,6 +19,10 @@
 7. 确认 PR merged 且 `main` 已包含结果后，可以删除对应短期本地/远端分支；不得删除未合并分支、保护分支或长期分支。
 8. push、merge、release/tag、分支保护和其他远端设置变更仍需当次明确授权；D-0013 只授权“已合并短期分支”的常规清理。
 
+## worktree 并行开发
+
+worktree 根目录布局、命名、任务边界、push 前同步 `origin/main`、冲突处理和清理规则以 [WORKTREE](WORKTREE.md) 为权威。摘要约束：并行开发不得在主工作区直接修改；每个任务使用独立短期分支和独立 linked worktree；每次 push 前必须同步最新 `origin/main`、解决冲突并重新验证，且 push 仍需当次明确授权。
+
 ## 远端凭据权威
 
 | 操作 | 传输 | 凭据权威 | 规则 |
@@ -49,3 +53,4 @@
 | 2026-12-06 | 明确 merge/squash、分支清理、issue/PR/CI/merge 与凭据权威 | D-0013、D-0016 |
 | 2026-12-06 | 明确禁止用 `gh` 执行 GitHub API/PR 操作；必须使用 Windows Credential Manager token + HTTPS REST API | D-0017 |
 | 2026-12-09 | 作者身份与 Git SSH alias 修正为按机器区分，登记 notebook 取值 | D-0019；notebook 实测与原文档不符 |
+| 2026-12-09 | 增加 worktree 并行开发权威入口与 push 前 main freshness 要求 | D-0020 |

@@ -30,6 +30,22 @@
       ]
     },
     {
+      "id": "worktree-governance",
+      "description": "worktree 并行开发根目录布局、命名、任务边界、push 前 main freshness 和清理规则",
+      "authority": "docs/WORKTREE.md",
+      "forbiddenElsewhere": [
+        "worktree 根目录固定为",
+        "push 前必须同步 `origin/main`"
+      ],
+      "allowedIn": [
+        "docs/WORKTREE.md",
+        "docs/GIT_GOVERNANCE.md",
+        "docs/DEVELOPMENT.md",
+        "docs/DECISIONS.md",
+        "AGENTS.md"
+      ]
+    },
+    {
       "id": "commit-policy",
       "description": "commit message 结构、语言、正文与验证要求",
       "authority": "docs/COMMIT_MESSAGES.md",

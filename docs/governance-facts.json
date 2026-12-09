@@ -25,9 +25,9 @@
     "evidence": "User approved a complete Go replacement with independent evolution"
   },
   "multi_branch_parallel": {
-    "value": false,
+    "value": true,
     "source": "user_answer",
-    "evidence": "Short-lived branches are required; no long-lived parallel feature branches approved"
+    "evidence": "User approved parallel agent development with git worktrees on 2026-12-09 (D-0020)"
   },
   "multi_doc": {
     "value": true,

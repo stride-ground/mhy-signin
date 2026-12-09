@@ -25,6 +25,7 @@
 2. 再按任务类型读下方文档地图中的专门文档。
 3. 涉及凭据、加密、扫码登录、签到执行、通知或部署时，必须读 [SECURITY](SECURITY.md)、[ARCHITECTURE](docs/ARCHITECTURE.md) 和 [RESEARCH](docs/RESEARCH.md) 的相关章节。
 4. 文件存在、自评通过、用户沉默、超时或“看起来合理”都不是用户批准。
+5. 涉及并行开发、worktree 创建/清理、分支同步或 push 前 freshness 时，必须读 [WORKTREE](docs/WORKTREE.md)。
 
 ## 项目事实
 
@@ -48,6 +49,7 @@
 | 决策、批准证据、替代方案 | [DECISIONS](docs/DECISIONS.md) | 新决策或批准立即更新 |
 | 初始化事实、项目类型、裁剪理由 | [PROJECT_DISCOVERY](docs/PROJECT_DISCOVERY.md)、[STAGE_GATES](docs/STAGE_GATES.md) | 新证据或审核门变化时更新 |
 | AI 署名、作者身份、push/merge、SSH/API 边界、分支保护 | [GIT_GOVERNANCE](docs/GIT_GOVERNANCE.md) | 政策和证据变化时更新 |
+| worktree 并行开发、根目录布局、push 前 main freshness | [WORKTREE](docs/WORKTREE.md) | 布局、同步或并行集成规则变化时更新，并同步 DECISIONS |
 | commit message 规范 | [COMMIT_MESSAGES](docs/COMMIT_MESSAGES.md) | 规范变化时更新 |
 | CI 触发、质量检查、远端保护要求 | [CI_CD](docs/CI_CD.md) | workflow 或政策变化时更新；实际运行结果不写回仓库 |
 | 部署、systemd、nginx、备份与回滚 | [DEPLOYMENT](docs/DEPLOYMENT.md) | 部署契约变化时更新 |

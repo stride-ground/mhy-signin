@@ -13,6 +13,7 @@
 | 开发命令 | 检查、测试、构建命令 | [DEVELOPMENT](DEVELOPMENT.md) |
 | 测试策略 | 测试向量、自动化/人工验收 | [TEST_PLAN](TEST_PLAN.md) |
 | Git 政策 | 作者身份、AI 署名、分支、push/merge、远端传输 | [GIT_GOVERNANCE](GIT_GOVERNANCE.md) |
+| worktree 并行开发 | 根目录布局、命名、任务边界、push 前 main freshness、清理 | [WORKTREE](WORKTREE.md) |
 | commit 政策 | message 结构、语言、验证行 | [COMMIT_MESSAGES](COMMIT_MESSAGES.md) |
 | CI 政策 | 触发、required check、分支保护要求 | [CI_CD](CI_CD.md) |
 | 安全边界 | 秘密资产、加密与响应流程 | [SECURITY.md](../SECURITY.md) |

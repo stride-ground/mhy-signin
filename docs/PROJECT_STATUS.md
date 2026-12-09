@@ -6,7 +6,7 @@
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
-- 已批准方向：Go 完整替代 Python 社区版；完整 Web YAML 导入；国际服/云游戏/网页活动延后；Go 独立演进；外部 `static/`；Linux/amd64 + systemd + nginx；语义兼容；只保留 App-BBS 扫码。
+- 已批准方向：Go 完整替代 Python 社区版；完整 Web YAML 导入；国际服/云游戏/网页活动延后；Go 独立演进；外部 `static/`；Linux/amd64 + systemd + nginx；语义兼容；只保留 App-BBS 扫码；并行开发采用专用根目录 linked worktrees（D-0020）。
 - 远端仓库 `stride-ground/mhy-signin` 已按用户批准创建并改为 public；`main` 平台保护已配置。首个治理 PR #1 已于 2026-12-06 14:33:09 UTC 合并，合并提交短 SHA `00fbc7e`。
 
 ## 外部可变事实索引
@@ -22,6 +22,13 @@
 | 远端分支是否已同步 | `git ls-remote` / GitHub 页面 | push 后、同步本地前 |
 
 ## 验证快照
+
+分支 `docs/worktree-governance` 验证观察（2026-12-09 10:28 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- `scripts/worktree.py` helper 冒烟通过：在临时克隆中验证 `root`、创建 `docs/smoke-test` worktree、`check --no-fetch`、`list` 和非法分支名拒绝；在另一组临时仓库中模拟 `main` 前进，`sync` 以 rebase 合并最新 `origin/main` 后 `check` 通过。
+- 当前真实仓库中 `python scripts/worktree.py root` 显示 canonical 根目录为 `E:\github\mhy-signin-worktrees`；`python scripts/worktree.py list` 显示 `docs/worktree-governance` 为 `linked-managed`。
+- `gofmt -l .` 初期在 Windows autocrlf 工作区把所有 Go 文件误报为未格式化；已新增 `.gitattributes` 固定 `*.go` LF，并在本 worktree 执行 `gofmt -w .` 后 `test -z "$(gofmt -l .)"` 通过。`go test ./...`、`go vet ./...`、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 均通过；构建产物已删除。
 
 分支 `fix/edit-ux-qr-reauth` 验证观察（2026-12-06 18:50 Asia/Shanghai，本机 Windows 工作区，尚未合并）：
 

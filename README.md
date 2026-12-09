@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-仓库目前处于**文档治理与实施基线阶段**，还没有 Go 业务代码。当前阶段、验证快照和未决事项见 [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)。
+当前阶段、验证快照和未决事项见 [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)；本 README 不维护实时状态。
 
 ## 核心文档
 
@@ -15,6 +15,7 @@
 - [docs/RESEARCH.md](docs/RESEARCH.md)：Python 参照系与 Go 重写调研
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：目标架构与数据流
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)：开发、验证和构建命令
+- [docs/WORKTREE.md](docs/WORKTREE.md)：worktree 并行开发布局、同步和清理规范
 - [SECURITY.md](SECURITY.md)：凭据与安全边界
 
 ## 项目边界

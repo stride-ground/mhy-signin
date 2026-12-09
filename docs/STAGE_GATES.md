@@ -22,7 +22,7 @@
 | 低保真 wireframes | 裁剪 | 前端从 Python 版继承，当前不重设计 UI | 重设计页面或增加复杂新页面时 |
 | 高保真 design spec | 裁剪 | 同上 | UI 视觉/交互发生实质变化时 |
 | 可点击 Demo | 裁剪 | 现有 Web UI 已是可参考实现 | 前端语义偏离 Python 版或新增复杂流程时 |
-| 多分支并行 ownership | 暂不适用 | 用户要求短期分支，未批准多条长期并行 feature 分支 | 同时维护多个长期 feature 分支时 |
+| 多分支并行 ownership | 轻量启用 | 用户批准 agent 并行开发；并行单位为短期分支 + worktree，路径边界由任务分派明确，integration 串行，规则权威为 [WORKTREE](WORKTREE.md) | 同时维护多个长期 feature 分支、冲突失控或跨 PR 依赖复杂化时升级为显式 ownership registry / integration queue |
 
 裁剪不等于跳过验证。浏览器 smoke、API 语义测试和真实账号验证仍是必需验收门。
 
