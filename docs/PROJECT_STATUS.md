@@ -2,7 +2,7 @@
 
 ## 当前快照
 
-- 阶段：Go 服务已在线上试运行，稳定性不做保障；社区签到板块配置、验证码引导与统一异常操作指引批次已合并进 `main`；v0.3.0 已发布（prerelease），v0.4.0 release 准备中。GitHub Release、CI 和实际部署状态以现场查询为准。
+- 阶段：Go 服务已在线上试运行，稳定性不做保障；`main` 已包含社区签到板块配置、验证码引导、统一异常操作指引批次和 v0.4.0 版本元数据。GitHub Release、CI 和实际部署状态以现场查询为准。
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
@@ -22,6 +22,13 @@
 | 远端分支是否已同步 | `git ls-remote` / GitHub 页面 | push 后、同步本地前 |
 
 ## 验证快照
+
+分支 `docs/release-status-v040` 验证观察（2026-12-09 18:15 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 本分支只把 release 后状态表述从“v0.4.0 release 准备中”修正为“`main` 已包含 v0.4.0 版本元数据”，并把下一步改为部署后观察；未改代码、UI、签到运行逻辑或 release artifact。
+- `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。
+- `node --check static/app.js`、`git diff --check` 通过。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
 
 分支 `chore/release-v0.4.0` 验证观察（2026-12-09 17:47 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
@@ -131,4 +138,4 @@
 
 ## 下一步
 
-1. 完成并部署 v0.4.0 后继续观察线上试运行；随后补齐接口级测试、修正联调差异，并完成完整真实联调、至少一个自动调度窗口和 SMTP 验收。
+1. 部署 v0.4.0 并继续观察线上试运行；随后补齐接口级测试、修正联调差异，并完成完整真实联调、至少一个自动调度窗口和 SMTP 验收。
