@@ -50,12 +50,20 @@ type Context struct {
 	TaskConfig  map[string]any
 }
 
+type TaskResult struct {
+	Key    string `json:"key"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
 type Result struct {
 	StatusCode    int
 	Status        string
 	Message       string
 	ErrorType     string
 	Summary       map[string]any
+	Tasks         []TaskResult
 	UpdatedCookie string
 	UpdatedSToken string
 }

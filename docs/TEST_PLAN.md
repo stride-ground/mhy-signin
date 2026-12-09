@@ -21,7 +21,7 @@
 | T-0005 | DS 签名 | web/x6/passport 三类 salt、body/query 字节和时间戳/nonce 固定时输出一致 |
 | T-0006 | passport exchange 请求体 | JSON key 顺序、字节内容、DS header 与参照一致 |
 | T-0007 | 调度分钟格 | 同一日期/波次/账号集合得到相同伪随机顺序；分钟格唯一且在窗口内 |
-| T-0008 | 通知文案 | 用户简版/管理员详版分层，且不包含秘密值 |
+| T-0008 | 通知文案 | 用户简版/管理员详版分层、任务级结果明细，且不包含秘密值 |
 
 ## 阶段 0 向量产物
 
@@ -85,6 +85,7 @@
 
 - runner 单 worker 串行；
 - 手动/调度触发写 run_records；
+- run_records.summary_json 保留 task_results；用户/管理员通知包含任务级结果明细与用户安全原因，不向用户邮件倾倒内部日志；
 - 第一波 04:30-06:00 持久化规划且不重复规划；
 - failure/partial 自动安排一次 06:30-08:30 重试；
 - credential_expired/captcha 不重试；

@@ -14,5 +14,26 @@
   "admin": {
     "subject": "管理员同步提醒：测试账号 credential_expired",
     "body": "测试账号 的自动签到状态需要关注。\n\n账号：测试账号（****1234）\n用户可见结果：自动签到失败：登录状态已失效\n事件类型：credential_expired\n模块：gamecheckin\n内部说明（已脱敏）：[redacted]\n\n建议操作：重新扫码授权\n\n本邮件不包含 Cookie、SToken、Token 或完整请求头。"
+  },
+  "detail_event": {
+    "display_name": "测试账号",
+    "masked_uid": "****1234",
+    "event_type": "captcha",
+    "module": "signin",
+    "message": "[redacted]",
+    "suggested_action": "在米游社 App 手动完成验证码后重试",
+    "detail_lines": [
+      "米游社社区签到：需要验证码（触发验证码，社区签到未完成）",
+      "原神游戏签到：成功"
+    ],
+    "detail_focus": "米游社社区签到"
+  },
+  "detail_user": {
+    "subject": "签到提醒：测试账号 自动签到未完成：需要完成验证码（米游社社区签到）",
+    "body": "测试账号 的自动签到结果如下。\n\n账号：测试账号（****1234）\n结果：自动签到未完成：需要完成验证码\n结果明细：\n- 米游社社区签到：需要验证码（触发验证码，社区签到未完成）\n- 原神游戏签到：成功\n\n建议你：签到过程中需要验证码确认。请登录签到平台或米游社 App 完成验证后重试。\n\n如果你已经手动处理，可以忽略本邮件。\n本邮件不包含 Cookie、SToken、Token、完整请求头或内部错误细节。"
+  },
+  "detail_admin": {
+    "subject": "管理员同步提醒：测试账号 captcha（米游社社区签到）",
+    "body": "测试账号 的自动签到状态需要关注。\n\n账号：测试账号（****1234）\n用户可见结果：自动签到未完成：需要完成验证码\n用户可见明细：\n- 米游社社区签到：需要验证码（触发验证码，社区签到未完成）\n- 原神游戏签到：成功\n事件类型：captcha\n模块：signin\n内部说明（已脱敏）：[redacted]\n\n建议操作：在米游社 App 手动完成验证码后重试\n\n本邮件不包含 Cookie、SToken、Token 或完整请求头。"
   }
 }

@@ -23,6 +23,15 @@
 
 ## 验证快照
 
+分支 `fix/signin-failure-detail` 验证观察（2026-12-09 11:34 Asia/Shanghai，notebook 本机 linked worktree，rebase 到 `origin/main` `ff14634` 后，尚未合并）：
+
+- `gofmt` 全仓库无未格式化 Go 文件；rebase 后 `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除。
+- 新增 fake 协议测试覆盖“米游社社区签到触发验证码、原神游戏签到成功”：run summary 持久化 `task_results`，手动与自动调度通知的主题/正文均包含“米游社社区签到需要验证码、原神游戏签到成功”的用户安全明细；通知正文不包含测试 Cookie/Token。
+- `internal/notifier` 通知向量测试覆盖原 credential_expired 兼容文案和新增 captcha 任务明细文案；`scripts/generate_test_vectors.py` 中 `notification_vector()` 单独重生成 `testvectors/notification.json` 后 SHA256 不变。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- `python scripts/check_commit_messages.py --git-range origin/main..HEAD --repo . --allow-ai-attribution` 通过；`python scripts/worktree.py check` 通过，确认 `origin/main` 是 HEAD ancestor、工作区干净且分支未跟踪 main。
+- 本分支未连接真实米哈游服务器、未发送真实 SMTP 邮件；验证码/游戏成功场景均由本地 fake HTTP transport 验证。
+
 分支 `feat/log-access-tokens` 验证观察（2026-12-09 11:06 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`test -z "$(gofmt -l .)"` 通过。
