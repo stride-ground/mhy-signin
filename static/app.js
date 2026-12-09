@@ -87,7 +87,7 @@ async function loadCurrentView() {
   const tasks = [];
   if (hasSigninUi()) tasks.push(loadAccounts());
   if (hasAdminUi() && isAdminPage && currentRole === 'admin') {
-    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens());
+    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements());
   }
   await Promise.all(tasks);
 }
@@ -688,7 +688,47 @@ window.revokeLogToken = async function revokeLogToken(id) {
 };
 
 async function copyCreatedLogToken() {
-  const input = $('createdLogToken');
+  await copyTextarea($('createdLogToken'), '令牌已复制。请只交给受信任的运维 agent。');
+}
+
+async function copyCreatedLogBriefing() {
+  await copyTextarea($('createdLogBriefing'), '使用说明已复制（含令牌，整块按秘密处理）。');
+}
+
+function resetLogTokenFormState() {
+  updateLogTokenControls();
+  syncLogTypeAllState();
+}
+
+function buildLogTokenBriefing(created) {
+  const origin = window.location.origin;
+  const types = (created.log_types || []).map((type) => LOG_TYPE_LABELS[type] || type).join('、');
+  const dates = created.date_from && created.date_to ? `${created.date_from} 至 ${created.date_to}` : '全部日期';
+  const usage = created.usage_limit === 0 ? '有效期内不限次数' : `最多 ${created.usage_limit} 次成功查询`;
+  return [
+    '【mhy-signin 日志查询令牌与使用说明】',
+    '',
+    '1. 先读公开服务发现文档（无需认证，含完整接口说明与最新公告）：',
+    `   curl ${origin}/api/agent`,
+    `   Markdown 版本：${origin}/api/agent/guide.md`,
+    '',
+    '2. 查询日志（types 省略时默认查询本令牌授权的全部类型）：',
+    `   curl -H "Authorization: Bearer ${created.token}" "${origin}/api/agent/logs"`,
+    '',
+    '3. 本令牌授权范围：',
+    `   - 日志类型：${types}`,
+    `   - 日期范围：${dates}`,
+    `   - 有效期至：${created.expires_at}（UTC）`,
+    `   - 使用次数：${usage}`,
+    '',
+    '4. 安全规则：',
+    '   - 令牌是秘密，只能放在 Authorization: Bearer 请求头中，不得放入 URL、日志、截图、issue 或 PR；',
+    '   - 仅在 HTTPS 上使用；',
+    '   - 令牌过期、被撤销或次数用尽后接口返回 401，请联系管理员重新申请。',
+  ].join('\n');
+}
+
+async function copyTextarea(input, okMessage) {
   if (!input || !input.value) return;
   try {
     if (navigator.clipboard && window.isSecureContext) {
@@ -699,7 +739,7 @@ async function copyCreatedLogToken() {
       document.execCommand('copy');
       input.blur();
     }
-    toast('令牌已复制。请只交给受信任的运维 agent。', 'success');
+    toast(okMessage, 'success');
   } catch {
     input.focus();
     input.select();
@@ -707,10 +747,56 @@ async function copyCreatedLogToken() {
   }
 }
 
-function resetLogTokenFormState() {
-  updateLogTokenControls();
-  syncLogTypeAllState();
+let editingAnnouncementId = null;
+
+async function loadAgentAnnouncements() {
+  if (!$('announcementRows')) return;
+  const rows = await api('/api/admin/agent-announcements');
+  const tbody = $('announcementRows');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="4">当前没有公告。</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map((item) => `<tr>
+    <td><strong>${escapeHtml(item.title)}</strong></td>
+    <td><small>${escapeHtml(item.body).replace(/\n/g, '<br>')}</small></td>
+    <td><small>${escapeHtml(formatUtc8(item.created_at))}${item.updated_at !== item.created_at ? `<br>更新：${escapeHtml(formatUtc8(item.updated_at))}` : ''}</small></td>
+    <td>
+      <button class="small secondary" onclick="editAgentAnnouncement(${item.id})">编辑</button>
+      <button class="small danger" onclick="deleteAgentAnnouncement(${item.id})">删除</button>
+    </td>
+  </tr>`).join('');
+  window.announcementCache = rows;
 }
+
+function resetAnnouncementForm() {
+  editingAnnouncementId = null;
+  $('announcementTitle').value = '';
+  $('announcementBody').value = '';
+  $('announcementSubmit').textContent = '发布公告';
+  $('announcementCancelEdit').classList.add('hidden');
+}
+
+window.editAgentAnnouncement = function editAgentAnnouncement(id) {
+  const item = (window.announcementCache || []).find((row) => row.id === id);
+  if (!item) return;
+  editingAnnouncementId = id;
+  $('announcementTitle').value = item.title;
+  $('announcementBody').value = item.body;
+  $('announcementSubmit').textContent = '保存公告修改';
+  $('announcementCancelEdit').classList.remove('hidden');
+  $('announcementTitle').focus();
+};
+
+window.deleteAgentAnnouncement = async function deleteAgentAnnouncement(id) {
+  if (!confirm('确认删除这条公告？删除后公开发现页立即不再展示。')) return;
+  try {
+    await api(`/api/admin/agent-announcements/${id}`, {method: 'DELETE', body: '{}'});
+    toast('公告已删除', 'success');
+    if (editingAnnouncementId === id) resetAnnouncementForm();
+    await loadAgentAnnouncements();
+  } catch (error) { toast(error.message, 'error'); }
+};
 
 function renderUsers(users) {
   const tbody = $('userRows');
@@ -958,6 +1044,25 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   document.querySelectorAll('.logTypeItem').forEach((input) => input.addEventListener('change', syncLogTypeAllState));
   if ($('copyLogToken')) $('copyLogToken').addEventListener('click', copyCreatedLogToken);
+  if ($('copyLogBriefing')) $('copyLogBriefing').addEventListener('click', copyCreatedLogBriefing);
+  if ($('refreshAnnouncements')) $('refreshAnnouncements').addEventListener('click', loadAgentAnnouncements);
+  if ($('announcementCancelEdit')) $('announcementCancelEdit').addEventListener('click', resetAnnouncementForm);
+  if ($('announcementForm')) $('announcementForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const payload = {title: $('announcementTitle').value.trim(), body: $('announcementBody').value.trim()};
+    if (!payload.title || !payload.body) { toast('标题和正文都不能为空', 'error'); return; }
+    try {
+      if (editingAnnouncementId) {
+        await api(`/api/admin/agent-announcements/${editingAnnouncementId}`, {method: 'PATCH', body: JSON.stringify(payload)});
+        toast('公告已更新，公开发现页即时生效', 'success');
+      } else {
+        await api('/api/admin/agent-announcements', {method: 'POST', body: JSON.stringify(payload)});
+        toast('公告已发布，公开发现页即时生效', 'success');
+      }
+      resetAnnouncementForm();
+      await loadAgentAnnouncements();
+    } catch (error) { toast(error.message, 'error'); }
+  });
   if ($('refreshLogTokens')) $('refreshLogTokens').addEventListener('click', loadLogTokens);
   if ($('logTokenForm')) $('logTokenForm').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -983,6 +1088,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const created = await api('/api/admin/log-access-tokens', {method: 'POST', body: JSON.stringify(payload)});
       $('createdLogToken').value = created.token || '';
+      $('createdLogBriefing').value = buildLogTokenBriefing(created);
       $('createdLogTokenBox').classList.remove('hidden');
       toast('日志访问令牌已生成。完整令牌只会显示这一次，请立即复制。', 'success');
       await loadLogTokens();

@@ -179,11 +179,42 @@
               <textarea id="createdLogToken" rows="2" readonly></textarea>
               <button type="button" id="copyLogToken" class="secondary">复制</button>
             </div>
+            <p style="margin-top:10px"><strong>转交给 agent 时推荐使用完整说明</strong>（含令牌、公开文档入口、示例和安全规则，整块按秘密处理）：</p>
+            <div class="token-copy-row">
+              <textarea id="createdLogBriefing" rows="12" readonly></textarea>
+              <button type="button" id="copyLogBriefing" class="secondary">复制使用说明</button>
+            </div>
           </div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>用途</th><th>前缀</th><th>过期时间</th><th>次数</th><th>类型/日期</th><th>状态</th><th>操作</th></tr></thead>
               <tbody id="logTokenRows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-title">
+            <h2>agent 公告（公开）</h2>
+            <button type="button" id="refreshAnnouncements" class="secondary">刷新</button>
+          </div>
+          <p class="muted">公告实时出现在无需认证的公开发现页（<code>/api/agent</code> 与 <code>/api/agent/guide.md</code>），用于临时通知和应急提示。<strong>内容公开</strong>：禁止写入 Cookie、token、密码、密钥或任何秘密；接口语义变化应通过发版更新文档，不要用公告替代。最多 20 条。</p>
+          <form id="announcementForm" class="grid compact">
+            <label class="span-all">标题
+              <input id="announcementTitle" required maxlength="80" placeholder="例如：米哈游接口临时维护">
+            </label>
+            <label class="span-all">正文
+              <textarea id="announcementBody" required rows="3" maxlength="2000" placeholder="公告正文，公开可见"></textarea>
+            </label>
+            <div class="actions span-all">
+              <button type="submit" id="announcementSubmit">发布公告</button>
+              <button type="button" id="announcementCancelEdit" class="secondary hidden">取消编辑</button>
+            </div>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>标题</th><th>正文</th><th>发布时间</th><th>操作</th></tr></thead>
+              <tbody id="announcementRows"></tbody>
             </table>
           </div>
         </section>

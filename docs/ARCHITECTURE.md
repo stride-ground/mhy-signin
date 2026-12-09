@@ -121,13 +121,39 @@ GET /api/agent/logs?types=run_records,audit_logs&date_from=2026-12-01&date_to=20
 Authorization: Bearer <token>
 ```
 
-- `types` 可为一个或多个逗号分隔类型；`types=all` 表示该 token 已授权的全部类型，而不是系统全部类型的强制放大。
+- `types` 可为一个或多个逗号分隔类型；省略或 `types=all` 表示该 token 已授权的全部类型，而不是系统全部类型的强制放大。
 - `date_from`/`date_to` 必须同时提供或同时省略，格式 `YYYY-MM-DD`，起止日期均为闭区间；日期按服务调度时区转换为 UTC 查询边界。省略时使用 token 自身日期范围；token 若允许全部日期则不加日期过滤。
 - `limit` 默认 100，单类型最大 500。
 - token 无对应类型或日期授权时返回 403；token 缺失、过期、撤销或次数用尽返回 401。
 - 查询成功前先原子消耗次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。审计只记录 token 前缀、类型、日期和 limit，不记录完整 token。
 
 该功能不提供服务器 stdout/systemd journal 访问；这些进程日志没有进入 SQLite，不在当前数据流内。
+
+### agent 服务发现文档与公告
+
+```text
+能力注册表（编译进二进制）
+  -> /api/agent 下所有 agent 接口统一登记：method/path/auth/参数/错误/示例/边界 + handler
+  -> HTTP 路由注册与公开文档渲染都由同一张表驱动
+  -> 未登记能力的 agent 接口不会被路由，结构性保证文档不缺位
+GET /api/agent        无需认证，JSON 服务发现文档（服务/版本/认证获取方式/通用约定/公告/能力清单）
+GET /api/agent/guide.md  无需认证，同一张表渲染的 Markdown 版本
+GET /api/agent/logs   首个消费者：使用说明迁入能力表，随发现文档公开
+```
+
+- 发现文档除公告外是静态内容：服务版本来自 `internal/buildinfo`（有测试强制与 `VERSION` 文件同步），调度时区来自配置；不包含运营记录、token 元数据或任何秘密，也不做按 token 内省。
+- 新增 agent 接口时：在能力表登记描述并绑定 handler，文档自动出现在两种格式中；描述写在与实现同一文件内，随同一 PR/发版上线，不存在文档滞后的独立步骤。
+
+```text
+管理员 WebUI 公告 CRUD（session + CSRF，写审计）
+  -> SQLite agent_announcements 表（schema v3）
+  -> 创建/更新时服务端拒绝高置信度秘密形状（日志 token 明文、enc:v1: 信封、cookie/token 赋值、私钥块等）
+  -> 实时出现在发现文档 announcements 数组与 guide.md 公告章节，不需要发版
+  -> 公开输出不含发布者用户名，最多 20 条
+```
+
+- 公告只覆盖临时通知/应急提示；接口契约、参数语义等随实现变化的内容仍必须编译在能力注册表中，不得用公告替代文档同步。
+- 管理员创建日志令牌后，WebUI 展示可整体复制的“agent 使用说明”文本块（含该次真实 token、发现文档 URL、curl 示例与安全规则），该文本块整体按秘密处理。
 
 ## 第一版 runtime 范围
 

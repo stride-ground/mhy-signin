@@ -23,6 +23,16 @@
 
 ## 验证快照
 
+分支 `feat/agent-discovery` 验证观察（2026-12-09 12:20 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。
+- `node --check static/app.js` 通过；`git diff --check` 通过。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- 新增后端测试通过：发现文档公开访问/405/no-store/能力齐全/`<token>` 占位符无真实形状 token、Markdown 与 JSON 能力一致、能力登记质量与路由覆盖机器强制、`types` 省略默认恰为授权子集且不放大、公告 CRUD/CSRF/输入校验/秘密形状拒绝/20 条上限/公开输出不含 `created_by`/删除后消失/schema v3 建表、`buildinfo.Version` 与 `VERSION` 文件同步。
+- 受控浏览器 smoke（headless Chrome CDP、假密钥、临时 SQLite、无真实凭据，19/19 通过）：管理员登录；公告表单创建/行渲染/公开发现 JSON 与 Markdown 匿名可见/编辑回填与更新传播/秘密形状拒绝提示/删除后公开消失；令牌创建后一次性盒子展示，使用说明块含 token、发现文档 URL、curl 示例与授权范围摘要；省略 `types` 查询返回 200 且覆盖全部 5 类授权类型。
+- 未做真实服务器/生产 HTTPS 代理验证；公告秘密形状校验只覆盖高置信度模式，不替代管理员自律。
+
+
 分支 `feat/log-access-tokens` 验证观察（2026-12-09 11:06 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`test -z "$(gofmt -l .)"` 通过。

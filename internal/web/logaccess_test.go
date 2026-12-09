@@ -218,3 +218,48 @@ func TestAdminLogAccessTokenRequiresCSRFAndValidation(t *testing.T) {
 		t.Fatalf("unknown type got %d %#v", status, out)
 	}
 }
+
+func TestAgentLogTypesOmittedDefaultsToAuthorizedTypes(t *testing.T) {
+	ts, db := testServer(t)
+	defer ts.Close()
+	defer db.Close()
+	cookie, csrf := loginCookieCSRF(t, ts.URL)
+
+	status, created := createLogAccessToken(t, ts.URL, cookie, csrf, map[string]any{
+		"name":             "部分类型默认行为",
+		"expires_in_hours": 2,
+		"usage_limit":      0,
+		"log_types":        []string{"audit_logs", "run_records"},
+	})
+	if status != 201 {
+		t.Fatalf("create subset token got %d %#v", status, created)
+	}
+	plain, _ := created["token"].(string)
+	authz := map[string]string{"Authorization": "Bearer " + plain}
+
+	status, out := getWithHeaders(t, ts.URL, "/api/agent/logs", "", authz)
+	if status != 200 {
+		t.Fatalf("omitted types query got %d %#v", status, out)
+	}
+	results, _ := out["results"].(map[string]any)
+	if len(results) != 2 || results["audit_logs"] == nil || results["run_records"] == nil {
+		t.Fatalf("omitted types must default to exactly the authorized subset %#v", results)
+	}
+	if results["notification_events"] != nil || results["schedule_jobs"] != nil || results["login_sessions"] != nil {
+		t.Fatalf("omitted types must not widen beyond token authorization %#v", results)
+	}
+
+	status, out = getWithHeaders(t, ts.URL, "/api/agent/logs?types=all", "", authz)
+	if status != 200 {
+		t.Fatalf("explicit all query got %d %#v", status, out)
+	}
+	resultsAll, _ := out["results"].(map[string]any)
+	if len(resultsAll) != len(results) {
+		t.Fatalf("types=all must equal omitted types %#v vs %#v", resultsAll, results)
+	}
+
+	status, out = getWithHeaders(t, ts.URL, "/api/agent/logs?types=schedule_jobs", "", authz)
+	if status != 403 {
+		t.Fatalf("out-of-scope type still got %d %#v", status, out)
+	}
+}
