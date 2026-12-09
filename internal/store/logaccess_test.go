@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -101,7 +102,7 @@ func TestLogAccessSchemaCreated(t *testing.T) {
 	if err := db.QueryRow("SELECT value FROM schema_meta WHERE key='schema_version'").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != "2" {
+	if version != fmt.Sprint(SchemaVersion) {
 		t.Fatalf("schema_version=%q", version)
 	}
 }

@@ -27,7 +27,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/admin/audit-logs", s.adminAuditLogs)
 	s.mux.HandleFunc("/api/admin/log-access-tokens", s.adminLogAccessTokens)
 	s.mux.HandleFunc("/api/admin/log-access-tokens/", s.adminLogAccessTokenSubroutes)
-	s.mux.HandleFunc("/api/agent/logs", s.agentLogs)
+	s.mux.HandleFunc("/api/admin/agent-announcements", s.adminAgentAnnouncements)
+	s.mux.HandleFunc("/api/admin/agent-announcements/", s.adminAgentAnnouncementByID)
+	s.agentCaps = s.agentCapabilities()
+	for _, capability := range s.agentCaps {
+		s.mux.HandleFunc(capability.Path, capability.handler)
+	}
 	s.mux.HandleFunc("/api/admin/users", s.adminUsers)
 	s.mux.HandleFunc("/api/admin/users/", s.adminUserByID)
 	s.mux.HandleFunc("/api/settings/notifications", s.notificationSettings)

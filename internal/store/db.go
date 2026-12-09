@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
@@ -300,4 +300,13 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_notification_events_rate ON notification_events(account_id, event_type, recipient, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notification_events_due ON notification_events(status, not_before);
 CREATE INDEX IF NOT EXISTS idx_log_access_tokens_expiry ON log_access_tokens(expires_at);
+CREATE TABLE IF NOT EXISTS agent_announcements (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ title TEXT NOT NULL,
+ body TEXT NOT NULL,
+ created_by TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_announcements_id ON agent_announcements(id DESC);
 `

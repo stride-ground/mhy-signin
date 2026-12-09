@@ -100,10 +100,21 @@
 - 有效期至少 1 小时；过期、撤销、未知 token 返回 401。
 - 一次性 token 第一次成功查询后次数用尽，第二次返回 401；不限次数 token 在有效期内可重复查询。
 - 未授权日志类型和超出授权日期范围返回 403，且不消耗使用次数。
-- `types` 支持逗号分隔多类型和 `all`；`limit` 限制在 1-500。
+- `types` 支持逗号分隔多类型和 `all`；省略 `types` 时默认按 token 授权的全部类型处理，且不得放大到未授权类型；`limit` 限制在 1-500。
 - 日期范围按调度时区转换为 UTC 边界，起止日期闭区间；边界前后的记录必须准确包含/排除。
 - agent 响应不得包含通知邮件 subject/body、扫码 ticket、二维码 URL、设备 ID、凭据明文/密文或完整日志 token。
 - 浏览器 smoke test 覆盖管理员登录、令牌表单控件、一次性令牌生成、首次/二次 agent 查询和列表状态更新。
+
+### 9. agent 服务发现文档与公告
+
+- `GET /api/agent` 与 `GET /api/agent/guide.md` 无需认证即可访问；响应 `Cache-Control: no-store`；非 GET 方法返回 405。
+- 发现文档包含服务名、与 `VERSION` 同步的版本、认证获取方式、通用约定和全部已登记能力；`logs.query` 必须包含参数/错误/示例/边界文档。
+- 能力登记质量机器强制：每个能力必须有 id/name/summary/method/path/auth/success 文档，path 必须在 `/api/agent` 命名空间内，示例不得包含真实形状 token；每个已登记能力的 path 必须真实可路由（不返回 404）。
+- 发现文档和示例中使用 `<token>` 占位符，不得出现 `mhyla_` 真实形状 token。
+- 公告 CRUD 要求管理员 session；创建/更新/删除要求 CSRF 并写审计。
+- 空标题/正文、超长输入返回 422；包含日志 token 明文形状、`enc:v1:`、cookie/token 赋值形状的内容被拒绝；公告超过 20 条拒绝新建。
+- 公告实时出现在发现 JSON 与 Markdown 中；公开输出不含 `created_by`；删除后立即消失；无公告时 Markdown 不渲染公告章节。
+- 浏览器 smoke test 覆盖管理员登录、公告创建/编辑/删除、公开发现页匿名可见公告、令牌创建后使用说明块包含发现文档 URL 与 token。
 
 ## 人工/真实环境验证
 

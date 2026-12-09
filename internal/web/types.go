@@ -25,6 +25,7 @@ type Server struct {
 	scheduler *sched.Scheduler
 	qr        *qrlogin.Client
 	mux       *http.ServeMux
+	agentCaps []agentCapability
 }
 
 func NewServer(cfg config.Config, db *store.DB, box *sec.SecretBox, authm *auth.Manager, rm *runner.Manager, sc *sched.Scheduler) *Server {

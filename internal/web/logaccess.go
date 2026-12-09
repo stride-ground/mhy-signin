@@ -184,10 +184,7 @@ func requestedLogTypes(r *http.Request, token store.LogAccessToken) ([]string, b
 	if raw == "" {
 		raw = strings.TrimSpace(r.URL.Query().Get("type"))
 	}
-	if raw == "" {
-		return nil, false
-	}
-	if raw == "all" {
+	if raw == "" || raw == "all" {
 		out := append([]string(nil), token.LogTypes...)
 		return out, len(out) > 0
 	}
@@ -364,7 +361,7 @@ func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	types, ok := requestedLogTypes(r, token)
 	if !ok {
-		writeError(w, 403, "请求日志类型为空、未知或超出 token 授权范围")
+		writeError(w, 403, "请求日志类型未知或超出 token 授权范围")
 		return
 	}
 	from, to, ok := effectiveLogDates(r, token)
@@ -413,4 +410,38 @@ func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request) {
 		},
 		"results": results,
 	})
+}
+
+func (s *Server) logsQueryCapability() agentCapability {
+	return agentCapability{
+		ID:      "logs.query",
+		Name:    "只读日志查询",
+		Summary: "在 token 授权范围内只读查询结构化运营日志：签到运行记录、用户行为审计、通知发送记录、调度任务记录、脱敏扫码会话状态。",
+		Method:  http.MethodGet,
+		Path:    "/api/agent/logs",
+		Auth:    "bearer_token",
+		Params: []agentParamDoc{
+			{Name: "types", Required: false, Default: "该 token 授权的全部类型", Description: "逗号分隔的日志类型列表；all 与省略等价。可选值：run_records、audit_logs、notification_events、schedule_jobs、login_sessions。包含未知类型或超出 token 授权范围的类型时整个请求返回 403，不消耗使用次数。"},
+			{Name: "date_from / date_to", Required: false, Default: "token 自身的日期范围；token 允许全部日期时不过滤", Description: "必须同时提供或同时省略，格式 YYYY-MM-DD，起止日期均为闭区间，按服务调度时区解释。请求范围超出 token 授权日期范围返回 403，不消耗使用次数。"},
+			{Name: "limit", Required: false, Default: "100", Description: "每种日志类型最多返回的条数，必须介于 1-500；超出范围返回 422，不消耗使用次数。"},
+		},
+		Success: agentSuccessDoc{Status: 200, Shape: "{generated_at, timezone, date_from, date_to, limit, token:{id,name,token_prefix,expires_at,usage_limit,unlimited,use_count,log_types}, results:{<type>:{count, items}}}"},
+		Errors: []agentErrorDoc{
+			{Status: 401, When: "缺少 Bearer token，或 token 无效、过期、已撤销、使用次数已用尽"},
+			{Status: 403, When: "请求日志类型未知或超出 token 授权范围，或日期范围无效/超出 token 授权范围"},
+			{Status: 422, When: "limit 不在 1-500 之间"},
+			{Status: 405, When: "使用了非 GET 方法"},
+		},
+		Examples: []agentExampleDoc{
+			{Title: "查询授权范围内全部类型的最近 100 条", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs\""},
+			{Title: "只查签到运行记录并指定日期范围", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=run_records&date_from=2026-12-01&date_to=2026-12-09&limit=200\""},
+		},
+		Notes: []string{
+			"参数校验通过后、执行查询前会先原子消耗一次使用次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。请先确认参数合法再发起请求。",
+			"一次性 token（usage_limit=1）只能成功查询一次；建议省略 types 一次拿全授权范围，避免浪费次数。",
+			"响应只包含脱敏后的结构化记录；凭据明文/密文、通知邮件正文、扫码 ticket/二维码、设备 ID 不会出现在响应中，不要尝试索取。",
+			"该接口只覆盖 SQLite 中的结构化运营记录，不包含服务器 stdout/systemd journal。",
+		},
+		handler: s.agentLogs,
+	}
 }
