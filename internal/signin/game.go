@@ -32,10 +32,7 @@ func (c *Client) runGames(ctx Context) moduleResult {
 			continue
 		}
 		r := c.runGame(ctx, g)
-		res.Failed = res.Failed || r.Failed
-		res.Partial = res.Partial || r.Partial
-		res.Captcha = res.Captcha || r.Captcha
-		res.CredentialExpired = res.CredentialExpired || r.CredentialExpired
+		res.merge(r)
 		if res.CredentialExpired {
 			return res
 		}
@@ -43,8 +40,11 @@ func (c *Client) runGames(ctx Context) moduleResult {
 	return res
 }
 
-func (c *Client) runGame(ctx Context, g gameDef) moduleResult {
-	res := moduleResult{}
+func (c *Client) runGame(ctx Context, g gameDef) (res moduleResult) {
+	task := TaskResult{Key: "games.cn." + g.ConfigKey, Name: g.Name + "游戏签到", Status: "success"}
+	defer func() {
+		res.Tasks = append(res.Tasks, task)
+	}()
 	c.push("%s：", g.Name)
 	h := gameHeaders(ctx)
 	h["Referer"] = g.Referer
@@ -54,8 +54,28 @@ func (c *Client) runGame(ctx Context, g gameDef) moduleResult {
 	if g.Signgame != "" {
 		h["x-rpc-signgame"] = g.Signgame
 	}
-	roles := c.getGameRoles(h, g.ID)
+	roles, rolesRetcode, rolesErr := c.getGameRolesDetailed(h, g.ID)
+	if rolesErr != nil {
+		res.Partial = true
+		task.mark("partial", "获取游戏角色列表网络失败")
+		c.push("%s：获取游戏角色列表网络失败", g.Name)
+		return res
+	}
+	if rolesRetcode == -100 {
+		res.CredentialExpired = true
+		task.mark("credential_expired", "Cookie 已失效")
+		c.push("%s：Cookie 已失效", g.Name)
+		return res
+	}
+	if rolesRetcode != 0 {
+		res.Partial = true
+		task.mark("partial", fmt.Sprintf("获取游戏角色列表失败 retcode=%d", rolesRetcode))
+		c.push("%s：获取游戏角色列表失败 retcode=%d", g.Name, rolesRetcode)
+		return res
+	}
 	if len(roles) == 0 {
+		task.Status = "skipped"
+		task.addReason("未绑定游戏角色")
 		c.push("%s：并没有绑定任何%s账号", g.Name, g.Name)
 		return res
 	}
@@ -66,16 +86,19 @@ func (c *Client) runGame(ctx Context, g gameDef) moduleResult {
 		info, _, err := doJSON(c.http(), "GET", infoURL, h, nil)
 		if err != nil {
 			res.Partial = true
+			task.mark("partial", "获取签到信息网络失败")
 			c.push("%s「%s」：签到信息网络失败", g.Player, role[0])
 			continue
 		}
 		if retcode(info) == -100 {
 			res.CredentialExpired = true
+			task.mark("credential_expired", "Cookie 已失效")
 			c.push("%s：Cookie 已失效", g.Name)
 			return res
 		}
 		if retcode(info) != 0 {
 			res.Partial = true
+			task.mark("partial", fmt.Sprintf("获取签到信息失败 retcode=%d", retcode(info)))
 			c.push("%s「%s」：获取签到信息失败 retcode=%d", g.Player, role[0], retcode(info))
 			continue
 		}
@@ -94,6 +117,7 @@ func (c *Client) runGame(ctx Context, g gameDef) moduleResult {
 			out, code, err := doJSON(c.http(), "POST", g.SignURL, h, body)
 			if err != nil || code == 429 {
 				res.Partial = true
+				task.mark("partial", "签到请求失败或触发频率限制")
 				c.push("%s：本次签到失败", role[0])
 				continue
 			}
@@ -104,6 +128,7 @@ func (c *Client) runGame(ctx Context, g gameDef) moduleResult {
 					c.push("%s「%s」签到成功~", g.Player, role[0])
 				} else {
 					res.Captcha = true
+					task.mark("captcha", "触发验证码，游戏签到未完成")
 					c.push("%s：触发验证码，本次签到失败", role[0])
 					continue
 				}
@@ -111,10 +136,12 @@ func (c *Client) runGame(ctx Context, g gameDef) moduleResult {
 				c.push("%s%s今天已经签到过了~", g.Player, role[0])
 			} else if retcode(out) == -100 {
 				res.CredentialExpired = true
+				task.mark("credential_expired", "Cookie 已失效")
 				c.push("%s：Cookie 已失效", g.Name)
 				return res
 			} else {
 				res.Partial = true
+				task.mark("partial", fmt.Sprintf("签到失败 retcode=%d", retcode(out)))
 				c.push("%s：签到失败 retcode=%d", role[0], retcode(out))
 				continue
 			}
@@ -134,11 +161,15 @@ func separator(u string) string {
 	return "?"
 }
 
-func (c *Client) getGameRoles(h map[string]string, gameID string) [][3]string {
+func (c *Client) getGameRolesDetailed(h map[string]string, gameID string) ([][3]string, int, error) {
 	q := url.Values{"game_biz": {gameID}}
 	j, _, err := doJSON(c.http(), "GET", AccountInfoURL+"?"+q.Encode(), h, nil)
-	if err != nil || retcode(j) != 0 {
-		return nil
+	if err != nil {
+		return nil, 0, err
+	}
+	code := retcode(j)
+	if code != 0 {
+		return nil, code, nil
 	}
 	arr, _ := dataMap(j)["list"].([]any)
 	out := [][3]string{}
@@ -146,6 +177,11 @@ func (c *Client) getGameRoles(h map[string]string, gameID string) [][3]string {
 		m, _ := item.(map[string]any)
 		out = append(out, [3]string{fmt.Sprint(m["nickname"]), fmt.Sprint(m["game_uid"]), fmt.Sprint(m["region"])})
 	}
+	return out, 0, nil
+}
+
+func (c *Client) getGameRoles(h map[string]string, gameID string) [][3]string {
+	out, _, _ := c.getGameRolesDetailed(h, gameID)
 	return out
 }
 

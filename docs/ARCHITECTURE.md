@@ -72,7 +72,7 @@ UI/API plaintext input
   -> 构造 per-account execution context（结构体显式传递，不写 YAML）
   -> 执行米游社社区签到 + 国服游戏签到
   -> 捕获刷新的凭据状态并重新加密入库
-  -> 写 run_records / accounts.last_status
+  -> 写 run_records / accounts.last_status（summary_json 含 task_results 任务级结果）
   -> 事件进入持久化通知队列
 ```
 

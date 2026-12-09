@@ -113,15 +113,15 @@ func (m *Manager) execute(runID int64) {
 	_ = m.db.FinishRun(runID, status, string(summaryBytes), errorType, message, message, duration)
 	_ = m.db.MarkAccountRun(account.ID, status, errorType)
 	if run.TriggerType == "manual" {
-		m.queueRunNotification(account, run.TriggerType, status, errorType, message)
+		m.queueRunNotification(account, run.TriggerType, status, errorType, message, signin.UserSafeDetailLines(result.Tasks), signin.UserSafeDetailFocus(result.Tasks))
 	}
 }
 
-func (m *Manager) QueueRunNotification(account store.Account, trigger, status, errorType, message string) {
-	m.queueRunNotification(account, trigger, status, errorType, message)
+func (m *Manager) QueueRunNotification(account store.Account, trigger, status, errorType, message string, detailLines []string, detailFocus string) {
+	m.queueRunNotification(account, trigger, status, errorType, message, detailLines, detailFocus)
 }
 
-func (m *Manager) queueRunNotification(account store.Account, trigger, status, errorType, message string) {
+func (m *Manager) queueRunNotification(account store.Account, trigger, status, errorType, message string, detailLines []string, detailFocus string) {
 	settings, err := m.db.GetNotificationSettings()
 	if err != nil {
 		return
@@ -132,12 +132,12 @@ func (m *Manager) queueRunNotification(account store.Account, trigger, status, e
 	maskedUID := sec.MaskIdentifier(account.UID, 4)
 	notBefore := notifier.NotificationNotBefore(m.timezone)
 	if account.NotifyEmailEnabled && account.NotifyEmail != "" && enabledForAccount {
-		ev := notifier.Event{AccountID: account.ID, DisplayName: account.DisplayName, MaskedUID: maskedUID, EventType: eventType, Module: "signin", Message: message, SuggestedAction: ""}
+		ev := notifier.Event{AccountID: account.ID, DisplayName: account.DisplayName, MaskedUID: maskedUID, EventType: eventType, Module: "signin", Message: message, SuggestedAction: "", DetailLines: detailLines, DetailFocus: detailFocus}
 		subject, body := notifier.BuildEventMessage(ev, false)
 		_, _ = m.db.CreateNotificationEvent(store.NotificationEvent{AccountID: account.ID, EventType: eventType, Recipient: account.NotifyEmail, Status: "pending", Subject: notifier.SanitizeEmailHeader(subject), Body: body, NotBefore: notBefore})
 	}
 	if settings.AdminNotifyEnabled && settings.AdminNotifyEmail != "" && enabledForAdmin {
-		ev := notifier.Event{AccountID: account.ID, DisplayName: account.DisplayName, MaskedUID: maskedUID, EventType: eventType, Module: "signin", Message: message, SuggestedAction: ""}
+		ev := notifier.Event{AccountID: account.ID, DisplayName: account.DisplayName, MaskedUID: maskedUID, EventType: eventType, Module: "signin", Message: message, SuggestedAction: "", DetailLines: detailLines, DetailFocus: detailFocus}
 		subject, body := notifier.BuildEventMessage(ev, true)
 		_, _ = m.db.CreateNotificationEvent(store.NotificationEvent{AccountID: account.ID, EventType: eventType, Recipient: settings.AdminNotifyEmail, Status: "pending", Subject: notifier.SanitizeEmailHeader(subject), Body: body, NotBefore: notBefore})
 	}

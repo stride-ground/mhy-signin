@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stride-ground/mhy-signin/internal/runner"
+	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
 )
 
@@ -323,7 +324,7 @@ func (s *Scheduler) reconcileFinishedJobs(now time.Time) {
 						message = "签到失败，需要手动处理。"
 					}
 				}
-				s.runner.QueueRunNotification(account, "schedule", run.Status, run.ErrorType, message)
+				s.runner.QueueRunNotification(account, "schedule", run.Status, run.ErrorType, message, signin.UserSafeDetailLinesFromSummaryJSON(run.SummaryJSON), signin.UserSafeDetailFocusFromSummaryJSON(run.SummaryJSON))
 			}
 		}
 	}

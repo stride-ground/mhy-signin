@@ -18,7 +18,9 @@
 | T-0005 | `ds.json` | app/web/x6/passport DS 签名 |
 | T-0006 | `passport_exchange.json` | exchange JSON body 字节、DS header、固定 headers |
 | T-0007 | `scheduler.json` | 分钟格伪随机顺序、唯一分配、秒级 jitter |
-| T-0008 | `notification.json` | 用户简版/管理员详版文案及秘密排除声明 |
+| T-0008 | `notification.json` | 用户简版/管理员详版文案、任务级结果明细及秘密排除声明 |
+
+其中 `notification.json` 的 `detail_*` 段落锁定 Go 独立演进后的任务级结果明细文案，不是 Python legacy runtime 的兼容输入。
 
 ## 使用规则
 

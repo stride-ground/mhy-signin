@@ -18,6 +18,8 @@ type Event struct {
 	Module          string
 	Message         string
 	SuggestedAction string
+	DetailLines     []string
+	DetailFocus     string
 }
 
 var userCopy = map[string][2]string{
@@ -27,23 +29,52 @@ var userCopy = map[string][2]string{
 	"success":            {"自动签到成功", "本次自动签到已完成，无需额外操作。"},
 }
 
+func detailBlock(lines []string) string {
+	clean := []string{}
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			clean = append(clean, line)
+		}
+	}
+	if len(clean) == 0 {
+		return ""
+	}
+	return "- " + strings.Join(clean, "\n- ")
+}
+
 func BuildEventMessage(e Event, forAdmin bool) (string, string) {
 	copy, ok := userCopy[e.EventType]
 	if !ok {
 		copy = [2]string{"签到状态需要关注", e.SuggestedAction}
 	}
 	title, userAction := copy[0], copy[1]
-	if e.SuggestedAction != "" {
-		userAction = e.SuggestedAction
-	}
 	nl := "\n"
+	details := detailBlock(e.DetailLines)
+	focus := strings.TrimSpace(e.DetailFocus)
 	if !forAdmin {
-		subject := fmt.Sprintf("签到提醒：%s %s", e.DisplayName, title)
-		body := fmt.Sprintf("%s 的自动签到结果如下。"+nl+nl+"账号：%s（%s）"+nl+"结果：%s"+nl+nl+"建议你：%s"+nl+nl+"如果你已经手动处理，可以忽略本邮件。"+nl+"本邮件不包含 Cookie、SToken、Token、完整请求头或内部错误细节。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, userAction)
+		subjectTitle := title
+		if focus != "" {
+			subjectTitle += "（" + focus + "）"
+		}
+		subject := fmt.Sprintf("签到提醒：%s %s", e.DisplayName, subjectTitle)
+		if details == "" {
+			body := fmt.Sprintf("%s 的自动签到结果如下。"+nl+nl+"账号：%s（%s）"+nl+"结果：%s"+nl+nl+"建议你：%s"+nl+nl+"如果你已经手动处理，可以忽略本邮件。"+nl+"本邮件不包含 Cookie、SToken、Token、完整请求头或内部错误细节。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, userAction)
+			return subject, body
+		}
+		body := fmt.Sprintf("%s 的自动签到结果如下。"+nl+nl+"账号：%s（%s）"+nl+"结果：%s"+nl+"结果明细："+nl+"%s"+nl+nl+"建议你：%s"+nl+nl+"如果你已经手动处理，可以忽略本邮件。"+nl+"本邮件不包含 Cookie、SToken、Token、完整请求头或内部错误细节。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, details, userAction)
 		return subject, body
 	}
-	subject := fmt.Sprintf("管理员同步提醒：%s %s", e.DisplayName, e.EventType)
-	body := fmt.Sprintf("%s 的自动签到状态需要关注。"+nl+nl+"账号：%s（%s）"+nl+"用户可见结果：%s"+nl+"事件类型：%s"+nl+"模块：%s"+nl+"内部说明（已脱敏）：%s"+nl+nl+"建议操作：%s"+nl+nl+"本邮件不包含 Cookie、SToken、Token 或完整请求头。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, e.EventType, e.Module, e.Message, e.SuggestedAction)
+	adminEventType := e.EventType
+	if focus != "" {
+		adminEventType += "（" + focus + "）"
+	}
+	subject := fmt.Sprintf("管理员同步提醒：%s %s", e.DisplayName, adminEventType)
+	if details == "" {
+		body := fmt.Sprintf("%s 的自动签到状态需要关注。"+nl+nl+"账号：%s（%s）"+nl+"用户可见结果：%s"+nl+"事件类型：%s"+nl+"模块：%s"+nl+"内部说明（已脱敏）：%s"+nl+nl+"建议操作：%s"+nl+nl+"本邮件不包含 Cookie、SToken、Token 或完整请求头。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, e.EventType, e.Module, e.Message, e.SuggestedAction)
+		return subject, body
+	}
+	body := fmt.Sprintf("%s 的自动签到状态需要关注。"+nl+nl+"账号：%s（%s）"+nl+"用户可见结果：%s"+nl+"用户可见明细："+nl+"%s"+nl+"事件类型：%s"+nl+"模块：%s"+nl+"内部说明（已脱敏）：%s"+nl+nl+"建议操作：%s"+nl+nl+"本邮件不包含 Cookie、SToken、Token 或完整请求头。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, details, e.EventType, e.Module, e.Message, e.SuggestedAction)
 	return subject, body
 }
 
