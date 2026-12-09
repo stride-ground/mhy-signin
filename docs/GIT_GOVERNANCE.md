@@ -4,7 +4,7 @@
 
 ## 作者身份与 AI 署名
 
-- 本地提交身份：`desktop <yjpcrseukw@outlook.com>`；发现其他身份时暂停并询问，不得静默改写 git config 或历史。
+- 本地提交身份按机器区分，邮箱均为 `yjpcrseukw@outlook.com`：desktop 机器使用 `desktop`、notebook 机器使用 `notebook`；发现名单外身份时暂停并询问，不得静默改写 git config 或历史。新增机器必须先在本文件登记身份与 SSH alias 取值后再使用。
 - AI 署名：允许保留 `Generated with [Devin](https://devin.ai)` 和 `Co-Authored-By: Devin <158243242+devin-ai-integration[bot]@users.noreply.github.com>`。
 - commit message 规范见 [COMMIT_MESSAGES](COMMIT_MESSAGES.md)。
 
@@ -23,7 +23,7 @@
 
 | 操作 | 传输 | 凭据权威 | 规则 |
 |---|---|---|---|
-| Git clone/fetch/pull/push | SSH | OpenSSH alias `github-yjp` | 有效配置：`github.com`、user `git`、identity file `~/.ssh/id_ed25519_yjp` |
+| Git clone/fetch/pull/push | SSH | 按机器 OpenSSH alias：desktop `github-yjp`、notebook `github-sig-yjp` | 有效配置：HostName `github.com`、user `git`；identity file desktop 为 `~/.ssh/id_ed25519_yjp`、notebook 为 `~/.ssh/id_ed25519_sig_yjp`；alias 必须认证到 `stride-ground` |
 | GitHub PR/API/branch protection/release 操作 | HTTPS REST API | Windows Credential Manager 目标 `github-yjp` | token 属于 `stride-ground`；禁止使用 `gh` CLI；不得输出、复制、入库或写入 remote URL |
 | GitHub Actions checkout | HTTPS | GitHub Actions 临时凭据 | CI runner 内部例外，不作为本地/手工操作先例 |
 
@@ -35,7 +35,7 @@
 
 | 项目 | 政策 | 历史核验/证据 | 更新时间 |
 |---|---|---|---|
-| Git transport / SSH alias | SSH-only；`github-yjp` | alias 认证到 `stride-ground` | 2026-12-06 |
+| Git transport / SSH alias | SSH-only；按机器 alias（desktop=`github-yjp`、notebook=`github-sig-yjp`） | desktop alias 认证到 `stride-ground`（2026-12-06）；notebook alias `github-sig-yjp` 认证到 `stride-ground`、`git ls-remote` 成功、CredMan `github-yjp` token 调 `/user` 返回 `stride-ground`（2026-12-09） | 2026-12-09 |
 | 默认分支保护 | 要求 PR、required `validate`、禁止 force push/delete、enforce admins | 已回读验证；后续变更前仍需现场核验 | 2026-12-06 |
 | required checks | `validate` | PR #1/#2 均为 success 后合并 | 2026-12-06 |
 | secrets/deploy keys | 暂无项目自定义 secrets | 未配置 | 2026-12-06 |
@@ -48,3 +48,4 @@
 | 2026-12-06 | 公开仓库并配置 main 保护 | D-0012 |
 | 2026-12-06 | 明确 merge/squash、分支清理、issue/PR/CI/merge 与凭据权威 | D-0013、D-0016 |
 | 2026-12-06 | 明确禁止用 `gh` 执行 GitHub API/PR 操作；必须使用 Windows Credential Manager token + HTTPS REST API | D-0017 |
+| 2026-12-09 | 作者身份与 Git SSH alias 修正为按机器区分，登记 notebook 取值 | D-0019；notebook 实测与原文档不符 |
