@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>米游社签到管理</title>
-  <link rel="stylesheet" href="/static/styles.css?v=log-access-1">
+  <link rel="stylesheet" href="/static/styles.css?v=signin-action-1">
 </head>
 <body>
   <main class="shell">
@@ -44,13 +44,14 @@
               <h2>账号列表</h2>
               <button id="refreshBtn" class="secondary">刷新</button>
             </div>
+            <p class="method-hint">“已保存凭据”只表示字段已保存，不代表凭据有效或已完成签到。点击“立即签到”才会真实执行一次签到，结果会异步写入“最近签到结果”。</p>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>展示名</th>
-                    <th>凭据</th>
-                    <th>最近状态</th>
+                    <th>已保存凭据</th>
+                    <th>最近签到结果</th>
                     <th>操作</th>
                   </tr>
                 </thead>
@@ -266,6 +267,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </main>
-  <script src="/static/app.js?v=log-access-1" defer></script>
+  <script src="/static/app.js?v=signin-action-1" defer></script>
 </body>
 </html>
