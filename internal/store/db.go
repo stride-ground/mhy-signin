@@ -10,12 +10,18 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 1
+const SchemaVersion = 2
+
+const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
 type DB struct{ *sql.DB }
 
+func FormatTime(t time.Time) string {
+	return t.UTC().Format(timeLayout)
+}
+
 func Now() string {
-	return time.Now().UTC().Format("2006-01-02T15:04:05.999999+00:00")
+	return FormatTime(time.Now())
 }
 
 func Open(path string) (*DB, error) {
@@ -270,10 +276,28 @@ CREATE TABLE IF NOT EXISTS schedule_jobs (
  updated_at TEXT NOT NULL,
  UNIQUE(job_date, wave, account_id)
 );
+CREATE TABLE IF NOT EXISTS log_access_tokens (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ name TEXT NOT NULL,
+ token_hash TEXT NOT NULL UNIQUE,
+ token_prefix TEXT NOT NULL,
+ created_by TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ expires_at TEXT NOT NULL,
+ usage_limit INTEGER NOT NULL DEFAULT 0 CHECK(usage_limit >= 0),
+ use_count INTEGER NOT NULL DEFAULT 0 CHECK(use_count >= 0),
+ last_used_at TEXT,
+ last_used_ip TEXT NOT NULL DEFAULT '',
+ revoked_at TEXT,
+ log_types_json TEXT NOT NULL,
+ date_from TEXT,
+ date_to TEXT
+);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_jobs_unique_slot ON schedule_jobs(job_date, wave, slot_index) WHERE slot_index IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_schedule_jobs_due ON schedule_jobs(status, scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_run_records_account ON run_records(account_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notification_events_rate ON notification_events(account_id, event_type, recipient, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notification_events_due ON notification_events(status, not_before);
+CREATE INDEX IF NOT EXISTS idx_log_access_tokens_expiry ON log_access_tokens(expires_at);
 `

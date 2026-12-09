@@ -87,7 +87,7 @@ async function loadCurrentView() {
   const tasks = [];
   if (hasSigninUi()) tasks.push(loadAccounts());
   if (hasAdminUi() && isAdminPage && currentRole === 'admin') {
-    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus());
+    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens());
   }
   await Promise.all(tasks);
 }
@@ -612,6 +612,106 @@ async function loadNotificationEvents() {
   </tr>`).join('');
 }
 
+const LOG_TYPE_LABELS = {
+  run_records: '签到运行',
+  audit_logs: '行为审计',
+  notification_events: '通知记录',
+  schedule_jobs: '调度任务',
+  login_sessions: '扫码会话',
+};
+
+function selectedLogTypes() {
+  return Array.from(document.querySelectorAll('.logTypeItem:checked')).map((input) => input.value);
+}
+
+function syncLogTypeAllState() {
+  const all = $('logTypeAll');
+  if (!all) return;
+  const items = Array.from(document.querySelectorAll('.logTypeItem'));
+  all.checked = items.length > 0 && items.every((input) => input.checked);
+}
+
+function updateLogTokenControls() {
+  if (!$('logTokenExpirePreset')) return;
+  const customExpiry = $('logTokenExpirePreset').value === 'custom';
+  $('logTokenExpireCustom').disabled = !customExpiry;
+  const customDates = $('logTokenDateMode').value === 'custom';
+  $('logTokenDateFrom').disabled = !customDates;
+  $('logTokenDateTo').disabled = !customDates;
+}
+
+function logTokenState(token) {
+  if (token.revoked_at) return ['已撤销', 'err'];
+  if (token.usage_limit > 0 && token.use_count >= token.usage_limit) return ['已用完', 'off'];
+  const expires = new Date(token.expires_at);
+  if (!Number.isNaN(expires.getTime()) && expires.getTime() <= Date.now()) return ['已过期', 'err'];
+  return ['有效', 'ok'];
+}
+
+function logTokenScopeText(token) {
+  const types = (token.log_types || []).map((type) => escapeHtml(LOG_TYPE_LABELS[type] || type)).join('、');
+  const dates = token.date_from && token.date_to ? `${token.date_from} 至 ${token.date_to}` : '全部日期';
+  return `${types}<br><small>${escapeHtml(dates)}</small>`;
+}
+
+async function loadLogTokens() {
+  if (!$('logTokenRows')) return;
+  const rows = await api('/api/admin/log-access-tokens');
+  const tbody = $('logTokenRows');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7">还没有日志访问令牌。</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map((token) => {
+    const [state, cls] = logTokenState(token);
+    const usage = token.usage_limit === 0 ? `${token.use_count}/不限` : `${token.use_count}/${token.usage_limit}`;
+    const canRevoke = state === '有效';
+    return `<tr>
+      <td><strong>${escapeHtml(token.name)}</strong><br><small>创建者：${escapeHtml(token.created_by)} · ${escapeHtml(formatUtc8(token.created_at))}</small></td>
+      <td><code>${escapeHtml(token.token_prefix)}…</code></td>
+      <td><small>${escapeHtml(formatUtc8(token.expires_at))}</small></td>
+      <td>${escapeHtml(usage)}</td>
+      <td>${logTokenScopeText(token)}</td>
+      <td><span class="badge ${cls}">${escapeHtml(state)}</span></td>
+      <td>${canRevoke ? `<button class="small danger" onclick="revokeLogToken(${token.id})">撤销</button>` : ''}</td>
+    </tr>`;
+  }).join('');
+}
+
+window.revokeLogToken = async function revokeLogToken(id) {
+  if (!confirm('确认撤销这个日志访问令牌？撤销后使用该 token 的 agent 将立即无法继续查询。')) return;
+  try {
+    await api(`/api/admin/log-access-tokens/${id}/revoke`, {method: 'POST', body: '{}'});
+    toast('日志访问令牌已撤销', 'success');
+    await loadLogTokens();
+  } catch (error) { toast(error.message, 'error'); }
+};
+
+async function copyCreatedLogToken() {
+  const input = $('createdLogToken');
+  if (!input || !input.value) return;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(input.value);
+    } else {
+      input.focus();
+      input.select();
+      document.execCommand('copy');
+      input.blur();
+    }
+    toast('令牌已复制。请只交给受信任的运维 agent。', 'success');
+  } catch {
+    input.focus();
+    input.select();
+    toast('自动复制失败，请手动复制选中文本', 'error');
+  }
+}
+
+function resetLogTokenFormState() {
+  updateLogTokenControls();
+  syncLogTypeAllState();
+}
+
 function renderUsers(users) {
   const tbody = $('userRows');
   if (!users.length) {
@@ -850,6 +950,45 @@ document.addEventListener('DOMContentLoaded', async () => {
   if ($('refreshSchedulerStatus')) $('refreshSchedulerStatus').addEventListener('click', loadSchedulerStatus);
   if ($('refreshAuditLogs')) $('refreshAuditLogs').addEventListener('click', loadAuditLogs);
   if ($('showReadAudit')) $('showReadAudit').addEventListener('change', loadAuditLogs);
+
+  if ($('logTokenExpirePreset')) $('logTokenExpirePreset').addEventListener('change', updateLogTokenControls);
+  if ($('logTokenDateMode')) $('logTokenDateMode').addEventListener('change', updateLogTokenControls);
+  if ($('logTypeAll')) $('logTypeAll').addEventListener('change', () => {
+    document.querySelectorAll('.logTypeItem').forEach((input) => { input.checked = $('logTypeAll').checked; });
+  });
+  document.querySelectorAll('.logTypeItem').forEach((input) => input.addEventListener('change', syncLogTypeAllState));
+  if ($('copyLogToken')) $('copyLogToken').addEventListener('click', copyCreatedLogToken);
+  if ($('refreshLogTokens')) $('refreshLogTokens').addEventListener('click', loadLogTokens);
+  if ($('logTokenForm')) $('logTokenForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const types = selectedLogTypes();
+    if (!types.length) { toast('请至少选择一种日志类型', 'error'); return; }
+    const preset = $('logTokenExpirePreset').value;
+    const hours = preset === 'custom' ? Number($('logTokenExpireCustom').value) : Number(preset);
+    if (!Number.isInteger(hours) || hours < 1) { toast('有效期最短为 1 小时，自定义小时数必须为正整数', 'error'); return; }
+    const payload = {
+      name: $('logTokenName').value.trim(),
+      expires_in_hours: hours,
+      usage_limit: Number($('logTokenUsage').value),
+      log_types: types,
+    };
+    if ($('logTokenDateMode').value === 'custom') {
+      const from = $('logTokenDateFrom').value;
+      const to = $('logTokenDateTo').value;
+      if (!from || !to) { toast('请选择开始和结束日期，或改选全部日期', 'error'); return; }
+      if (from > to) { toast('开始日期不能晚于结束日期', 'error'); return; }
+      payload.date_from = from;
+      payload.date_to = to;
+    }
+    try {
+      const created = await api('/api/admin/log-access-tokens', {method: 'POST', body: JSON.stringify(payload)});
+      $('createdLogToken').value = created.token || '';
+      $('createdLogTokenBox').classList.remove('hidden');
+      toast('日志访问令牌已生成。完整令牌只会显示这一次，请立即复制。', 'success');
+      await loadLogTokens();
+    } catch (error) { toast(error.message, 'error'); }
+  });
+  resetLogTokenFormState();
 
   if ($('sendDigestEmail')) $('sendDigestEmail').addEventListener('click', async () => {
     try {

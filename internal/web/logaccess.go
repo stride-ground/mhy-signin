@@ -1,0 +1,416 @@
+package web
+
+import (
+	"encoding/json"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/stride-ground/mhy-signin/internal/auth"
+	"github.com/stride-ground/mhy-signin/internal/sec"
+	"github.com/stride-ground/mhy-signin/internal/store"
+)
+
+type logAccessTokenCreateIn struct {
+	Name           string   `json:"name"`
+	ExpiresInHours int      `json:"expires_in_hours"`
+	UsageLimit     *int     `json:"usage_limit"`
+	LogTypes       []string `json:"log_types"`
+	DateFrom       string   `json:"date_from"`
+	DateTo         string   `json:"date_to"`
+}
+
+func validLogDate(value string) bool {
+	if value == "" {
+		return false
+	}
+	_, err := time.ParseInLocation("2006-01-02", value, time.UTC)
+	return err == nil
+}
+
+func logAccessTokenOut(t store.LogAccessToken) map[string]any {
+	return map[string]any{
+		"id":           t.ID,
+		"name":         t.Name,
+		"token_prefix": t.TokenPrefix,
+		"created_by":   t.CreatedBy,
+		"created_at":   t.CreatedAt,
+		"expires_at":   t.ExpiresAt,
+		"usage_limit":  t.UsageLimit,
+		"unlimited":    t.UsageLimit == 0,
+		"use_count":    t.UseCount,
+		"last_used_at": nullable(t.LastUsedAt),
+		"last_used_ip": nullable(t.LastUsedIP),
+		"revoked_at":   nullable(t.RevokedAt),
+		"log_types":    t.LogTypes,
+		"date_from":    nullable(t.DateFrom),
+		"date_to":      nullable(t.DateTo),
+	}
+}
+
+func (s *Server) adminLogAccessTokens(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/api/admin/log-access-tokens" {
+		writeError(w, 404, "not found")
+		return
+	}
+	sess, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		tokens, err := s.db.ListLogAccessTokens()
+		if err != nil {
+			writeError(w, 500, "日志访问令牌读取失败")
+			return
+		}
+		out := []map[string]any{}
+		for _, token := range tokens {
+			out = append(out, logAccessTokenOut(token))
+		}
+		writeJSON(w, 200, out)
+	case http.MethodPost:
+		if !s.requireCSRF(w, r, sess) {
+			return
+		}
+		var in logAccessTokenCreateIn
+		if decodeJSON(r, &in) != nil {
+			writeError(w, 422, "请求格式不正确")
+			return
+		}
+		name := strings.TrimSpace(in.Name)
+		if name == "" || len([]rune(name)) > 80 {
+			writeError(w, 422, "name 必须为 1-80 个字符")
+			return
+		}
+		if in.ExpiresInHours < 1 || int64(in.ExpiresInHours) > math.MaxInt64/int64(time.Hour) {
+			writeError(w, 422, "expires_in_hours 必须至少为 1 小时")
+			return
+		}
+		if in.UsageLimit == nil || *in.UsageLimit < 0 {
+			writeError(w, 422, "usage_limit 必须显式提供；0 表示有效期内不限次数，1 表示一次性")
+			return
+		}
+		logTypes, invalid := store.NormalizeLogAccessTypes(in.LogTypes)
+		if len(invalid) > 0 {
+			writeError(w, 422, "存在未知日志类型")
+			return
+		}
+		if len(logTypes) == 0 {
+			writeError(w, 422, "至少选择一种日志类型")
+			return
+		}
+		if (in.DateFrom == "") != (in.DateTo == "") {
+			writeError(w, 422, "date_from 和 date_to 必须同时提供，或同时留空表示全部日期")
+			return
+		}
+		if in.DateFrom != "" {
+			if !validLogDate(in.DateFrom) || !validLogDate(in.DateTo) || in.DateFrom > in.DateTo {
+				writeError(w, 422, "日期范围必须是 YYYY-MM-DD 且 date_from 不晚于 date_to")
+				return
+			}
+		}
+		plain, hash, prefix, err := sec.NewLogAccessToken()
+		if err != nil {
+			writeError(w, 500, "令牌生成失败")
+			return
+		}
+		expiresAt := store.FormatTime(time.Now().Add(time.Duration(in.ExpiresInHours) * time.Hour))
+		encodedTypes, _ := json.Marshal(logTypes)
+		token, err := s.db.CreateLogAccessToken(store.LogAccessToken{Name: name, TokenHash: hash, TokenPrefix: prefix, CreatedBy: sess.Username, ExpiresAt: expiresAt, UsageLimit: *in.UsageLimit, LogTypesJSON: string(encodedTypes), DateFrom: in.DateFrom, DateTo: in.DateTo})
+		if err != nil {
+			writeError(w, 500, "令牌保存失败")
+			return
+		}
+		s.audit(sess, r, "log_access_token.create", "log_access_token", fmtInt(token.ID), map[string]any{"name": token.Name, "expires_at": token.ExpiresAt, "usage_limit": token.UsageLimit, "log_types": token.LogTypes, "date_from": token.DateFrom, "date_to": token.DateTo})
+		out := logAccessTokenOut(token)
+		out["token"] = plain
+		writeJSON(w, 201, out)
+	default:
+		writeError(w, 405, "method not allowed")
+	}
+}
+
+func (s *Server) adminLogAccessTokenSubroutes(w http.ResponseWriter, r *http.Request) {
+	if !strings.HasSuffix(r.URL.Path, "/revoke") {
+		writeError(w, 404, "not found")
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeError(w, 405, "method not allowed")
+		return
+	}
+	sess, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	id := idAt(r.URL.Path, "/api/admin/log-access-tokens/")
+	if id == 0 {
+		writeError(w, 404, "令牌不存在")
+		return
+	}
+	token, err := s.db.RevokeLogAccessToken(id)
+	if err != nil {
+		writeError(w, 404, "令牌不存在")
+		return
+	}
+	s.audit(sess, r, "log_access_token.revoke", "log_access_token", fmtInt(id), map[string]any{"name": token.Name})
+	writeJSON(w, 200, logAccessTokenOut(token))
+}
+
+func bearerLogToken(r *http.Request) string {
+	parts := strings.Fields(strings.TrimSpace(r.Header.Get("Authorization")))
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return ""
+	}
+	return parts[1]
+}
+
+func tokenAllowsType(token store.LogAccessToken, value string) bool {
+	for _, item := range token.LogTypes {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}
+
+func requestedLogTypes(r *http.Request, token store.LogAccessToken) ([]string, bool) {
+	raw := strings.TrimSpace(r.URL.Query().Get("types"))
+	if raw == "" {
+		raw = strings.TrimSpace(r.URL.Query().Get("type"))
+	}
+	if raw == "" {
+		return nil, false
+	}
+	if raw == "all" {
+		out := append([]string(nil), token.LogTypes...)
+		return out, len(out) > 0
+	}
+	requested := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if !store.ValidLogAccessType(part) || !tokenAllowsType(token, part) {
+			return nil, false
+		}
+		requested[part] = true
+	}
+	out := []string{}
+	for _, item := range store.LogAccessTypes {
+		if requested[item] {
+			out = append(out, item)
+		}
+	}
+	return out, len(out) > 0
+}
+
+func effectiveLogDates(r *http.Request, token store.LogAccessToken) (string, string, bool) {
+	from := strings.TrimSpace(r.URL.Query().Get("date_from"))
+	to := strings.TrimSpace(r.URL.Query().Get("date_to"))
+	if (from == "") != (to == "") {
+		return "", "", false
+	}
+	if from == "" {
+		from = token.DateFrom
+		to = token.DateTo
+	}
+	if from == "" && to == "" {
+		return "", "", true
+	}
+	if !validLogDate(from) || !validLogDate(to) || from > to {
+		return "", "", false
+	}
+	if token.DateFrom != "" && (from < token.DateFrom || to > token.DateTo) {
+		return "", "", false
+	}
+	return from, to, true
+}
+
+func (s *Server) logDatesUTC(from, to string) (string, string) {
+	loc, err := time.LoadLocation(s.cfg.ScheduleTimezone)
+	if err != nil {
+		loc = time.FixedZone("CST", 8*3600)
+	}
+	fromUTC := ""
+	toUTC := ""
+	if from != "" {
+		start, _ := time.ParseInLocation("2006-01-02", from, loc)
+		fromUTC = start.UTC().Format("2006-01-02 15:04:05")
+	}
+	if to != "" {
+		end, _ := time.ParseInLocation("2006-01-02", to, loc)
+		toUTC = end.AddDate(0, 0, 1).UTC().Format("2006-01-02 15:04:05")
+	}
+	return fromUTC, toUTC
+}
+
+func nullableInt64(v int64) any {
+	if v == 0 {
+		return nil
+	}
+	return v
+}
+
+func (s *Server) accountDisplayNames() map[int64]string {
+	out := map[int64]string{}
+	accounts, err := s.db.ListAccounts(false)
+	if err != nil {
+		return out
+	}
+	for _, account := range accounts {
+		out[account.ID] = account.DisplayName
+	}
+	return out
+}
+
+func runLogOut(run store.RunRecord, names map[int64]string) map[string]any {
+	return map[string]any{"id": run.ID, "account_id": run.AccountID, "account_display_name": names[run.AccountID], "status": run.Status, "summary": jsonMap(run.SummaryJSON, map[string]any{}), "error_type": nullable(run.ErrorType), "error_message_safe": nullable(run.ErrorMessageSafe), "output_tail_safe": run.OutputTailSafe, "started_at": run.StartedAt, "finished_at": nullable(run.FinishedAt), "duration_ms": nullableInt(run.DurationMS), "trigger_type": run.TriggerType}
+}
+
+func auditLogOut(row store.AuditLog) map[string]any {
+	return map[string]any{"id": row.ID, "actor": row.Actor, "action": row.Action, "target_type": row.TargetType, "target_id": row.TargetID, "ip": row.IP, "created_at": row.CreatedAt, "detail": jsonMap(row.DetailJSONSafe, map[string]any{})}
+}
+
+func notificationLogOut(row store.NotificationEvent, names map[int64]string) map[string]any {
+	return map[string]any{"id": row.ID, "account_id": nullableInt64(row.AccountID), "account_display_name": names[row.AccountID], "event_type": row.EventType, "recipient": row.Recipient, "status": row.Status, "error_message_safe": nullable(row.ErrorMessageSafe), "not_before": nullable(row.NotBefore), "processed_at": nullable(row.ProcessedAt), "created_at": row.CreatedAt}
+}
+
+func scheduleJobLogOut(row store.ScheduleJob, names map[int64]string) map[string]any {
+	var slot any
+	if row.SlotValid {
+		slot = row.SlotIndex
+	}
+	return map[string]any{"id": row.ID, "job_date": row.JobDate, "wave": row.Wave, "account_id": row.AccountID, "account_display_name": names[row.AccountID], "slot_index": slot, "scheduled_at": row.ScheduledAt, "status": row.Status, "run_id": nullableInt64(row.RunID), "parent_job_id": nullableInt64(row.ParentJobID), "result_status": nullable(row.ResultStatus), "result_error_type": nullable(row.ResultErrorType), "created_at": row.CreatedAt, "updated_at": row.UpdatedAt}
+}
+
+func loginSessionLogOut(row store.LoginSession) map[string]any {
+	return map[string]any{"id": row.ID, "flow": row.Flow, "status": row.Status, "display_name": row.DisplayName, "created_by": row.CreatedBy, "bind_account_id": nullableInt64(row.BindAccountID), "result_account_id": nullableInt64(row.ResultAccountID), "error_message_safe": nullable(row.ErrorMessageSafe), "created_at": row.CreatedAt, "expires_at": nullable(row.ExpiresAt)}
+}
+
+func (s *Server) queryAuthorizedLogs(token store.LogAccessToken, types []string, fromUTC, toUTC string, limit int) (map[string]any, error) {
+	results := map[string]any{}
+	names := s.accountDisplayNames()
+	for _, logType := range types {
+		items := []map[string]any{}
+		switch logType {
+		case "run_records":
+			rows, err := s.db.ListRunRecordsRange(limit, fromUTC, toUTC)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				items = append(items, runLogOut(row, names))
+			}
+		case "audit_logs":
+			rows, err := s.db.ListAuditLogsRange(limit, fromUTC, toUTC)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				items = append(items, auditLogOut(row))
+			}
+		case "notification_events":
+			rows, err := s.db.ListNotificationEventsRange(limit, fromUTC, toUTC)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				items = append(items, notificationLogOut(row, names))
+			}
+		case "schedule_jobs":
+			rows, err := s.db.ListScheduleJobsRange(limit, fromUTC, toUTC)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				items = append(items, scheduleJobLogOut(row, names))
+			}
+		case "login_sessions":
+			rows, err := s.db.ListLoginSessionsRange(limit, fromUTC, toUTC)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				items = append(items, loginSessionLogOut(row))
+			}
+		}
+		results[logType] = map[string]any{"count": len(items), "items": items}
+	}
+	return results, nil
+}
+
+func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, 405, "method not allowed")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	plain := bearerLogToken(r)
+	if plain == "" {
+		writeError(w, 401, "缺少 Bearer token")
+		return
+	}
+	token, err := s.db.GetLogAccessTokenByHash(sec.HashLogAccessToken(plain))
+	if err != nil {
+		writeError(w, 401, "token 无效或已失效")
+		return
+	}
+	types, ok := requestedLogTypes(r, token)
+	if !ok {
+		writeError(w, 403, "请求日志类型为空、未知或超出 token 授权范围")
+		return
+	}
+	from, to, ok := effectiveLogDates(r, token)
+	if !ok {
+		writeError(w, 403, "请求日期范围无效或超出 token 授权范围")
+		return
+	}
+	limit := 100
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, convErr := strconv.Atoi(raw)
+		if convErr != nil || parsed < 1 || parsed > 500 {
+			writeError(w, 422, "limit 必须在 1-500 之间")
+			return
+		}
+		limit = parsed
+	}
+	token, err = s.db.ConsumeLogAccessToken(sec.HashLogAccessToken(plain), auth.ClientIP(r))
+	if err != nil {
+		writeError(w, 401, "token 无效或已失效")
+		return
+	}
+	fromUTC, toUTC := s.logDatesUTC(from, to)
+	results, err := s.queryAuthorizedLogs(token, types, fromUTC, toUTC, limit)
+	if err != nil {
+		writeError(w, 500, "日志查询失败")
+		return
+	}
+	detail := map[string]any{"types": types, "date_from": from, "date_to": to, "limit": limit}
+	encodedDetail, _ := json.Marshal(detail)
+	_ = s.db.Audit("agent:"+token.TokenPrefix, "log_access.query", "log_access_token", fmtInt(token.ID), auth.ClientIP(r), string(encodedDetail))
+	writeJSON(w, 200, map[string]any{
+		"generated_at": store.Now(),
+		"timezone":     s.cfg.ScheduleTimezone,
+		"date_from":    nullable(from),
+		"date_to":      nullable(to),
+		"limit":        limit,
+		"token": map[string]any{
+			"id":           token.ID,
+			"name":         token.Name,
+			"token_prefix": token.TokenPrefix,
+			"expires_at":   token.ExpiresAt,
+			"usage_limit":  token.UsageLimit,
+			"unlimited":    token.UsageLimit == 0,
+			"use_count":    token.UseCount,
+			"log_types":    token.LogTypes,
+		},
+		"results": results,
+	})
+}

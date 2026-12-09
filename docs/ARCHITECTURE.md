@@ -91,6 +91,44 @@ scheduler 后台循环
   -> 08:45 后每分钟最多投递一封
 ```
 
+### 日志访问令牌
+
+```text
+管理员 WebUI 创建 token
+  -> 服务端生成 256-bit 随机 Bearer token
+  -> 明文只在创建响应/创建后的页面中出现一次
+  -> SQLite log_access_tokens 只保存 SHA-256 hash、短前缀、有效期、次数、类型和日期范围
+  -> agent 使用 Authorization: Bearer 调 GET /api/agent/logs
+  -> 服务端校验 hash、有效期、撤销状态、次数、类型范围和日期范围
+  -> 原子递增 use_count，写审计
+  -> 按类型返回脱敏后的结构化运营记录
+```
+
+可委托类型与时间过滤列：
+
+| 类型 | 内容 | 日期过滤列 | 输出边界 |
+|---|---|---|---|
+| `run_records` | 签到运行记录 | `started_at` | 使用既有 `*_safe` 字段，不重新输出秘密 |
+| `audit_logs` | 用户/管理员/agent 行为审计 | `created_at` | 使用既有 `detail_json_safe` |
+| `notification_events` | 通知投递记录 | `created_at` | 不输出邮件 subject/body |
+| `schedule_jobs` | 调度任务记录 | `scheduled_at` | 只输出调度状态和结果元数据 |
+| `login_sessions` | 扫码会话状态 | `created_at` | 不输出 ticket、二维码 URL、设备 ID、凭据密文/明文 |
+
+接口契约要点：
+
+```text
+GET /api/agent/logs?types=run_records,audit_logs&date_from=2026-12-01&date_to=2026-12-09&limit=100
+Authorization: Bearer <token>
+```
+
+- `types` 可为一个或多个逗号分隔类型；`types=all` 表示该 token 已授权的全部类型，而不是系统全部类型的强制放大。
+- `date_from`/`date_to` 必须同时提供或同时省略，格式 `YYYY-MM-DD`，起止日期均为闭区间；日期按服务调度时区转换为 UTC 查询边界。省略时使用 token 自身日期范围；token 若允许全部日期则不加日期过滤。
+- `limit` 默认 100，单类型最大 500。
+- token 无对应类型或日期授权时返回 403；token 缺失、过期、撤销或次数用尽返回 401。
+- 查询成功前先原子消耗次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。审计只记录 token 前缀、类型、日期和 limit，不记录完整 token。
+
+该功能不提供服务器 stdout/systemd journal 访问；这些进程日志没有进入 SQLite，不在当前数据流内。
+
 ## 第一版 runtime 范围
 
 第一版只实现：

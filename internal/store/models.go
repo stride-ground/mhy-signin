@@ -131,3 +131,22 @@ type ScheduleJob struct {
 	CreatedAt       string `json:"created_at"`
 	UpdatedAt       string `json:"updated_at"`
 }
+
+type LogAccessToken struct {
+	ID           int64    `json:"id"`
+	Name         string   `json:"name"`
+	TokenHash    string   `json:"-"`
+	TokenPrefix  string   `json:"token_prefix"`
+	CreatedBy    string   `json:"created_by"`
+	CreatedAt    string   `json:"created_at"`
+	ExpiresAt    string   `json:"expires_at"`
+	UsageLimit   int      `json:"usage_limit"`
+	UseCount     int      `json:"use_count"`
+	LastUsedAt   string   `json:"last_used_at"`
+	LastUsedIP   string   `json:"last_used_ip"`
+	RevokedAt    string   `json:"revoked_at"`
+	LogTypes     []string `json:"log_types"`
+	LogTypesJSON string   `json:"-"`
+	DateFrom     string   `json:"date_from"`
+	DateTo       string   `json:"date_to"`
+}

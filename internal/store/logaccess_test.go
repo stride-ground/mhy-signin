@@ -1,0 +1,107 @@
+package store
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestLogAccessTokenLifecycle(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	token, err := db.CreateLogAccessToken(LogAccessToken{Name: "一次性排障", TokenHash: "hash-one", TokenPrefix: "mhyla_test", CreatedBy: "admin", ExpiresAt: FormatTime(time.Now().Add(time.Hour)), UsageLimit: 1, LogTypes: []string{"audit_logs"}, DateFrom: "2026-12-01", DateTo: "2026-12-31"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token.ID == 0 || len(token.LogTypes) != 1 || token.LogTypes[0] != "audit_logs" {
+		t.Fatalf("unexpected token roundtrip: %#v", token)
+	}
+	used, err := db.ConsumeLogAccessToken("hash-one", "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if used.UseCount != 1 || used.LastUsedAt == "" || used.LastUsedIP != "127.0.0.1" {
+		t.Fatalf("consume metadata not updated: %#v", used)
+	}
+	if _, err := db.ConsumeLogAccessToken("hash-one", "127.0.0.1"); !errors.Is(err, ErrLogAccessTokenExhausted) {
+		t.Fatalf("second use error=%v", err)
+	}
+
+	revoked, err := db.CreateLogAccessToken(LogAccessToken{Name: "待撤销", TokenHash: "hash-revoked", TokenPrefix: "mhyla_rev", CreatedBy: "admin", ExpiresAt: FormatTime(time.Now().Add(time.Hour)), UsageLimit: 0, LogTypes: []string{"run_records"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RevokeLogAccessToken(revoked.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ConsumeLogAccessToken("hash-revoked", "127.0.0.1"); !errors.Is(err, ErrLogAccessTokenRevoked) {
+		t.Fatalf("revoked use error=%v", err)
+	}
+
+	if _, err := db.CreateLogAccessToken(LogAccessToken{Name: "已过期", TokenHash: "hash-expired", TokenPrefix: "mhyla_exp", CreatedBy: "admin", ExpiresAt: FormatTime(time.Now().Add(-time.Minute)), UsageLimit: 0, LogTypes: []string{"run_records"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ConsumeLogAccessToken("hash-expired", "127.0.0.1"); !errors.Is(err, ErrLogAccessTokenExpired) {
+		t.Fatalf("expired use error=%v", err)
+	}
+}
+
+func TestLogTimeRangeFilters(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	values := []struct {
+		actor string
+		at    string
+	}{
+		{"before", "2026-12-08T15:59:59.999999+00:00"},
+		{"start", "2026-12-08T16:00:00+00:00"},
+		{"inside", "2026-12-09T15:59:59.123456+00:00"},
+		{"end", "2026-12-09T16:00:00+00:00"},
+	}
+	for _, value := range values {
+		if _, err := db.Exec("INSERT INTO audit_logs(actor,action,target_type,target_id,ip,created_at,detail_json_safe) VALUES(?,?,?,?,?,?,?)", value.actor, "test", "", "", "", value.at, "{}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := db.ListAuditLogsRange(10, "2026-12-08 16:00:00", "2026-12-09 16:00:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("range row count=%d rows=%#v", len(rows), rows)
+	}
+	got := map[string]bool{}
+	for _, row := range rows {
+		got[row.Actor] = true
+	}
+	if !got["start"] || !got["inside"] || got["before"] || got["end"] {
+		t.Fatalf("wrong range rows: %#v", got)
+	}
+}
+
+func TestLogAccessSchemaCreated(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var name string
+	if err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name='log_access_tokens'").Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	var version string
+	if err := db.QueryRow("SELECT value FROM schema_meta WHERE key='schema_version'").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != "2" {
+		t.Fatalf("schema_version=%q", version)
+	}
+}
