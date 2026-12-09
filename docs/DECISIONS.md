@@ -172,3 +172,14 @@
 - 替代方案：把仓库迁移为 bare repository 并让 `main` 也成为根目录下的普通 worktree；该方案布局更纯粹，但会破坏现有主工作区路径、IDE/信任目录和使用习惯，本次不采用。
 - 影响：新增 `docs/WORKTREE.md` 作为 worktree 布局、同步、并行边界和清理规则的权威；新增 `scripts/worktree.py` 提供创建、同步和 push 前检查；新增 `.gitattributes` 固定 Go 源码 LF，避免 Windows autocrlf worktree 中 gofmt 误报；`multi_branch_parallel` 治理谓词由 false 变为 true，`STAGE_GATES` 与治理覆盖 artifact 同步更新。该决策不改变 push、PR、merge、release/tag、远端设置或分支删除需要当次明确授权的边界。
 - 约束区影响：无；本次只向 `AGENTS.md` 信息区新增必读入口和文档地图行，不修改 CONSTRAINTS 约束区内容。
+
+### D-0021：管理员可签发限时、限范围的只读日志访问令牌
+
+- 状态：approved
+- 日期：2026-12-09
+- 批准证据：用户明确要求“管理员可以在webui生成一次性或者不限次数，而是有效期效的token,(1,2,12,24h 四种默认，可以自定义，最短1小时). 授权agent查那些日志或者全部类型日志。以及可查的日期范围或者全部日期日志。agent可以通过这个token 向接口只读的申请需要的日志。用来分析问题，进行运维和debug而无需获得服务器权限”。
+- 决策：管理员 WebUI 新增日志访问令牌管理。令牌有效期按整小时配置，默认提供 1/2/12/24 小时并允许自定义，最短 1 小时；UI 提供“一次性”和“有效期内不限次数”两种模式，后端以 `usage_limit` 记录（0 表示不限次数，正整数表示最大成功查询次数）；管理员必须显式选择可查询日志类型，可选择全部类型或子集，并可限制为指定日期范围（起止日期均为闭区间，按服务调度时区解释，默认 Asia/Shanghai）或全部日期。可委托类型为 `run_records`、`audit_logs`、`notification_events`、`schedule_jobs`、`login_sessions`；`login_sessions` 只暴露脱敏状态。agent 使用 `Authorization: Bearer <token>` 调用 `GET /api/agent/logs`，可用 `types` 查询一个/多个已授权类型或 `all`（表示该 token 已授权的全部类型），每次每类最多返回 500 条。该接口不向 agent 提供任何写操作。
+- 安全边界：token 明文只在创建响应和创建后的 WebUI 中出现一次，数据库只保存 SHA-256 token 哈希和短前缀；列表、审计、文档和测试不得记录完整 token。管理员可撤销 token；过期、撤销或次数用尽后拒绝访问。agent 查询会消耗次数并写入审计日志。通知邮件 subject/body、扫码 ticket、二维码 URL、设备 ID、凭据密文/明文不得进入 agent 响应。日志访问令牌本身按秘密信息处理，不得放入 URL、issue/PR、截图或公开日志；生产使用必须经 HTTPS。
+- 替代方案：让运维 agent 直接登录服务器读取数据库或 systemd journal；该方案扩大服务器权限且难以按类型/日期/次数收束，本次不采用。应用当前没有把 stdout/systemd journal 持久化为应用内日志，因此本功能只委托 SQLite 中已有的结构化运营记录，不声称覆盖服务器进程 stdout。
+- 影响：SQLite schema version 提升为 2，新增 `log_access_tokens` 表；管理员 UI 新增令牌生成/列表/撤销；新增只读 agent 查询端点。该决策不放宽 Cookie/SToken/Token/SMTP 密码保护，不改变扫码、签到串行、session/CSRF 或管理员 Web API 边界。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。

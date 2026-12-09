@@ -23,6 +23,15 @@
 
 ## 验证快照
 
+分支 `feat/log-access-tokens` 验证观察（2026-12-09 11:06 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`test -z "$(gofmt -l .)"` 通过。
+- `node --check static/app.js` 通过；`git diff --check` 通过。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- 新增后端测试通过：token 创建/一次性消耗/撤销/过期拒绝、schema v2 表创建、SQLite 日期边界过滤、管理员列表不泄露完整 token/hash、超类型/超日期范围不消耗次数、Asia/Shanghai 日期边界过滤、撤销后 401、CSRF/输入校验、agent 响应不泄露测试用 ticket/QR/设备/凭据/邮件正文/token 明文。
+- 受控浏览器 smoke（假密钥、临时 SQLite、headless Chrome CDP，无真实凭据）：管理员登录成功；令牌卡片渲染；初始未默认勾选日志类型且自定义控件禁用；未选类型时前端阻止提交；自定义有效期/日期控件启停正常；勾选全部类型后一次性令牌生成并显示一次；`GET /api/agent/logs?types=all&limit=1` 首次返回 200 且 `Cache-Control: no-store`、五类结果键齐全、`use_count=1`；第二次返回 401；管理列表显示“已用完”。
+- 未做真实服务器/生产 HTTPS 代理验证；本功能不覆盖 stdout/systemd journal。
+
 分支 `docs/worktree-governance` 验证观察（2026-12-09 10:28 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。

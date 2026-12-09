@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>管理员设置 - 米游社签到管理</title>
-  <link rel="stylesheet" href="/static/styles.css?v=edit-ux-1">
+  <link rel="stylesheet" href="/static/styles.css?v=log-access-1">
 </head>
 <body>
   <main class="shell">
@@ -117,6 +117,77 @@
             </div>
           </section>
         </div>
+
+        <section class="card">
+          <div class="section-title">
+            <h2>日志访问令牌</h2>
+            <button type="button" id="refreshLogTokens" class="secondary">刷新</button>
+          </div>
+          <p class="muted">为运维 agent 签发短期只读日志令牌。令牌明文只在创建后显示一次，服务端只保存哈希；请通过 HTTPS 以 <code>Authorization: Bearer</code> 使用，不要写入 URL、日志或公开 issue。</p>
+          <form id="logTokenForm" class="grid three compact">
+            <label>用途/备注
+              <input id="logTokenName" required maxlength="80" placeholder="例如：排查 12 月签到失败">
+            </label>
+            <label>有效期
+              <select id="logTokenExpirePreset">
+                <option value="1">1 小时</option>
+                <option value="2" selected>2 小时</option>
+                <option value="12">12 小时</option>
+                <option value="24">24 小时</option>
+                <option value="custom">自定义</option>
+              </select>
+            </label>
+            <label>自定义小时数
+              <input id="logTokenExpireCustom" type="number" min="1" step="1" value="2" disabled>
+            </label>
+            <label>使用次数
+              <select id="logTokenUsage">
+                <option value="1" selected>一次性</option>
+                <option value="0">有效期内不限次数</option>
+              </select>
+            </label>
+            <label>日期范围
+              <select id="logTokenDateMode">
+                <option value="all" selected>全部日期</option>
+                <option value="custom">指定日期范围</option>
+              </select>
+            </label>
+            <label>开始日期
+              <input id="logTokenDateFrom" type="date" disabled>
+            </label>
+            <label>结束日期
+              <input id="logTokenDateTo" type="date" disabled>
+            </label>
+            <div class="span-all">
+              <span class="muted">可查日志类型（全选或按需勾选；扫码会话只暴露脱敏状态，不暴露 ticket、二维码或凭据）</span>
+              <div class="checks log-type-checks">
+                <label class="checkline"><input id="logTypeAll" type="checkbox"> 全部类型</label>
+                <label class="checkline"><input class="logTypeItem" type="checkbox" value="run_records"> 签到运行记录</label>
+                <label class="checkline"><input class="logTypeItem" type="checkbox" value="audit_logs"> 用户行为审计</label>
+                <label class="checkline"><input class="logTypeItem" type="checkbox" value="notification_events"> 通知发送记录</label>
+                <label class="checkline"><input class="logTypeItem" type="checkbox" value="schedule_jobs"> 调度任务记录</label>
+                <label class="checkline"><input class="logTypeItem" type="checkbox" value="login_sessions"> 扫码会话状态</label>
+              </div>
+            </div>
+            <div class="actions span-all">
+              <button type="submit">生成日志令牌</button>
+            </div>
+          </form>
+          <div id="createdLogTokenBox" class="token-created hidden">
+            <p><strong>请立即复制令牌：</strong>关闭或再次生成后无法再次查看完整令牌。</p>
+            <div class="token-copy-row">
+              <textarea id="createdLogToken" rows="2" readonly></textarea>
+              <button type="button" id="copyLogToken" class="secondary">复制</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>用途</th><th>前缀</th><th>过期时间</th><th>次数</th><th>类型/日期</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="logTokenRows"></tbody>
+            </table>
+          </div>
+        </section>
+
         <section class="card">
           <div class="section-title">
             <h2>自动调度状态</h2>
@@ -160,6 +231,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </main>
-  <script src="/static/app.js?v=edit-ux-1" defer></script>
+  <script src="/static/app.js?v=log-access-1" defer></script>
 </body>
 </html>

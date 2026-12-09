@@ -95,6 +95,14 @@ summary { cursor: pointer; font-weight: 700; color: #334155; }
 .form-feedback.success { background: #dcfce7; color: #14532d; border: 1px solid #86efac; }
 .form-feedback.error { background: #fee2e2; color: #7f1d1d; border: 1px solid #fca5a5; }
 
+code { background: #f1f5f9; border-radius: 5px; padding: 1px 4px; font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; }
+.log-type-checks { margin-top: 6px; }
+.token-created { border: 1px solid #f59e0b; background: #fffbeb; border-radius: 10px; padding: 12px; margin: 12px 0; }
+.token-created p { color: #92400e; font-size: 13px; margin-bottom: 8px; }
+.token-copy-row { display: flex; align-items: stretch; gap: 8px; }
+.token-copy-row textarea { flex: 1; min-height: 52px; word-break: break-all; }
+.token-copy-row button { flex: 0 0 auto; }
+
 .modal-mask { position: fixed; inset: 0; background: rgb(15 23 42 / 45%); display: flex; align-items: center; justify-content: center; z-index: 40; }
 .modal-card { background: #fff; border-radius: 14px; padding: 22px; max-width: 420px; width: calc(100% - 48px); box-shadow: 0 18px 50px rgb(15 23 42 / 30%); }
 .modal-card h3 { margin: 0 0 8px; font-size: 17px; color: #1f2937; }
