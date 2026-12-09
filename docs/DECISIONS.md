@@ -153,3 +153,12 @@
 - 边界：扫码绑定在确认时立即生效，不经过编辑表单的“保存修改”与“确认更改凭据”勾选；UI 必须明示该覆盖语义并回显扫码 UID 供用户核对是否扫错账号。本决策只覆盖国服扫码凭据重授权，不改变凭据显式确认、串行签到和 App-BBS 唯一通道等既有约束。
 - 影响：数据库 migration 为既有 `login_sessions` 表追加 `bind_account_id` 列（`ALTER TABLE`，可重复执行）；前端编辑模式重新展示扫码面板并切换为重新授权语义。
 
+
+### D-0019：作者身份与 Git SSH alias 按机器区分
+
+- 状态：approved
+- 日期：2026-12-09
+- 批准证据：用户在 notebook 机器配置 git 时明确指示“user.name要从desktop改为notebook”，随后明确指示“开分支修正 治理文档错误”。
+- 决策：本地提交作者身份按机器区分，邮箱均为 `yjpcrseukw@outlook.com`：desktop 机器使用 `desktop`、notebook 机器使用 `notebook`；Git SSH 使用的 OpenSSH alias 同样按机器区分：desktop 为 `github-yjp`（identity file `~/.ssh/id_ed25519_yjp`）、notebook 为 `github-sig-yjp`（identity file `~/.ssh/id_ed25519_sig_yjp`）；所有 alias 必须认证到 `stride-ground`。新增机器的身份与 alias 取值必须先在 GIT_GOVERNANCE 登记再使用；发现名单外作者身份时仍然暂停并询问。
+- 约束区影响：本决策明确授权修改 `AGENTS.md` 约束区中贡献者身份约定、远端传输约定、核心不变量第 12 条和“Git 与提交约束”的机器相关表述（agents 约束区 mutation 覆盖证据）。
+- 影响：细化 D-0002 与 D-0016 中机器相关取值；两决策其余部分（邮箱、暂停并询问、token 凭据权威、禁止 `gh`）继续有效。Windows Credential Manager 目标 `github-yjp` 是机器无关的 token 凭据权威，保持不变。

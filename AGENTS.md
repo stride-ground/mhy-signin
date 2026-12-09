@@ -8,12 +8,12 @@
 >
 > ⚠️ **贡献者身份约定**（Author Identity Policy）
 > 记录于 2026-12-06。
-> 约定：本地提交使用 `desktop <yjpcrseukw@outlook.com>`；发现其他作者身份时暂停并询问。
+> 约定：本地提交身份按机器区分，邮箱均为 `yjpcrseukw@outlook.com`：desktop 机器使用 `desktop`、notebook 机器使用 `notebook`；发现名单外作者身份时暂停并询问。（2026-12-09 按 D-0019 修订）
 > 修改约定请直接编辑本行；详细规则见 [GIT_GOVERNANCE](docs/GIT_GOVERNANCE.md)。
 >
 > ⚠️ **远端传输约定**（Remote Transport Policy）
 > 记录于 2026-12-06。
-> 约定：Git clone/fetch/pull/push 使用 SSH；本仓库使用 OpenSSH alias `github-yjp`（identity file `~/.ssh/id_ed25519_yjp`）；PR/API/分支保护等非 Git transport 操作如获授权，必须使用 Windows Credential Manager 目标 `github-yjp` 中属于 `stride-ground` 的 token + HTTPS REST API；禁止使用 `gh` CLI 执行这些操作，不使用其他 GitHub 账号或 token。
+> 约定：Git clone/fetch/pull/push 使用 SSH；本仓库使用按机器区分的 OpenSSH alias（desktop：`github-yjp`，identity file `~/.ssh/id_ed25519_yjp`；notebook：`github-sig-yjp`，identity file `~/.ssh/id_ed25519_sig_yjp`）；PR/API/分支保护等非 Git transport 操作如获授权，必须使用 Windows Credential Manager 目标 `github-yjp` 中属于 `stride-ground` 的 token + HTTPS REST API；禁止使用 `gh` CLI 执行这些操作，不使用其他 GitHub 账号或 token。（2026-12-09 按 D-0019 修订）
 > 修改约定请直接编辑本行；详细规则见 [GIT_GOVERNANCE](docs/GIT_GOVERNANCE.md)。
 <!-- CONSTRAINTS:END -->
 
@@ -72,13 +72,13 @@
 9. 默认保持签到串行执行；即使 Go 版不再有 Python 全局配置限制，未经单独评审和用户批准不得开启并发签到。
 10. `main` 是主分支；禁止直接修改/直接 push `main`，功能开发必须使用短期分支，经 PR 且 CI 绿后合入。
 11. issue/PR/CI/merge 流程：issue 用于较大任务或跨 PR 跟踪，必须写清背景、范围和验收；PR 必须来自短期分支并包含 Summary/Test plan/必要决策引用；required check `validate` 成功后才能 merge；agent 可自行选择 merge commit 或 squash；确认合并后可删除对应短期本地/远端分支。
-12. 远端凭据权威：Git SSH 使用 `github-yjp` alias；GitHub API/PR/CI/merge/branch protection/release 使用 Windows Credential Manager 目标 `github-yjp` 的 `stride-ground` token + HTTPS REST API；禁止使用 `gh` CLI 执行这些远端操作；不得输出/保存 token 或私钥内容，不得静默改用 `gh` 当前账号或其他凭据，认证不符时停止并询问。
+12. 远端凭据权威：Git SSH 使用按机器登记的 OpenSSH alias（desktop=`github-yjp`、notebook=`github-sig-yjp`，详见 GIT_GOVERNANCE）；GitHub API/PR/CI/merge/branch protection/release 使用 Windows Credential Manager 目标 `github-yjp` 的 `stride-ground` token + HTTPS REST API；禁止使用 `gh` CLI 执行这些远端操作；不得输出/保存 token 或私钥内容，不得静默改用 `gh` 当前账号或其他凭据，认证不符时停止并询问。
 
 ## Git 与提交约束
 
 - 主干分支：`main`。
 - 功能开发使用短期分支，经 PR 合入；政策上禁止直接 push `main`。
-- Git clone/fetch/pull/push 使用 `github-yjp` SSH alias，不使用 HTTPS Git remote。
+- Git clone/fetch/pull/push 使用按机器登记的 SSH alias（见 [GIT_GOVERNANCE](docs/GIT_GOVERNANCE.md)），不使用 HTTPS Git remote。
 - push、PR、merge、分支保护和远端设置变更需当次明确授权。
 - 提交前检查工作区、diff、作者身份、AI 署名和敏感信息。
 - 本项目允许保留 AI 署名；署名格式和边界见 [GIT_GOVERNANCE](docs/GIT_GOVERNANCE.md)。
