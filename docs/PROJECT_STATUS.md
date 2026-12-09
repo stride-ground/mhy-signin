@@ -31,6 +31,7 @@
 - 新增后端测试通过：发现文档公开访问/405/no-store/能力齐全/`<token>` 占位符无真实形状 token、Markdown 与 JSON 能力一致、能力登记质量与路由覆盖机器强制、`types` 省略默认恰为授权子集且不放大、公告 CRUD/CSRF/输入校验/秘密形状拒绝/20 条上限/公开输出不含 `created_by`/删除后消失/schema v3 建表、`buildinfo.Version` 与 `VERSION` 文件同步。
 - 受控浏览器 smoke（headless Chrome CDP、假密钥、临时 SQLite、无真实凭据，19/19 通过）：管理员登录；公告表单创建/行渲染/公开发现 JSON 与 Markdown 匿名可见/编辑回填与更新传播/秘密形状拒绝提示/删除后公开消失；令牌创建后一次性盒子展示，使用说明块含 token、发现文档 URL、curl 示例与授权范围摘要；省略 `types` 查询返回 200 且覆盖全部 5 类授权类型。
 - 未做真实服务器/生产 HTTPS 代理验证；公告秘密形状校验只覆盖高置信度模式，不替代管理员自律。
+- 合并后复验（2026-12-09 12:10 Asia/Shanghai）：PR #17 并入后以 merge 方式同步 `origin/main`（`5dc837c`），`docs/PROJECT_STATUS.md` 验证快照并列冲突已按时间倒序保留双方条目解决；`go test ./...`、`go vet ./...`、Linux/amd64 构建、`gofmt`、`node --check`、`git diff --check`、全部 python 治理检查和 `check_commit_messages` 复验通过。
 
 分支 `fix/signin-failure-detail` 验证观察（2026-12-09 11:34 Asia/Shanghai，notebook 本机 linked worktree，rebase 到 `origin/main` `ff14634` 后，尚未合并）：
 
