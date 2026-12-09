@@ -7,11 +7,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stride-ground/mhy-signin/internal/guidance"
 	"github.com/stride-ground/mhy-signin/internal/store"
 )
 
 type Event struct {
 	AccountID       int64
+	TriggerType     string
 	DisplayName     string
 	MaskedUID       string
 	EventType       string
@@ -20,12 +22,13 @@ type Event struct {
 	SuggestedAction string
 	DetailLines     []string
 	DetailFocus     string
+	IssueKeys       []string
 }
 
 var userCopy = map[string][2]string{
-	"failure":            {"自动签到失败：需要手动处理", "请打开签到平台查看失败原因，或登录米游社 App 手动完成签到。"},
-	"captcha":            {"自动签到未完成：需要完成验证码", "签到过程中需要验证码确认。请登录签到平台或米游社 App 完成验证后重试。"},
-	"credential_expired": {"自动签到失败：登录状态已失效", "该账号的登录状态已失效，自动签到无法继续。请重新扫码授权，或确认后再更新凭据。"},
+	"failure":            {"自动签到失败：需要手动处理", "请打开签到平台查看失败原因和详细处理指引。"},
+	"captcha":            {"自动签到未完成：需要完成验证码", "请打开签到平台查看验证码处理指引。"},
+	"credential_expired": {"自动签到失败：登录状态已失效", "请打开签到平台查看登录状态处理指引。"},
 	"success":            {"自动签到成功", "本次自动签到已完成，无需额外操作。"},
 }
 
@@ -43,18 +46,82 @@ func detailBlock(lines []string) string {
 	return "- " + strings.Join(clean, "\n- ")
 }
 
-const communityCaptchaAction = "请打开官方米游社 App，手动完成一次社区打卡/签到；如果出现滑块、点选等弹窗，请按提示完成人机验证。完成后不要连续重试，等待下一次自动签到观察。重新扫码通常不能解除这种风控状态。"
-const genericCaptchaAction = "请打开官方米游社 App 或对应游戏社区页面，手动完成一次签到并按提示完成人机验证。完成后不要连续重试，等待下一次自动签到观察。"
+func stateForTrigger(triggerType string) string {
+	switch triggerType {
+	case "manual":
+		return "manual"
+	case "retry":
+		return "retry_final"
+	case "schedule":
+		return "schedule_terminal"
+	default:
+		return "terminal"
+	}
+}
 
-func actionForEvent(e Event, fallback string) string {
-	if e.EventType == "captcha" {
+func eventIssueKeys(e Event) []string {
+	if len(e.IssueKeys) > 0 {
+		return e.IssueKeys
+	}
+	switch e.EventType {
+	case "captcha":
 		joined := strings.Join(e.DetailLines, "\n") + "\n" + e.DetailFocus
 		if strings.Contains(joined, "米游社社区签到") {
-			return communityCaptchaAction
+			return []string{"captcha_community"}
 		}
-		return genericCaptchaAction
+		return []string{"captcha_generic"}
+	case "credential_expired":
+		return []string{"credential_expired"}
+	case "failure":
+		return []string{"generic_failure"}
+	default:
+		return nil
 	}
-	return fallback
+}
+
+func actionForEvent(e Event, fallback string) string {
+	keys := eventIssueKeys(e)
+	if len(keys) == 0 {
+		return fallback
+	}
+	state := stateForTrigger(e.TriggerType)
+	items := []guidance.Rendered{}
+	seenKeys := map[string]bool{}
+	for _, key := range keys {
+		if seenKeys[key] {
+			continue
+		}
+		seenKeys[key] = true
+		rendered := guidance.Render(key, state, nil)
+		if rendered.Text != "" {
+			items = append(items, rendered)
+		}
+	}
+	if len(items) == 0 {
+		return fallback
+	}
+	texts := []string{}
+	seenTexts := map[string]bool{}
+	emittedStates := map[string]bool{}
+	for _, item := range items {
+		text := item.Text
+		if item.StateText != "" && emittedStates[item.StateText] {
+			text = item.ActionText
+		} else if item.StateText != "" {
+			emittedStates[item.StateText] = true
+		}
+		if len(items) > 1 && item.Title != "" {
+			text = item.Title + "：" + text
+		}
+		if text != "" && !seenTexts[text] {
+			seenTexts[text] = true
+			texts = append(texts, text)
+		}
+	}
+	if len(texts) == 0 {
+		return fallback
+	}
+	return strings.Join(texts, "\n")
 }
 
 func BuildEventMessage(e Event, forAdmin bool) (string, string) {

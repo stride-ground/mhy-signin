@@ -118,4 +118,5 @@ code { background: #f1f5f9; border-radius: 5px; padding: 1px 4px; font-family: u
 .task-detail-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .task-reason { color: #64748b; font-size: 12px; }
 .detail-empty { margin: 4px 0; }
-.captcha-guidance { margin-top: 10px; border: 1px solid #fbbf24; background: #fffbeb; color: #92400e; border-radius: 9px; padding: 9px 10px; font-size: 12px; line-height: 1.55; }
+.guidance-box { margin-top: 10px; border: 1px solid #fbbf24; background: #fffbeb; color: #78350f; border-radius: 9px; padding: 9px 10px; font-size: 12px; line-height: 1.55; white-space: pre-wrap; }
+.guidance-box.err { border-color: #fca5a5; background: #fef2f2; color: #7f1d1d; }

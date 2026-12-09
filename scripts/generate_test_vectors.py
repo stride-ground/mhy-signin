@@ -145,9 +145,19 @@ def scheduler_vector() -> None:
     })
 
 
+
+def guidance_registry() -> dict:
+    return json.loads((ROOT / "internal" / "guidance" / "registry.json").read_text(encoding="utf-8"))
+
+
+def guidance_action(issue_key: str) -> str:
+    registry = guidance_registry()
+    issue = next(item for item in registry["issues"] if item["key"] == issue_key)
+    return issue["action"]
+
 def notification_vector() -> None:
     event = {"display_name": "测试账号", "masked_uid": "****1234", "event_type": "credential_expired", "module": "gamecheckin", "message": "[redacted]", "suggested_action": "重新扫码授权"}
-    title, action = "自动签到失败：登录状态已失效", "该账号的登录状态已失效，自动签到无法继续。请重新扫码授权，或确认后再更新凭据。"
+    title, action = "自动签到失败：登录状态已失效", guidance_action("credential_expired")
     nl = "\n"
     user_subject = f"签到提醒：{event['display_name']} {title}"
     user_body = f"{event['display_name']} 的自动签到结果如下。" + nl + nl + f"账号：{event['display_name']}（{event['masked_uid']}）" + nl + f"结果：{title}" + nl + nl + f"建议你：{action}" + nl + nl + "如果你已经手动处理，可以忽略本邮件。" + nl + "本邮件不包含 Cookie、SToken、Token、完整请求头或内部错误细节。"
@@ -157,7 +167,7 @@ def notification_vector() -> None:
     detail_lines = ["米游社社区签到：需要验证码（触发验证码，社区签到未完成）", "原神游戏签到：成功"]
     detail_block = "- " + "\n- ".join(detail_lines)
     detail_event = {"display_name": "测试账号", "masked_uid": "****1234", "event_type": "captcha", "module": "signin", "message": "[redacted]", "suggested_action": "在米游社 App 手动完成验证码后重试", "detail_lines": detail_lines, "detail_focus": "米游社社区签到"}
-    detail_title, detail_action = "自动签到未完成：需要完成验证码", "请打开官方米游社 App，手动完成一次社区打卡/签到；如果出现滑块、点选等弹窗，请按提示完成人机验证。完成后不要连续重试，等待下一次自动签到观察。重新扫码通常不能解除这种风控状态。"
+    detail_title, detail_action = "自动签到未完成：需要完成验证码", guidance_action("captcha_community")
     detail_user_subject = f"签到提醒：{detail_event['display_name']} {detail_title}（米游社社区签到）"
     detail_user_body = f"{detail_event['display_name']} 的自动签到结果如下。" + nl + nl + f"账号：{detail_event['display_name']}（{detail_event['masked_uid']}）" + nl + f"结果：{detail_title}" + nl + "结果明细：" + nl + detail_block + nl + nl + f"建议你：{detail_action}" + nl + nl + "如果你已经手动处理，可以忽略本邮件。" + nl + "本邮件不包含 Cookie、SToken、Token、完整请求头或内部错误细节。"
     detail_admin_subject = f"管理员同步提醒：{detail_event['display_name']} {detail_event['event_type']}（米游社社区签到）"

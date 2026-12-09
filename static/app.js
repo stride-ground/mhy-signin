@@ -128,6 +128,7 @@ function taskStatusText(status) {
     captcha: '需要验证码',
     credential_expired: '登录状态失效',
     skipped: '未执行',
+    running: '执行中',
   }[status] || '状态未知';
 }
 
@@ -136,7 +137,7 @@ function statusClass(status) {
 }
 
 function statusBadge(account) {
-  const status = account.last_status || '未运行';
+  const status = account.latest_run?.status === 'running' ? 'running' : account.last_status || '未运行';
   const cls = statusClass(status);
   const time = account.last_run_at ? `<br><small>${escapeHtml(formatUtc8(account.last_run_at))}</small>` : '';
   if (!account.latest_run) return `<span class="badge ${cls}">${escapeHtml(status)}</span>${time}`;
@@ -144,8 +145,10 @@ function statusBadge(account) {
   return `<button type="button" class="status-toggle" aria-expanded="${expanded}" title="点击${expanded ? '收起' : '展开'}最近签到明细" onclick="toggleAccountDetails(${account.id})"><span class="badge ${cls}">${escapeHtml(status)}</span><span class="detail-link">${expanded ? '收起明细 ▴' : '查看明细 ▾'}</span></button>${time}`;
 }
 
-function renderTaskDetailItems(tasks) {
-  if (!Array.isArray(tasks) || !tasks.length) return '<p class="muted detail-empty">这次运行没有留下模块明细；可能是旧版本产生的历史记录。</p>';
+function renderTaskDetailItems(tasks, running = false) {
+  if (!Array.isArray(tasks) || !tasks.length) {
+    return `<p class="muted detail-empty">${running ? '任务正在执行中，模块明细尚未产生。' : '这次运行没有留下模块明细；可能是旧版本产生的历史记录。'}</p>`;
+  }
   return `<ul class="task-detail-list">${tasks.map((task) => {
     const name = escapeHtml(task.name || task.key || '未知模块');
     const status = escapeHtml(taskStatusText(task.status));
@@ -155,25 +158,26 @@ function renderTaskDetailItems(tasks) {
   }).join('')}</ul>`;
 }
 
-function captchaGuidance(tasks) {
-  if (!Array.isArray(tasks) || !tasks.some((task) => task.status === 'captcha')) return '';
-  const bbsCaptcha = tasks.some((task) => task.key === 'mihoyobbs' && task.status === 'captcha');
-  const text = bbsCaptcha
-    ? '米游社社区签到触发验证码，表示账号当前处于米游社风控验证状态，不是扫码凭据过期。请打开官方米游社 App，手动完成一次社区打卡/签到；如果出现滑块、点选等弹窗，请按提示完成人机验证。完成后不要连续重试，等待下一次自动签到观察；重新扫码通常不能解除该风控状态。'
-    : '签到过程触发米哈游人机验证。请打开官方米游社 App 或对应游戏社区页面手动完成一次签到和验证，完成后不要连续重试，等待下一次自动签到观察。';
-  return `<div class="captcha-guidance"><strong>验证码处理指引：</strong>${escapeHtml(text)}</div>`;
+function triggerText(triggerType) {
+  return {manual: '手动执行', schedule: '自动首轮', retry: '自动重试', scheduled: '自动调度'}[triggerType] || triggerType || '未知触发';
+}
+
+function operationGuidance(account) {
+  const entries = Array.isArray(account.latest_run?.guidance) ? account.latest_run.guidance : [];
+  if (!entries.length) return '';
+  return entries.map((entry) => `<div class="guidance-box ${escapeHtml(entry.tone || 'warn')}"><strong>${escapeHtml(entry.title || '处理')}提示：</strong>${escapeHtml(entry.text || '')}</div>`).join('');
 }
 
 function renderAccountDetails(account) {
   const run = account.latest_run || {};
   const tasks = Array.isArray(run.task_results) ? run.task_results : [];
-  const trigger = run.trigger_type === 'scheduled' ? '自动调度' : run.trigger_type === 'manual' ? '手动执行' : escapeHtml(run.trigger_type || '未知触发');
+  const trigger = escapeHtml(triggerText(run.trigger_type));
   const finished = run.finished_at ? escapeHtml(formatUtc8(run.finished_at)) : '尚未完成';
   return `<tr class="run-detail-row"><td colspan="4">
     <div class="run-detail-panel">
       <div class="run-detail-meta">运行记录 #${escapeHtml(run.id || '')} · ${trigger} · 完成时间：${finished}</div>
-      ${renderTaskDetailItems(tasks)}
-      ${captchaGuidance(tasks)}
+      ${renderTaskDetailItems(tasks, run.status === 'running')}
+      ${operationGuidance(account)}
     </div>
   </td></tr>`;
 }

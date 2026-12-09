@@ -23,6 +23,15 @@
 
 ## 验证快照
 
+分支 `feat/bbs-captcha-guidance` 全异常指引验证观察（2026-12-09 17:00 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。
+- `node --check static/app.js`、`git diff --check` 通过。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- 新增后端测试通过：`internal/guidance` registry 结构、fallback、社区/游戏验证码、凭据失效、网络、任务列表、社区签到接口、游戏签到信息/频率/接口、帖子任务、角色列表分类；Web 侧按 run trigger 与 schedule job 渲染 retry_pending/retry_running/manual/retry_final/schedule_terminal 指引且不向用户展示“过程态/终态”术语；邮件侧复用同一 registry，混合异常只输出一次重试场景句。
+- 受控浏览器 mock（假密钥、独立 SQLite、无真实凭据，端口 8031）复核：社区验证码、Cookie 失效、任务列表异常、首轮网络失败待自动重试、自动重试执行中、重试后网络终态、社区接口终态、混合帖子任务/角色列表异常、游戏验证码均能展示对应指引；混合异常中重试场景句只出现一次。mock 调度 job 已改为非执行 `mock_pending`，避免静态预览继续用假凭据访问真实接口；曾有一次 mock retry 被真实调度器执行，已删除该 mock 运行并恢复场景。
+- 未做真实米游社扫码、真实签到或真实 SMTP 投递；本轮验证对象为本地结构化 mock 与 Go/fake 测试。
+
 分支 `chore/release-v0.3.0` 验证观察（2026-12-09 12:34 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - release 准备把 `VERSION` 与 `internal/buildinfo.Version` 同步到 0.3.0 后，`go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。

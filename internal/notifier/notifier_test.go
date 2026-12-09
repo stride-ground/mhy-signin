@@ -37,6 +37,43 @@ func TestBuildEventMessageIncludesUserSafeTaskDetails(t *testing.T) {
 	}
 }
 
+func TestFailureGuidanceDistinguishesManualAndRetryFinal(t *testing.T) {
+	base := Event{DisplayName: "测试账号", MaskedUID: "****1234", EventType: "failure", Module: "signin"}
+	base.TriggerType = "manual"
+	_, manualBody := BuildEventMessage(base, false)
+	if !strings.Contains(manualBody, "手动执行未成功，不会进入自动重试") {
+		t.Fatalf("manual failure guidance missing:\n%s", manualBody)
+	}
+	base.TriggerType = "retry"
+	_, retryBody := BuildEventMessage(base, false)
+	if !strings.Contains(retryBody, "自动重试后仍未成功") || !strings.Contains(retryBody, "不会再自动重试") {
+		t.Fatalf("retry final guidance missing:\n%s", retryBody)
+	}
+}
+
+func TestFailureGuidanceCombinesIssueKeysWithoutRepeatingRetryState(t *testing.T) {
+	event := Event{
+		DisplayName: "测试账号",
+		MaskedUID:   "****1234",
+		EventType:   "failure",
+		TriggerType: "retry",
+		Module:      "signin",
+		IssueKeys:   []string{"network", "tasklist_api"},
+	}
+	_, body := BuildEventMessage(event, false)
+	if strings.Count(body, "自动重试后仍未成功") != 1 {
+		t.Fatalf("retry state should be emitted once:\n%s", body)
+	}
+	for _, want := range []string{"网络异常：", "米游社任务列表接口异常：", "请管理员检查服务器网络", "米游社任务列表接口是否维护或变更"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("combined guidance missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "过程态") || strings.Contains(body, "终态") {
+		t.Fatalf("guidance exposes internal workflow jargon:\n%s", body)
+	}
+}
+
 func TestNotificationVector(t *testing.T) {
 	data, err := os.ReadFile("../../testvectors/notification.json")
 	if err != nil {

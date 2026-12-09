@@ -99,6 +99,20 @@
         "docs/INFORMATION_AUTHORITY.md",
         "AGENTS.md"
       ]
+    },
+    {
+      "id": "exception-guidance",
+      "description": "异常分类、匹配条件、重试场景文案、用户/管理员操作建议",
+      "authority": "internal/guidance/registry.json",
+      "forbiddenElsewhere": [],
+      "allowedIn": [
+        "internal/guidance/registry.json",
+        "docs/ARCHITECTURE.md",
+        "docs/DEVELOPMENT.md",
+        "docs/INFORMATION_AUTHORITY.md",
+        "docs/DECISIONS.md",
+        "AGENTS.md"
+      ]
     }
   ],
   "scan": {

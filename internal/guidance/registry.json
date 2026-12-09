@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "states": {
+    "running": {
+      "text": "签到正在执行中，请稍后刷新查看结果。"
+    },
+    "retry_pending": {
+      "text": "系统已安排自动重试一次{{retry_at_text}}。当前无需操作，也不需要手动重试；请等待自动重试结果。"
+    },
+    "retry_running": {
+      "text": "自动重试正在排队或执行中。当前无需操作，请等待重试完成后再查看结果。"
+    },
+    "manual": {
+      "text": "本次手动执行未成功，不会进入自动重试。"
+    },
+    "retry_final": {
+      "text": "自动重试后仍未成功，今天不会再自动重试。"
+    },
+    "schedule_terminal": {
+      "text": "本次未成功，且当前没有可用自动重试。"
+    },
+    "terminal": {
+      "text": "本次未成功，且不会自动重试。"
+    }
+  },
+  "issues": [
+    {
+      "key": "captcha_community",
+      "title": "验证码处理",
+      "tone": "warn",
+      "retryable": false,
+      "match": {
+        "keys": [
+          "mihoyobbs"
+        ],
+        "statuses": [
+          "captcha"
+        ]
+      },
+      "action": "米游社社区签到触发验证码，表示账号当前处于米游社风控验证状态，不是扫码凭据过期。请打开官方米游社 App，手动完成一次社区打卡/签到；如果出现滑块、点选等弹窗，请按提示完成人机验证。完成后不要连续重试，等待下一次自动签到观察；重新扫码通常不能解除该风控状态。"
+    },
+    {
+      "key": "captcha_generic",
+      "title": "验证码处理",
+      "tone": "warn",
+      "retryable": false,
+      "match": {
+        "statuses": [
+          "captcha"
+        ]
+      },
+      "action": "签到过程触发米哈游人机验证。请打开官方米游社 App 或对应游戏社区页面手动完成一次签到和验证，完成后不要连续重试，等待下一次自动签到观察。"
+    },
+    {
+      "key": "credential_expired",
+      "title": "登录状态失效",
+      "tone": "err",
+      "retryable": false,
+      "match": {
+        "statuses": [
+          "credential_expired"
+        ]
+      },
+      "action": "系统不会通过重试恢复失效凭据。请在账号上点击“编辑”，使用“扫码重新授权”重新登录，并确认扫码的是同一个米哈游账号/UID；重新授权成功后再观察下一次签到。不要反复手动重试。"
+    },
+    {
+      "key": "network",
+      "title": "网络异常",
+      "tone": "warn",
+      "retryable": true,
+      "match": {
+        "reason_contains": [
+          "网络失败"
+        ]
+      },
+      "process_action": "这类问题常见于临时网络波动、上游接口维护或出口 IP 不稳定，第一轮失败通常不需要处理。",
+      "manual_action": "可以稍等片刻后再手动执行一次；如果连续多次仍失败，请联系管理员检查服务器网络、DNS、代理、出口 IP、米哈游接口连通性和运行日志。",
+      "final_action": "请管理员检查服务器网络、DNS、代理、出口 IP、米哈游接口是否维护或变更，以及是否多账号同时失败；恢复后可手动执行一次验证。"
+    },
+    {
+      "key": "tasklist_api",
+      "title": "米游社任务列表接口异常",
+      "tone": "warn",
+      "retryable": true,
+      "match": {
+        "reason_contains": [
+          "获取任务列表失败"
+        ]
+      },
+      "process_action": "任务列表接口异常常见于临时波动或上游维护，第一轮失败可以先观察。",
+      "manual_action": "可以稍后再手动执行一次；如果多次或多个账号仍失败，请联系管理员检查米游社任务列表接口是否维护或变更，并查看运行日志中的 retcode。",
+      "final_action": "请管理员检查米游社任务列表接口是否维护或变更、是否多账号同时失败，以及运行日志中的 retcode；恢复后可手动执行一次验证。"
+    },
+    {
+      "key": "sign_api",
+      "title": "社区签到接口异常",
+      "tone": "warn",
+      "retryable": true,
+      "match": {
+        "keys": [
+          "mihoyobbs"
+        ],
+        "reason_contains": [
+          "签到失败 retcode"
+        ]
+      },
+      "process_action": "社区签到接口异常可能是临时波动、上游维护或接口策略变化，第一轮失败可以先等待自动重试。",
+      "manual_action": "可以稍后再手动执行一次；如果仍然失败，请联系管理员检查 retcode、是否多账号同时失败，以及米游社签到接口是否维护或变更。",
+      "final_action": "请管理员检查 retcode、是否多账号同时失败、米游社签到接口是否维护或变更；如果只有单个账号失败，还应检查该账号在社区中的状态。"
+    },
+    {
+      "key": "game_sign_info",
+      "title": "游戏签到信息接口异常",
+      "tone": "warn",
+      "retryable": true,
+      "match": {
+        "key_prefixes": [
+          "games."
+        ],
+        "reason_contains": [
+          "获取签到信息失败 retcode"
+        ]
+      },
+      "process_action": "游戏签到信息接口异常常见于临时波动或上游维护，第一轮失败可以先等待自动重试。",
+      "manual_action": "可以稍后再手动执行一次；如果多个游戏或多个账号仍失败，请联系管理员检查米哈游签到信息接口是否维护或变更。",
+      "final_action": "请管理员检查米哈游签到信息接口是否维护或变更、是否多账号同时失败，以及运行日志中的 retcode；恢复后可手动执行一次验证。"
+    },
+    {
+      "key": "game_sign_rate",
+      "title": "游戏签到频率限制",
+      "tone": "warn",
+      "retryable": true,
+      "match": {
+        "key_prefixes": [
+          "games."
+        ],
+        "reason_contains": [
+          "签到请求失败或触发频率限制"
+        ]
+      },
+      "process_action": "频率限制或临时请求失败不适合连续手动重试，请先等待自动重试结果。",
+      "manual_action": "不要连续手动重试；可以等待一段时间后再试一次。若仍失败，请联系管理员查看是否触发频率限制或接口异常。",
+      "final_action": "请不要继续密集重试。若下一次自动签到仍失败，请管理员检查是否触发频率限制、米哈游接口是否变更，以及同一出口 IP 是否有过多请求。"
+    },
+    {
+      "key": "game_sign_api",
+      "title": "游戏签到接口异常",
+      "tone": "warn",
+      "retryable": true,
+      "match": {
+        "key_prefixes": [
+          "games."
+        ],
+        "reason_contains": [
+          "签到失败 retcode"
+        ]
+      },
+      "process_action": "游戏签到接口异常可能是临时波动、上游维护或接口策略变化，第一轮失败可以先等待自动重试。",
+      "manual_action": "可以稍后再手动执行一次；如果仍然失败，请联系管理员检查 retcode、是否多账号同时失败，以及米哈游游戏签到接口是否维护或变更。",
+      "final_action": "请管理员检查 retcode、是否多账号同时失败、米哈游游戏签到接口是否维护或变更；如果只有单个账号失败，还应检查该账号角色状态。"
+    },
+    {
+      "key": "post_task",
+      "title": "米游币帖子任务异常",
+      "tone": "warn",
+      "retryable": true,
+      "match": {
+        "reason_contains": [
+          "点赞任务失败",
+          "阅读任务失败",
+          "分享任务失败"
+        ]
+      },
+      "process_action": "点赞、阅读、分享只影响米游币帖子任务，不表示社区签到本身失败；偶尔失败可以优先观察下一次自动签到。",
+      "manual_action": "如果社区签到本身已经成功，可以优先忽略偶发帖子任务失败；若持续失败，请联系管理员检查米游币帖子任务接口。",
+      "final_action": "点赞、阅读、分享只影响米游币帖子任务，不表示社区签到本身失败；若持续失败，请管理员检查米游币帖子任务接口是否异常。"
+    },
+    {
+      "key": "game_roles",
+      "title": "游戏角色列表异常",
+      "tone": "warn",
+      "retryable": true,
+      "match": {
+        "reason_contains": [
+          "获取游戏角色列表失败"
+        ]
+      },
+      "process_action": "角色列表异常可能是临时接口波动，也可能与账号角色或凭据权限有关，第一轮失败可以先等待自动重试。",
+      "manual_action": "可以稍后再手动执行一次；若仍失败，请确认该账号确实存在对应游戏角色、国服 Cookie 权限完整，并联系管理员检查角色列表接口。",
+      "final_action": "请确认该账号确实存在对应游戏角色、国服 Cookie 权限完整；若多账号同时失败，请管理员检查米哈游角色列表接口是否维护或变更。"
+    },
+    {
+      "key": "generic_failure",
+      "title": "签到异常",
+      "tone": "warn",
+      "retryable": true,
+      "match": {},
+      "process_action": "这类问题可能是临时波动，第一轮失败通常不需要立即处理。",
+      "manual_action": "可以稍后再手动执行一次；如果连续失败，请联系管理员查看运行记录和服务器日志。",
+      "final_action": "请管理员查看运行记录、调度记录和服务器日志，确认是否为上游接口、网络环境或账号配置问题；恢复后可手动执行一次验证。"
+    }
+  ]
+}

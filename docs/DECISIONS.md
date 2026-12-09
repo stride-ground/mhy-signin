@@ -211,3 +211,13 @@
 - 替代方案：继续对齐设备指纹/扫码 profile 或接入验证码 provider；前者未被真实对照证明有效，后者仍属于明确延期范围且需要单独产品、安全和合规评审，本次均不采用。
 - 影响：`RESEARCH.md` 新增本次风控调查经验；旧实验分支 `docs/captcha-risk-research` 的本地改动废弃，不作为修复依据。本决策不改变签到串行、不接入打码、不放宽凭据保护边界，也不授权 push/merge。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
+
+### D-0024：异常操作指引使用单一权威对照表，内部重试状态不直接展示给普通用户
+
+- 状态：approved
+- 日期：2026-12-09
+- 批准证据：用户在审阅异常指引缺口时明确要求“针对各异常配置合适的提示”，涉及重试机制时要区分等待自动重试和最终需要人工处理；随后明确指出前端提示不应写死，而应“由一个权威对照表来维护”，并进一步要求“终态和过程态不应该对普通用户展示”，用户只需要知道当前情况和接下来怎么做。
+- 决策：建立 `internal/guidance/registry.json` 作为异常分类、匹配条件、可重试性和操作文案的唯一权威对照表。后端用同一份 registry 渲染 WebUI `latest_run.guidance` 与用户/管理员邮件建议；前端只渲染后端返回的 title/tone/text，不在 JavaScript 中另写异常处理文案。`manual`、`retry_pending`、`retry_final` 等内部状态只用于选择文案，不以“过程态/终态”等术语直接展示给普通用户。
+- 替代方案：前端硬编码提示——已证明容易漏掉异常类型并造成前后端不一致，不采用；前端拉取 registry 后自行分类/拼接——虽同源但仍会在 JS 与 Go 中复制组合逻辑，长期可能漂移，不采用。
+- 影响：账号列表 API 的 `latest_run.task_results` 增加 `issue_key`，`latest_run` 增加已渲染 `guidance`；runner/scheduler 在通知事件中传递结构化 issue keys；通知测试向量生成脚本从 registry 提取文案。本决策不改变自动重试次数、captcha/credential_expired 不重试、签到串行或凭据保护边界，也不授权 push/merge。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。

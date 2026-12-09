@@ -10,6 +10,7 @@
 | 批准与决策证据 | 用户批准内容、替代方案、影响 | [DECISIONS](DECISIONS.md) |
 | 产品范围 | 第一版做什么/不做什么 | [PRD](PRD.md) |
 | 技术结构与数据流 | 模块边界、并发约束、兼容策略 | [ARCHITECTURE](ARCHITECTURE.md) |
+| 异常指引 | 异常分类、匹配条件、重试场景文案、用户/管理员操作建议 | `internal/guidance/registry.json`、结构说明见 [ARCHITECTURE](ARCHITECTURE.md) |
 | 开发命令 | 检查、测试、构建命令 | [DEVELOPMENT](DEVELOPMENT.md) |
 | 测试策略 | 测试向量、自动化/人工验收 | [TEST_PLAN](TEST_PLAN.md) |
 | Git 政策 | 作者身份、AI 署名、分支、push/merge、远端传输 | [GIT_GOVERNANCE](GIT_GOVERNANCE.md) |

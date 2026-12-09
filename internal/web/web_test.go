@@ -263,6 +263,14 @@ func TestDefaultTaskConfigAndLatestRunDetails(t *testing.T) {
 	if err := db.FinishRun(run.ID, "captcha", summary, "captcha", "社区签到触发验证码", "", 100); err != nil {
 		t.Fatal(err)
 	}
+	firstID, _, err := db.InsertScheduleJob(store.ScheduleJob{JobDate: "2026-12-09", Wave: "first", AccountID: id, SlotIndex: 1, SlotValid: true, ScheduledAt: "2026-12-08T20:30:00.000000+00:00", Status: "retry_scheduled", RunID: run.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = db.InsertScheduleJob(store.ScheduleJob{JobDate: "2026-12-09", Wave: "retry", AccountID: id, SlotIndex: 2, SlotValid: true, ScheduledAt: "2026-12-08T22:30:00.000000+00:00", Status: "pending", ParentJobID: firstID})
+	if err != nil {
+		t.Fatal(err)
+	}
 	req, _ := http.NewRequest("GET", ts.URL+"/api/accounts", nil)
 	req.Header.Set("Cookie", cookie)
 	resp, err := http.DefaultClient.Do(req)
@@ -283,7 +291,22 @@ func TestDefaultTaskConfigAndLatestRunDetails(t *testing.T) {
 		t.Fatalf("latest_run task_results=%#v", latest)
 	}
 	first, _ := tasks[0].(map[string]any)
-	if first["key"] != "mihoyobbs" || first["status"] != "captcha" {
+	if first["key"] != "mihoyobbs" || first["status"] != "captcha" || first["issue_key"] != "captcha_community" {
 		t.Fatalf("first task=%#v", first)
+	}
+	second, _ := tasks[1].(map[string]any)
+	if second["issue_key"] != nil {
+		t.Fatalf("success task should not have issue_key: %#v", second)
+	}
+	if latest["schedule_wave"] != "first" || latest["schedule_status"] != "retry_scheduled" || latest["retry_status"] != "pending" || latest["retry_scheduled_at"] == "" {
+		t.Fatalf("retry metadata missing: %#v", latest)
+	}
+	guidanceItems, _ := latest["guidance"].([]any)
+	if len(guidanceItems) != 1 {
+		t.Fatalf("latest_run guidance=%#v", latest["guidance"])
+	}
+	guidanceItem, _ := guidanceItems[0].(map[string]any)
+	if guidanceItem["key"] != "captcha_community" || guidanceItem["title"] == "" || guidanceItem["text"] == "" {
+		t.Fatalf("guidance item=%#v", guidanceItem)
 	}
 }

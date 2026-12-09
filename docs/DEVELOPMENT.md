@@ -79,6 +79,19 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin
 go test -race ./...
 ```
 
+
+## 异常指引维护
+
+异常分类和用户/管理员操作提示的权威表是 `internal/guidance/registry.json`。修改该表后至少运行：
+
+```bash
+go test ./internal/guidance ./internal/web ./internal/notifier ./internal/runner ./internal/sched
+python scripts/generate_test_vectors.py
+go test ./internal/notifier
+```
+
+重新生成测试向量后必须审查 diff；若出现与本次无关的随机向量变化，不应混入提交。涉及 WebUI 展示时还需要用本地 mock 或浏览器 smoke 复核。
+
 ## 本地运行形态（实现阶段目标）
 
 预期环境变量以 `.env.example` 为准。目标启动方式：

@@ -33,6 +33,7 @@ internal/signin/         米游社社区签到 + 国服游戏签到 runtime
 internal/runner/         串行执行队列、run_records、凭据回写
 internal/scheduler/      每日调度、重试编排、邮件节拍
 internal/notify/         SMTP、用户/管理员通知、持久化邮件队列
+internal/guidance/       异常分类、重试场景与操作指引权威对照表
 ```
 
 ## 数据流
@@ -90,6 +91,25 @@ scheduler 后台循环
   -> 通知写入 notification_events 持久化队列
   -> 08:45 后每分钟最多投递一封
 ```
+
+
+### 异常操作指引
+
+```text
+internal/guidance/registry.json（权威对照表，嵌入二进制）
+  -> runner 按 task_results 分类异常 issue key
+  -> notifier 用同一渲染器生成用户/管理员邮件建议
+  -> accounts API 结合 run trigger 与 schedule_jobs 计算当前场景
+  -> latest_run.guidance 返回 title/tone/text
+  -> 前端只渲染后端返回的指引，不在 JS 中另写操作文案
+```
+
+维护规则：
+
+- 异常类型、匹配条件、可重试性和操作文案的唯一权威是 `internal/guidance/registry.json`；新增或调整异常提示必须先改该表。
+- `states` 只用于选择合适文案（例如等待自动重试、手动执行不重试、重试后仍失败）；这些内部状态名不得直接展示给普通用户。用户只看到“现在是什么情况、接下来怎么做”。
+- 可重试异常按 `process_action`、`manual_action`、`final_action` 区分自动重试进行中、手动执行和最终失败；`captcha` 与 `credential_expired` 不可通过重试恢复，直接使用 `action`。
+- 前端不得复制 registry 中的处理文案；邮件也不得另写一份。测试向量和浏览器 smoke 用来锁定渲染结果，而不是第二处文案权威。
 
 ### 日志访问令牌
 
