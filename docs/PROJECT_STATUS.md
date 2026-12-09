@@ -2,7 +2,7 @@
 
 ## 当前快照
 
-- 阶段：编辑体验与扫码重新授权批次已合并进 `main`；v0.1.0 已发布（prerelease），v0.2.0 发布准备中；仍在完整联调前。
+- 阶段：agent 日志令牌、公开服务发现/公告与签到入口语义批次已合并进 `main`；v0.2.0 已发布（prerelease），v0.3.0 发布准备中；仍在完整联调前。
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
@@ -22,6 +22,13 @@
 | 远端分支是否已同步 | `git ls-remote` / GitHub 页面 | push 后、同步本地前 |
 
 ## 验证快照
+
+分支 `chore/release-v0.3.0` 验证观察（2026-12-09 12:34 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- release 准备把 `VERSION` 与 `internal/buildinfo.Version` 同步到 0.3.0 后，`go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。
+- `node --check static/app.js`、`git diff --check` 通过。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- 首轮 `go test ./...` 按机器检查及时发现 `VERSION` 与 `internal/buildinfo.Version` 不一致；修正后上述最终复验通过。本分支只整理 release 元数据、CHANGELOG 与版本号，未改 UI 或签到运行逻辑，未重复浏览器 smoke。
 
 分支 `feat/agent-discovery` 验证观察（2026-12-09 12:20 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
@@ -99,4 +106,4 @@
 
 ## 下一步
 
-1. 完成 v0.2.0 release（tag、打包、GitHub Release、SHA256 复核）；随后补齐接口级测试、修正联调差异并进行完整真实联调。
+1. 完成 v0.3.0 release（tag、打包、GitHub Release、SHA256 复核）；随后补齐接口级测试、修正联调差异并进行完整真实联调。
