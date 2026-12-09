@@ -157,11 +157,11 @@ def notification_vector() -> None:
     detail_lines = ["米游社社区签到：需要验证码（触发验证码，社区签到未完成）", "原神游戏签到：成功"]
     detail_block = "- " + "\n- ".join(detail_lines)
     detail_event = {"display_name": "测试账号", "masked_uid": "****1234", "event_type": "captcha", "module": "signin", "message": "[redacted]", "suggested_action": "在米游社 App 手动完成验证码后重试", "detail_lines": detail_lines, "detail_focus": "米游社社区签到"}
-    detail_title, detail_action = "自动签到未完成：需要完成验证码", "签到过程中需要验证码确认。请登录签到平台或米游社 App 完成验证后重试。"
+    detail_title, detail_action = "自动签到未完成：需要完成验证码", "请打开官方米游社 App，手动完成一次社区打卡/签到；如果出现滑块、点选等弹窗，请按提示完成人机验证。完成后不要连续重试，等待下一次自动签到观察。重新扫码通常不能解除这种风控状态。"
     detail_user_subject = f"签到提醒：{detail_event['display_name']} {detail_title}（米游社社区签到）"
     detail_user_body = f"{detail_event['display_name']} 的自动签到结果如下。" + nl + nl + f"账号：{detail_event['display_name']}（{detail_event['masked_uid']}）" + nl + f"结果：{detail_title}" + nl + "结果明细：" + nl + detail_block + nl + nl + f"建议你：{detail_action}" + nl + nl + "如果你已经手动处理，可以忽略本邮件。" + nl + "本邮件不包含 Cookie、SToken、Token、完整请求头或内部错误细节。"
     detail_admin_subject = f"管理员同步提醒：{detail_event['display_name']} {detail_event['event_type']}（米游社社区签到）"
-    detail_admin_body = f"{detail_event['display_name']} 的自动签到状态需要关注。" + nl + nl + f"账号：{detail_event['display_name']}（{detail_event['masked_uid']}）" + nl + f"用户可见结果：{detail_title}" + nl + "用户可见明细：" + nl + detail_block + nl + f"事件类型：{detail_event['event_type']}" + nl + f"模块：{detail_event['module']}" + nl + f"内部说明（已脱敏）：{detail_event['message']}" + nl + nl + f"建议操作：{detail_event['suggested_action']}" + nl + nl + "本邮件不包含 Cookie、SToken、Token 或完整请求头。"
+    detail_admin_body = f"{detail_event['display_name']} 的自动签到状态需要关注。" + nl + nl + f"账号：{detail_event['display_name']}（{detail_event['masked_uid']}）" + nl + f"用户可见结果：{detail_title}" + nl + "用户可见明细：" + nl + detail_block + nl + f"事件类型：{detail_event['event_type']}" + nl + f"模块：{detail_event['module']}" + nl + f"内部说明（已脱敏）：{detail_event['message']}" + nl + nl + f"建议操作：{detail_action}" + nl + nl + "本邮件不包含 Cookie、SToken、Token 或完整请求头。"
     write("notification.json", {
         "event": event,
         "user": {"subject": user_subject, "body": user_body},

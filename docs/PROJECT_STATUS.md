@@ -30,6 +30,15 @@
 - `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
 - 首轮 `go test ./...` 按机器检查及时发现 `VERSION` 与 `internal/buildinfo.Version` 不一致；修正后上述最终复验通过。本分支只整理 release 元数据、CHANGELOG 与版本号，未改 UI 或签到运行逻辑，未重复浏览器 smoke。
 
+分支 `feat/bbs-captcha-guidance` 验证观察（2026-12-09 15:55 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。
+- `node --check static/app.js`、`git diff --check` 通过。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- 新增后端测试通过：默认社区签到板块仅大别野；账号列表返回最近一次运行的 `task_results`，可区分“米游社社区签到 captcha、原神游戏签到 success”。通知测试向量与生成脚本同步，captcha 用户/管理员邮件均明确引导官方米游社 App 手动打卡/验证、不要连续重试、重新扫码通常不能解除风控。
+- 受控浏览器 smoke（假密钥、临时 SQLite、无真实凭据，端口 8029）：管理员登录成功；新增账号表单默认仅大别野勾选；勾选“大别野 + 星布谷地”保存后 API 持久化为 `[5,10]`，重新编辑正确回显且原神未勾选；启用社区签到但不选板块被前端阻止；注入结构化运行明细后点击“查看明细”可展开，显示社区 captcha、原神成功和官方 App/不要重试/重新扫码无效指引；模拟扫码确认后，扫码前勾选的板块和通知设置通过 PATCH 保留并进入编辑模式。DOM 未出现测试凭据明文。
+- 未做真实米游社扫码或真实签到；本轮实现依据 2026-12-09 已完成的真实对照结论，不重新声称协议/profile 能解除风控。
+
 分支 `feat/agent-discovery` 验证观察（2026-12-09 12:20 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。

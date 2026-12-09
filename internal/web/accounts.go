@@ -9,6 +9,7 @@ import (
 
 	"github.com/stride-ground/mhy-signin/internal/importer"
 	"github.com/stride-ground/mhy-signin/internal/sec"
+	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
 )
 
@@ -163,6 +164,9 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 			item := accountOut(s.box, a)
 			if next := s.db.NextPendingScheduleAt(a.ID, store.Now()); next != "" {
 				item["next_run_at"] = next
+			}
+			if run, err := s.db.LatestRunForAccount(a.ID); err == nil {
+				item["latest_run"] = map[string]any{"id": run.ID, "status": run.Status, "error_type": nullable(run.ErrorType), "finished_at": nullable(run.FinishedAt), "duration_ms": run.DurationMS, "trigger_type": run.TriggerType, "task_results": signin.TaskResultsFromSummaryJSON(run.SummaryJSON)}
 			}
 			out = append(out, item)
 		}

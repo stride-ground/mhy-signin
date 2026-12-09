@@ -237,3 +237,53 @@ func TestBindQRAccount(t *testing.T) {
 }
 
 func strptr(v string) *string { return &v }
+
+func TestDefaultTaskConfigAndLatestRunDetails(t *testing.T) {
+	cfg := DefaultTaskConfig()
+	bbs, _ := cfg["mihoyobbs"].(map[string]any)
+	list, _ := bbs["checkin_list"].([]any)
+	if len(list) != 1 || list[0] != 5.0 {
+		t.Fatalf("default bbs checkin_list=%#v", list)
+	}
+
+	ts, db := testServer(t)
+	defer ts.Close()
+	defer db.Close()
+	cookie, csrf := loginCookieCSRF(t, ts.URL)
+	status, out := post(t, ts.URL, "/api/accounts/manual", cookie, csrf, map[string]any{"display_name": "明细账号"})
+	if status != 201 {
+		t.Fatalf("create got %d %#v", status, out)
+	}
+	id := int64(out["id"].(float64))
+	run, err := db.CreateRun(id, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := `{"task_results":[{"key":"mihoyobbs","name":"米游社社区签到","status":"captcha","reason":"触发验证码，社区签到未完成"},{"key":"games.cn.genshin","name":"原神游戏签到","status":"success"}]}`
+	if err := db.FinishRun(run.ID, "captcha", summary, "captcha", "社区签到触发验证码", "", 100); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest("GET", ts.URL+"/api/accounts", nil)
+	req.Header.Set("Cookie", cookie)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var accounts []map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&accounts); err != nil {
+		t.Fatal(err)
+	}
+	if len(accounts) != 1 {
+		t.Fatalf("accounts len=%d", len(accounts))
+	}
+	latest, _ := accounts[0]["latest_run"].(map[string]any)
+	tasks, _ := latest["task_results"].([]any)
+	if len(tasks) != 2 {
+		t.Fatalf("latest_run task_results=%#v", latest)
+	}
+	first, _ := tasks[0].(map[string]any)
+	if first["key"] != "mihoyobbs" || first["status"] != "captcha" {
+		t.Fatalf("first task=%#v", first)
+	}
+}

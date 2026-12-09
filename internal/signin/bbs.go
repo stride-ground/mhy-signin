@@ -111,7 +111,7 @@ func (c *Client) runBBS(ctx Context) (res moduleResult) {
 		}
 	}
 	if len(forums) == 0 {
-		forums = []map[string]string{bbsForums[5], bbsForums[2]}
+		forums = []map[string]string{bbsForums[5]}
 	}
 	if boolValue(cfg, "checkin", true) && !state.Sign {
 		for _, forum := range forums {

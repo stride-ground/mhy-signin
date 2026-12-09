@@ -193,6 +193,10 @@ func taskResultsFromSummaryJSON(summaryJSON string) []TaskResult {
 	return summary.TaskResults
 }
 
+func TaskResultsFromSummaryJSON(summaryJSON string) []TaskResult {
+	return taskResultsFromSummaryJSON(summaryJSON)
+}
+
 func UserSafeDetailLinesFromSummaryJSON(summaryJSON string) []string {
 	return UserSafeDetailLines(taskResultsFromSummaryJSON(summaryJSON))
 }

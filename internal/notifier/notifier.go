@@ -43,12 +43,26 @@ func detailBlock(lines []string) string {
 	return "- " + strings.Join(clean, "\n- ")
 }
 
+const communityCaptchaAction = "请打开官方米游社 App，手动完成一次社区打卡/签到；如果出现滑块、点选等弹窗，请按提示完成人机验证。完成后不要连续重试，等待下一次自动签到观察。重新扫码通常不能解除这种风控状态。"
+const genericCaptchaAction = "请打开官方米游社 App 或对应游戏社区页面，手动完成一次签到并按提示完成人机验证。完成后不要连续重试，等待下一次自动签到观察。"
+
+func actionForEvent(e Event, fallback string) string {
+	if e.EventType == "captcha" {
+		joined := strings.Join(e.DetailLines, "\n") + "\n" + e.DetailFocus
+		if strings.Contains(joined, "米游社社区签到") {
+			return communityCaptchaAction
+		}
+		return genericCaptchaAction
+	}
+	return fallback
+}
+
 func BuildEventMessage(e Event, forAdmin bool) (string, string) {
 	copy, ok := userCopy[e.EventType]
 	if !ok {
 		copy = [2]string{"签到状态需要关注", e.SuggestedAction}
 	}
-	title, userAction := copy[0], copy[1]
+	title, userAction := copy[0], actionForEvent(e, copy[1])
 	nl := "\n"
 	details := detailBlock(e.DetailLines)
 	focus := strings.TrimSpace(e.DetailFocus)
@@ -65,16 +79,20 @@ func BuildEventMessage(e Event, forAdmin bool) (string, string) {
 		body := fmt.Sprintf("%s 的自动签到结果如下。"+nl+nl+"账号：%s（%s）"+nl+"结果：%s"+nl+"结果明细："+nl+"%s"+nl+nl+"建议你：%s"+nl+nl+"如果你已经手动处理，可以忽略本邮件。"+nl+"本邮件不包含 Cookie、SToken、Token、完整请求头或内部错误细节。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, details, userAction)
 		return subject, body
 	}
+	adminAction := e.SuggestedAction
+	if e.EventType == "captcha" || strings.TrimSpace(adminAction) == "" {
+		adminAction = userAction
+	}
 	adminEventType := e.EventType
 	if focus != "" {
 		adminEventType += "（" + focus + "）"
 	}
 	subject := fmt.Sprintf("管理员同步提醒：%s %s", e.DisplayName, adminEventType)
 	if details == "" {
-		body := fmt.Sprintf("%s 的自动签到状态需要关注。"+nl+nl+"账号：%s（%s）"+nl+"用户可见结果：%s"+nl+"事件类型：%s"+nl+"模块：%s"+nl+"内部说明（已脱敏）：%s"+nl+nl+"建议操作：%s"+nl+nl+"本邮件不包含 Cookie、SToken、Token 或完整请求头。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, e.EventType, e.Module, e.Message, e.SuggestedAction)
+		body := fmt.Sprintf("%s 的自动签到状态需要关注。"+nl+nl+"账号：%s（%s）"+nl+"用户可见结果：%s"+nl+"事件类型：%s"+nl+"模块：%s"+nl+"内部说明（已脱敏）：%s"+nl+nl+"建议操作：%s"+nl+nl+"本邮件不包含 Cookie、SToken、Token 或完整请求头。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, e.EventType, e.Module, e.Message, adminAction)
 		return subject, body
 	}
-	body := fmt.Sprintf("%s 的自动签到状态需要关注。"+nl+nl+"账号：%s（%s）"+nl+"用户可见结果：%s"+nl+"用户可见明细："+nl+"%s"+nl+"事件类型：%s"+nl+"模块：%s"+nl+"内部说明（已脱敏）：%s"+nl+nl+"建议操作：%s"+nl+nl+"本邮件不包含 Cookie、SToken、Token 或完整请求头。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, details, e.EventType, e.Module, e.Message, e.SuggestedAction)
+	body := fmt.Sprintf("%s 的自动签到状态需要关注。"+nl+nl+"账号：%s（%s）"+nl+"用户可见结果：%s"+nl+"用户可见明细："+nl+"%s"+nl+"事件类型：%s"+nl+"模块：%s"+nl+"内部说明（已脱敏）：%s"+nl+nl+"建议操作：%s"+nl+nl+"本邮件不包含 Cookie、SToken、Token 或完整请求头。", e.DisplayName, e.DisplayName, or(e.MaskedUID, "未绑定 UID"), title, details, e.EventType, e.Module, e.Message, adminAction)
 	return subject, body
 }
 

@@ -118,11 +118,64 @@ function credentialBadges(account) {
     `<span class="badge${ok ? '' : ' off'}" title="只表示已保存该字段，不代表凭据有效或已完成签到">${name}${ok ? '已存' : '未填'}</span>`).join('')}</div>`;
 }
 
+const expandedAccountIds = new Set();
+
+function taskStatusText(status) {
+  return {
+    success: '成功',
+    partial: '部分失败',
+    failed: '失败',
+    captcha: '需要验证码',
+    credential_expired: '登录状态失效',
+    skipped: '未执行',
+  }[status] || '状态未知';
+}
+
+function statusClass(status) {
+  return status === 'success' ? 'ok' : status === 'captcha' ? 'warn' : ['failed', 'credential_expired'].includes(status) ? 'err' : status === 'partial' ? 'warn' : 'off';
+}
+
 function statusBadge(account) {
   const status = account.last_status || '未运行';
-  const cls = status === 'success' ? 'ok' : status === 'captcha' ? 'warn' : status === 'failed' ? 'err' : 'off';
+  const cls = statusClass(status);
   const time = account.last_run_at ? `<br><small>${escapeHtml(formatUtc8(account.last_run_at))}</small>` : '';
-  return `<span class="badge ${cls}">${escapeHtml(status)}</span>${time}`;
+  if (!account.latest_run) return `<span class="badge ${cls}">${escapeHtml(status)}</span>${time}`;
+  const expanded = expandedAccountIds.has(account.id);
+  return `<button type="button" class="status-toggle" aria-expanded="${expanded}" title="点击${expanded ? '收起' : '展开'}最近签到明细" onclick="toggleAccountDetails(${account.id})"><span class="badge ${cls}">${escapeHtml(status)}</span><span class="detail-link">${expanded ? '收起明细 ▴' : '查看明细 ▾'}</span></button>${time}`;
+}
+
+function renderTaskDetailItems(tasks) {
+  if (!Array.isArray(tasks) || !tasks.length) return '<p class="muted detail-empty">这次运行没有留下模块明细；可能是旧版本产生的历史记录。</p>';
+  return `<ul class="task-detail-list">${tasks.map((task) => {
+    const name = escapeHtml(task.name || task.key || '未知模块');
+    const status = escapeHtml(taskStatusText(task.status));
+    const cls = statusClass(task.status);
+    const reason = task.reason ? `<span class="task-reason">${escapeHtml(task.reason)}</span>` : '';
+    return `<li><span class="badge ${cls}">${status}</span><strong>${name}</strong>${reason}</li>`;
+  }).join('')}</ul>`;
+}
+
+function captchaGuidance(tasks) {
+  if (!Array.isArray(tasks) || !tasks.some((task) => task.status === 'captcha')) return '';
+  const bbsCaptcha = tasks.some((task) => task.key === 'mihoyobbs' && task.status === 'captcha');
+  const text = bbsCaptcha
+    ? '米游社社区签到触发验证码，表示账号当前处于米游社风控验证状态，不是扫码凭据过期。请打开官方米游社 App，手动完成一次社区打卡/签到；如果出现滑块、点选等弹窗，请按提示完成人机验证。完成后不要连续重试，等待下一次自动签到观察；重新扫码通常不能解除该风控状态。'
+    : '签到过程触发米哈游人机验证。请打开官方米游社 App 或对应游戏社区页面手动完成一次签到和验证，完成后不要连续重试，等待下一次自动签到观察。';
+  return `<div class="captcha-guidance"><strong>验证码处理指引：</strong>${escapeHtml(text)}</div>`;
+}
+
+function renderAccountDetails(account) {
+  const run = account.latest_run || {};
+  const tasks = Array.isArray(run.task_results) ? run.task_results : [];
+  const trigger = run.trigger_type === 'scheduled' ? '自动调度' : run.trigger_type === 'manual' ? '手动执行' : escapeHtml(run.trigger_type || '未知触发');
+  const finished = run.finished_at ? escapeHtml(formatUtc8(run.finished_at)) : '尚未完成';
+  return `<tr class="run-detail-row"><td colspan="4">
+    <div class="run-detail-panel">
+      <div class="run-detail-meta">运行记录 #${escapeHtml(run.id || '')} · ${trigger} · 完成时间：${finished}</div>
+      ${renderTaskDetailItems(tasks)}
+      ${captchaGuidance(tasks)}
+    </div>
+  </td></tr>`;
 }
 
 function renderAccounts() {
@@ -133,6 +186,7 @@ function renderAccounts() {
   }
   tbody.innerHTML = accounts.map((account) => {
     const next = account.next_run_at ? `<br><small>下次自动执行：${escapeHtml(formatUtc8(account.next_run_at))}</small>` : `<br><small>下次自动执行：待规划</small>`;
+    const detailRow = expandedAccountIds.has(account.id) ? renderAccountDetails(account) : '';
     return `
     <tr>
       <td><strong>${escapeHtml(account.display_name)}</strong><br>
@@ -145,9 +199,15 @@ function renderAccounts() {
         <button class="small secondary" onclick="editAccount(${account.id})">编辑</button>
         <button class="small danger" onclick="removeAccount(${account.id})">删除</button>
       </td>
-    </tr>`;
+    </tr>${detailRow}`;
   }).join('');
 }
+
+window.toggleAccountDetails = function toggleAccountDetails(id) {
+  if (expandedAccountIds.has(id)) expandedAccountIds.delete(id);
+  else expandedAccountIds.add(id);
+  renderAccounts();
+};
 
 async function loadAccounts() {
   accounts = await api('/api/accounts');
@@ -176,10 +236,23 @@ function hideFormFeedback() {
   el.classList.remove('success', 'error');
 }
 
+const BBS_FORUMS = [
+  {id: 1, domId: 'bbsForum1'},
+  {id: 2, domId: 'bbsForum2'},
+  {id: 3, domId: 'bbsForum3'},
+  {id: 4, domId: 'bbsForum4'},
+  {id: 5, domId: 'bbsForum5'},
+  {id: 6, domId: 'bbsForum6'},
+  {id: 8, domId: 'bbsForum8'},
+  {id: 9, domId: 'bbsForum9'},
+  {id: 10, domId: 'bbsForum10'},
+];
+const BBS_FORUM_DOM_IDS = BBS_FORUMS.map((forum) => forum.domId);
+
 const FORM_STATE_IDS = [
   'displayName', 'accountEnabled', 'notifyEnabled', 'notifyEmail',
   'notifyFailure', 'notifyCaptcha', 'notifyCredential', 'notifySuccess',
-  'taskBbs', 'taskCn', 'cnGenshin', 'cnHonkai2', 'cnHonkai3rd', 'cnTears', 'cnHonkaiSr', 'cnZzz', 'cnPlanet',
+  'taskBbs', ...BBS_FORUM_DOM_IDS, 'taskCn', 'cnGenshin', 'cnHonkai2', 'cnHonkai3rd', 'cnTears', 'cnHonkaiSr', 'cnZzz', 'cnPlanet',
   'taskOs', 'osGenshin', 'osHonkai3rd', 'osTears', 'osHonkaiSr', 'osZzz', 'osPlanet',
   'cloudCn', 'cloudCnGenshin', 'cloudCnZzz', 'cloudOs', 'cloudOsGenshin', 'webActivity',
   'uid', 'stuid', 'mid', 'stoken', 'cnCookie', 'osCookie', 'cloudGenshinCn', 'cloudZzzCn', 'cloudGenshinOs',
@@ -219,6 +292,7 @@ function requestExitEdit(action) {
 }
 
 const TASK_GROUPS = {
+  taskBbs: [...BBS_FORUM_DOM_IDS],
   taskCn: ['cnGenshin','cnHonkai2','cnHonkai3rd','cnTears','cnHonkaiSr','cnZzz','cnPlanet'],
   taskOs: ['osGenshin','osHonkai3rd','osTears','osHonkaiSr','osZzz','osPlanet'],
   cloudCn: ['cloudCnGenshin','cloudCnZzz'],
@@ -231,9 +305,18 @@ function syncTaskGroupState() {
   });
 }
 
+function selectedBbsForums() {
+  return BBS_FORUMS.filter((forum) => checked(forum.domId)).map((forum) => forum.id);
+}
+
+function setBbsForumSelection(ids) {
+  const selected = new Set((Array.isArray(ids) ? ids : [5]).map((id) => Number(id)));
+  BBS_FORUMS.forEach((forum) => setChecked(forum.domId, selected.has(forum.id)));
+}
+
 function buildTaskConfig() {
   return {
-    mihoyobbs: {enable: checked('taskBbs'), checkin: checked('taskBbs'), checkin_list: [5, 2]},
+    mihoyobbs: {enable: checked('taskBbs'), checkin: checked('taskBbs'), checkin_list: selectedBbsForums()},
     games: {
       cn: {
         enable: checked('taskCn'),
@@ -333,6 +416,7 @@ function resetAccountForm() {
   $('accountFormTitle').textContent = '添加账号';
   $('accountEnabled').checked = true;
   $('taskBbs').checked = true;
+  setBbsForumSelection([5]);
   $('taskCn').checked = true;
   $('cnGenshin').checked = true;
   $('notifyFailure').checked = true;
@@ -357,6 +441,7 @@ function fillAccountForm(account) {
 
   const task = account.task_config || {};
   setChecked('taskBbs', task.mihoyobbs?.enable);
+  setBbsForumSelection(task.mihoyobbs?.checkin_list);
   setChecked('taskCn', task.games?.cn?.enable);
   setChecked('cnGenshin', task.games?.cn?.genshin?.checkin);
   setChecked('cnHonkai2', task.games?.cn?.honkai2?.checkin);
@@ -860,9 +945,32 @@ async function pollQr(id) {
         qrContext = null;
         loadAccounts();
       } else {
-        toast('扫码已确认，账号已按当前展示名自动绑定；如需验证能否跑通，请点击列表中的“立即签到”。', 'success');
+        const context = qrContext || {};
         qrContext = null;
-        resetAccountForm();
+        if (!data.account_id) {
+          showFormFeedback(`扫码已确认，但账号写入失败：${data.message || '未知错误'}。当前表单配置已保留，请重新扫码或改用下方手动填写凭据。`, 'error');
+          loadAccounts();
+          return;
+        }
+        const settingsPayload = {
+          display_name: $('displayName').value.trim() || context.displayName,
+          enabled: checked('accountEnabled'),
+          task_config: buildTaskConfig(),
+          notify_email_enabled: checked('notifyEnabled'),
+          notify_email: valueOrUndefined('notifyEmail'),
+          notify_on_failure: checked('notifyFailure'),
+          notify_on_captcha: checked('notifyCaptcha'),
+          notify_on_credential_expired: checked('notifyCredential'),
+          notify_on_success: checked('notifySuccess'),
+        };
+        if (!settingsPayload.notify_email) delete settingsPayload.notify_email;
+        try {
+          const updated = await api(`/api/accounts/${data.account_id}`, {method: 'PATCH', body: JSON.stringify(settingsPayload)});
+          fillAccountForm(updated);
+          showFormFeedback(`扫码授权成功，账号「${updated.display_name}」已创建。你在扫码前勾选的签到内容和通知设置已保留并保存；如需验证能否跑通，请点击列表中的“立即签到”。`, 'success');
+        } catch (error) {
+          showFormFeedback(`扫码授权成功，但保留表单配置失败：${error.message}。当前表单未重置，请检查后立即点击“保存修改”或重新编辑账号。`, 'error');
+        }
         loadAccounts();
       }
     } else if (['expired','error'].includes(data.status)) {
@@ -904,7 +1012,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         const displayName = $('displayName').value.trim();
         if (!displayName) { toast('请先填写展示名，再生成扫码授权二维码。', 'error'); return; }
         body = {flow: $('qrFlow').value, display_name: displayName};
-        qrContext = {mode: 'add'};
+        qrContext = {mode: 'add', displayName};
+      }
+      if (!editingId && checked('taskBbs') && selectedBbsForums().length === 0) {
+        toast('米游社社区签到已启用，请至少勾选一个社区板块；如不需要社区签到，请取消勾选该模块后再生成二维码。', 'error');
+        return;
       }
       const data = await api('/api/auth/mihoyo/qr', {method: 'POST', body: JSON.stringify(body)});
       $('qrImage').src = `/api/auth/mihoyo/qr/${data.session_id}/image`;
@@ -950,6 +1062,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   if ($('accountForm')) $('accountForm').addEventListener('submit', async (event) => {
     event.preventDefault();
     const id = $('accountId').value;
+    if (checked('taskBbs') && selectedBbsForums().length === 0) {
+      toast('米游社社区签到已启用，请至少勾选一个社区板块；如不需要社区签到，请取消勾选该模块。', 'error');
+      return;
+    }
     const payload = {
       display_name: $('displayName').value.trim(),
       enabled: checked('accountEnabled'),
