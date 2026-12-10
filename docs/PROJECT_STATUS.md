@@ -6,7 +6,7 @@
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
-- 已批准方向：签到实现插件化架构（D-0025，2026-12-10）：可信外部 Go 可执行插件+宿主能力契约，权威 PLUGIN_CONTRACT/PLUGIN_PLAN/CR-0001，当前处 Phase 0 治理落实阶段、未开始实现；
+- 已批准方向：签到实现插件化架构（D-0025，2026-12-10）：可信外部 Go 可执行插件+宿主能力契约，权威 PLUGIN_CONTRACT/PLUGIN_PLAN/CR-0001，Phase 1 无行为变化重构已按短期分支流程推进，是否成为主干现状以合并状态为准；
 - 已批准方向：Go 完整替代 Python 社区版；完整 Web YAML 导入；国际服/云游戏/网页活动延后；Go 独立演进；外部 `static/`；Linux/amd64 + systemd + nginx；语义兼容；只保留 App-BBS 扫码；并行开发采用专用根目录 linked worktrees（D-0020）。
 - 远端仓库 `stride-ground/mhy-signin` 已按用户批准创建并改为 public；`main` 平台保护已配置。首个治理 PR #1 已于 2026-12-06 14:33:09 UTC 合并，合并提交短 SHA `00fbc7e`。
 
@@ -23,6 +23,15 @@
 | 远端分支是否已同步 | `git ls-remote` / GitHub 页面 | push 后、同步本地前 |
 
 ## 验证快照
+
+分支 `feat/plugin-phase1` 验证观察（2026-12-10 14:02 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。
+- `node --check static/app.js`、`git diff --check` 通过。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- 新增/调整后端测试通过：既有 fake transport 的社区 captcha + 原神成功行为等价且请求顺序不变；run summary 固定 `impl=builtin` 且任务结果含 `reason_code`；模块只接收 `mihoyobbs`/`games.cn` 子树；自定义 profile 驱动 BBS endpoint/App 版本与 QR createQRLogin endpoint/版本/AppID；`ExecutePrepared` 不再隐式做 CompleteCookies，会话准备只在显式 `PrepareSession` 中发生。
+- runner 测试通过：summary/task_results、用户安全明细与通知在落库/入队前统一脱敏；派生 cookie token、`device.id`/`device.fp` 不进入持久化运行记录或邮件正文；异常 issue 分类仍基于脱敏前任务结果，并以 `task_issue_keys` 安全元数据供 scheduler/Web 后续使用。
+- 本次未新增外部依赖、外部配置读取、文件系统扫描、插件进程/spawn、`pluginapi/`、`plus/` 或 SQLite 表；未改 UI，因此未重复浏览器 smoke；未连接真实米哈游服务器、未发送真实 SMTP 邮件。
 
 分支 `chore/inbox-ignore` 验证观察（2026-12-10 10:57 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 

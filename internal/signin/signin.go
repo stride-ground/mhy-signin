@@ -13,29 +13,6 @@ import (
 	"github.com/stride-ground/mhy-signin/internal/qrlogin"
 )
 
-const (
-	BBSAPI         = "https://bbs-api.miyoushe.com"
-	WebAPI         = "https://api-takumi.mihoyo.com"
-	AccountInfoURL = WebAPI + "/binding/api/getUserGameRolesByCookie"
-	BBSTasksURL    = BBSAPI + "/apihub/wapi/getUserMissionsState"
-	BBSSignURL     = BBSAPI + "/apihub/app/api/signIn"
-	BBSPostListURL = BBSAPI + "/post/api/getForumPostList"
-	BBSDetailURL   = BBSAPI + "/post/api/getPostFull"
-	BBSShareURL    = BBSAPI + "/apihub/api/getShareConf"
-	BBSLikeURL     = BBSAPI + "/apihub/sapi/upvotePost"
-	CNGameBase     = WebAPI + "/event/luna"
-	CNGameRewards  = CNGameBase + "/home?lang=zh-cn"
-	CNGameInfo     = CNGameBase + "/info?lang=zh-cn"
-	CNGameSign     = CNGameBase + "/sign"
-	ZZZBase        = "https://act-nap-api.mihoyo.com/event/luna/zzz"
-	ZZZRewards     = ZZZBase + "/home?lang=zh-cn"
-	ZZZInfo        = ZZZBase + "/info?lang=zh-cn"
-	ZZZSign        = ZZZBase + "/sign"
-	PlanetRewards  = CNGameBase + "/hyg/home?lang=zh-cn"
-	PlanetInfo     = CNGameBase + "/hyg/info?lang=zh-cn"
-	PlanetSign     = CNGameBase + "/hyg/sign"
-)
-
 type Context struct {
 	AccountID   int64
 	DisplayName string
@@ -51,10 +28,11 @@ type Context struct {
 }
 
 type TaskResult struct {
-	Key    string `json:"key"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
-	Reason string `json:"reason,omitempty"`
+	Key        string `json:"key"`
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Reason     string `json:"reason,omitempty"`
+	ReasonCode string `json:"reason_code,omitempty"`
 }
 
 type Result struct {
@@ -72,12 +50,14 @@ type Client struct {
 	HTTP      *http.Client
 	QR        *qrlogin.Client
 	RandSleep bool
+	Profile   *mhyproto.Profile
 	logs      []string
 }
 
 func NewClient() *Client {
 	hc := &http.Client{Timeout: 20 * time.Second}
-	return &Client{HTTP: hc, QR: &qrlogin.Client{HTTP: hc}, RandSleep: true}
+	profile := mhyproto.DefaultProfile()
+	return &Client{HTTP: hc, QR: &qrlogin.Client{HTTP: hc, Profile: &profile}, RandSleep: true, Profile: &profile}
 }
 
 func (c *Client) http() *http.Client {
@@ -90,7 +70,14 @@ func (c *Client) qr() *qrlogin.Client {
 	if c.QR != nil {
 		return c.QR
 	}
-	return qrlogin.NewClient()
+	profile := c.profile()
+	return &qrlogin.Client{HTTP: c.http(), Profile: &profile}
+}
+func (c *Client) profile() mhyproto.Profile {
+	if c != nil && c.Profile != nil {
+		return *c.Profile
+	}
+	return mhyproto.DefaultProfile()
 }
 func (c *Client) wait() {
 	if !c.RandSleep {
@@ -165,19 +152,19 @@ func nowNonce() (string, string) {
 
 func deviceString(device map[string]any, key string) string { s, _ := device[key].(string); return s }
 
-func bbsHeaders(ctx Context, task bool) map[string]string {
+func bbsHeaders(ctx Context, profile mhyproto.Profile, task bool) map[string]string {
 	if task {
-		return map[string]string{"Accept": "application/json, text/plain, */*", "Origin": "https://webstatic.mihoyo.com", "User-Agent": "Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/" + mhyproto.AppVersion, "Referer": "https://webstatic.mihoyo.com", "Accept-Language": "zh-CN,en-US;q=0.8", "X-Requested-With": "com.mihoyo.hyperion", "Cookie": ctx.CNCookie}
+		return map[string]string{"Accept": "application/json, text/plain, */*", "Origin": "https://webstatic.mihoyo.com", "User-Agent": "Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/" + profile.AppVersion, "Referer": "https://webstatic.mihoyo.com", "Accept-Language": "zh-CN,en-US;q=0.8", "X-Requested-With": "com.mihoyo.hyperion", "Cookie": ctx.CNCookie}
 	}
 	ts, nonce := nowNonce()
-	h := map[string]string{"DS": mhyproto.DSAppOrWeb(ts, nonce, false), "cookie": fmt.Sprintf("stuid=%s;stoken=%s;mid=%s;", ctx.STUID, ctx.SToken, ctx.MID), "x-rpc-client_type": "2", "x-rpc-app_version": mhyproto.AppVersion, "x-rpc-sys_version": "12", "x-rpc-channel": "miyousheluodi", "x-rpc-device_id": deviceString(ctx.Device, "id"), "x-rpc-device_name": deviceString(ctx.Device, "name"), "x-rpc-device_model": deviceString(ctx.Device, "model"), "x-rpc-h265_supported": "1", "Referer": "https://app.mihoyo.com", "x-rpc-verify_key": mhyproto.AppID, "x-rpc-csm_source": "discussion", "Content-Type": "application/json; charset=UTF-8", "User-Agent": "okhttp/4.9.3"}
+	h := map[string]string{"DS": mhyproto.DSAppOrWeb(ts, nonce, profile.SaltApp), "cookie": fmt.Sprintf("stuid=%s;stoken=%s;mid=%s;", ctx.STUID, ctx.SToken, ctx.MID), "x-rpc-client_type": "2", "x-rpc-app_version": profile.AppVersion, "x-rpc-sys_version": "12", "x-rpc-channel": "miyousheluodi", "x-rpc-device_id": deviceString(ctx.Device, "id"), "x-rpc-device_name": deviceString(ctx.Device, "name"), "x-rpc-device_model": deviceString(ctx.Device, "model"), "x-rpc-h265_supported": "1", "Referer": "https://app.mihoyo.com", "x-rpc-verify_key": profile.AppID, "x-rpc-csm_source": "discussion", "Content-Type": "application/json; charset=UTF-8", "User-Agent": "okhttp/4.9.3"}
 	if fp := deviceString(ctx.Device, "fp"); fp != "" {
 		h["x-rpc-device_fp"] = fp
 	}
 	return h
 }
 
-func gameHeaders(ctx Context) map[string]string {
+func gameHeaders(ctx Context, profile mhyproto.Profile) map[string]string {
 	ts, nonce := nowNonce()
-	return map[string]string{"Accept": "application/json, text/plain, */*", "DS": mhyproto.DSAppOrWeb(ts, nonce, true), "x-rpc-channel": "miyousheluodi", "Origin": "https://webstatic.mihoyo.com", "x-rpc-app_version": mhyproto.AppVersion, "User-Agent": "Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/" + mhyproto.AppVersion, "x-rpc-client_type": "5", "Referer": "https://act.mihoyo.com/", "Accept-Language": "zh-CN,en-US;q=0.8", "X-Requested-With": "com.mihoyo.hyperion", "Cookie": ctx.CNCookie, "x-rpc-device_id": deviceString(ctx.Device, "id")}
+	return map[string]string{"Accept": "application/json, text/plain, */*", "DS": mhyproto.DSAppOrWeb(ts, nonce, profile.SaltWeb), "x-rpc-channel": "miyousheluodi", "Origin": "https://webstatic.mihoyo.com", "x-rpc-app_version": profile.AppVersion, "User-Agent": "Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/" + profile.AppVersion, "x-rpc-client_type": "5", "Referer": "https://act.mihoyo.com/", "Accept-Language": "zh-CN,en-US;q=0.8", "X-Requested-With": "com.mihoyo.hyperion", "Cookie": ctx.CNCookie, "x-rpc-device_id": deviceString(ctx.Device, "id")}
 }

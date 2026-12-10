@@ -82,7 +82,7 @@ func buildRunGuidance(run store.RunRecord, tasks []signin.TaskResult, state stri
 	if state == "running" || state == "retry_running" {
 		return appendGuidanceView(out, guidance.Render("running", state, vars), emittedStates)
 	}
-	keys := runner.IssueKeysForTasks(tasks)
+	keys := runner.IssueKeysFromSummaryJSON(run.SummaryJSON, tasks)
 	if len(keys) == 0 {
 		switch {
 		case run.ErrorType == "credential_expired":

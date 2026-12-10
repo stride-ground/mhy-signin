@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stride-ground/mhy-signin/internal/guidance"
 	"github.com/stride-ground/mhy-signin/internal/importer"
+	"github.com/stride-ground/mhy-signin/internal/runner"
 	"github.com/stride-ground/mhy-signin/internal/sec"
 	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
@@ -150,12 +150,12 @@ type taskResultWithIssue struct {
 	IssueKey string `json:"issue_key,omitempty"`
 }
 
-func taskResultsWithIssues(tasks []signin.TaskResult) []taskResultWithIssue {
+func taskResultsWithIssues(tasks []signin.TaskResult, issueKeys map[string]string) []taskResultWithIssue {
 	out := make([]taskResultWithIssue, 0, len(tasks))
 	for _, task := range tasks {
 		item := taskResultWithIssue{TaskResult: task}
 		if task.Status == "failed" || task.Status == "partial" || task.Status == "captcha" || task.Status == "credential_expired" {
-			item.IssueKey = guidance.ClassifyTask(task.Key, task.Status, task.Reason)
+			item.IssueKey = issueKeys[task.Key]
 		}
 		out = append(out, item)
 	}
@@ -185,7 +185,7 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 			}
 			if run, err := s.db.LatestRunForAccount(a.ID); err == nil {
 				tasks := signin.TaskResultsFromSummaryJSON(run.SummaryJSON)
-				latest := map[string]any{"id": run.ID, "status": run.Status, "error_type": nullable(run.ErrorType), "finished_at": nullable(run.FinishedAt), "duration_ms": run.DurationMS, "trigger_type": run.TriggerType, "task_results": taskResultsWithIssues(tasks)}
+				latest := map[string]any{"id": run.ID, "status": run.Status, "error_type": nullable(run.ErrorType), "finished_at": nullable(run.FinishedAt), "duration_ms": run.DurationMS, "trigger_type": run.TriggerType, "task_results": taskResultsWithIssues(tasks, runner.TaskIssueKeysFromSummaryJSON(run.SummaryJSON, tasks))}
 				var job store.ScheduleJob
 				hasJob := false
 				var retry store.ScheduleJob

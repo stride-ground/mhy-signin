@@ -28,6 +28,7 @@ internal/store/          SQLite 连接、migration、repository
 internal/crypto/         Fernet 兼容实现、PBKDF2、脱敏/掩码
 internal/accounts/       账号模型、展示名唯一性、凭据写入语义
 internal/qrlogin/        App-BBS 扫码、V2 exchange、cookie 补齐
+internal/mhyproto/       米哈游协议 primitives 与编译进宿主的协议 profile
 internal/importer/       legacy YAML 解析、批量导入、覆盖保护
 internal/signin/         米游社社区签到 + 国服游戏签到 runtime
 internal/runner/         串行执行队列、run_records、凭据回写
@@ -71,9 +72,11 @@ UI/API plaintext input
   -> runner 单 worker 串行队列
   -> 读取账号并解密到内存
   -> 构造 per-account execution context（结构体显式传递，不写 YAML）
-  -> 执行米游社社区签到 + 国服游戏签到
+  -> runner 先执行会话准备（CompleteCookies 补齐/刷新），再进入模块执行
+  -> builtin bbs/game.cn 模块经内部 Module 接口串行执行；task_config 只传模块子树，协议材料来自 mhyproto.Profile
   -> 捕获刷新的凭据状态并重新加密入库
-  -> 写 run_records / accounts.last_status（summary_json 含 task_results 任务级结果）
+  -> 写 run_records / accounts.last_status（summary_json 含 impl=builtin、task_results 任务级结果与 task_issue_keys 分类元数据）
+  -> summary/message/用户安全明细在持久化或通知前统一脱敏；异常分类使用脱敏前文本
   -> 事件进入持久化通知队列
 ```
 
@@ -97,7 +100,7 @@ scheduler 后台循环
 
 ```text
 internal/guidance/registry.json（权威对照表，嵌入二进制）
-  -> runner 按 task_results 分类异常 issue key
+  -> runner 按脱敏前 task_results 分类异常 issue key，并把安全分类元数据写入 summary
   -> notifier 用同一渲染器生成用户/管理员邮件建议
   -> accounts API 结合 run trigger 与 schedule_jobs 计算当前场景
   -> latest_run.guidance 返回 title/tone/text
