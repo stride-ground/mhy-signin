@@ -186,7 +186,9 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 			if run, err := s.db.LatestRunForAccount(a.ID); err == nil {
 				tasks := signin.TaskResultsFromSummaryJSON(run.SummaryJSON)
 				latest := map[string]any{"id": run.ID, "status": run.Status, "error_type": nullable(run.ErrorType), "finished_at": nullable(run.FinishedAt), "duration_ms": run.DurationMS, "trigger_type": run.TriggerType, "task_results": taskResultsWithIssues(tasks, runner.TaskIssueKeysFromSummaryJSON(run.SummaryJSON, tasks))}
-				latest["impl"] = jsonMap(run.SummaryJSON, map[string]any{})["impl"]
+				if sess.Role == "admin" {
+					latest["impl"] = jsonMap(run.SummaryJSON, map[string]any{})["impl"]
+				}
 				var job store.ScheduleJob
 				hasJob := false
 				var retry store.ScheduleJob
@@ -508,6 +510,8 @@ func (s *Server) runByID(w http.ResponseWriter, r *http.Request) {
 	out := runOut(run)
 	if sess.Role == "admin" {
 		out["plugin_debug"] = pluginDebugRows(s.db, run.ID)
+	} else if summary, ok := out["summary"].(map[string]any); ok {
+		delete(summary, "impl")
 	}
 	writeJSON(w, 200, out)
 }

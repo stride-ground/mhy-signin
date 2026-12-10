@@ -152,6 +152,9 @@ func TestPluginDebugOnlyAdminInRunDetail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := db.FinishRun(run.ID, "success", `{"impl":{"bbs":"builtin"},"task_results":[]}`, "", "", "", 1); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.InsertRunPluginDebug(store.RunPluginDebug{RunID: run.ID, Kind: "bbs", PluginID: "testplug", Version: "1.0.0", SHA256: strings.Repeat("a", 64), Status: "success", TranscriptJSON: `{"entries":[]}`, StderrSafe: ""}); err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +166,9 @@ func TestPluginDebugOnlyAdminInRunDetail(t *testing.T) {
 	debug, ok := out["plugin_debug"].([]any)
 	if !ok || len(debug) != 1 {
 		t.Fatalf("admin plugin_debug missing: %#v", out)
+	}
+	if summary, ok := out["summary"].(map[string]any); !ok || summary["impl"] == nil {
+		t.Fatalf("admin run summary missing actual impl: %#v", out)
 	}
 
 	status, createdUser := methodWithHeaders(t, "POST", ts.URL, "/api/admin/users", cookie, csrf, map[string]any{"username": "plainuser", "password": "pass12345", "role": "user"})
@@ -186,6 +192,37 @@ func TestPluginDebugOnlyAdminInRunDetail(t *testing.T) {
 	}
 	if _, exists := userOut["plugin_debug"]; exists {
 		t.Fatalf("ordinary user received plugin_debug: %#v", userOut["plugin_debug"])
+	}
+	if summary, ok := userOut["summary"].(map[string]any); !ok || summary["impl"] != nil {
+		t.Fatalf("ordinary user received implementation detail: %#v", userOut)
+	}
+	getAccounts := func(cookieValue string) []map[string]any {
+		req, err := http.NewRequest("GET", ts.URL+"/api/accounts", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Cookie", cookieValue)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("accounts status=%d", resp.StatusCode)
+		}
+		var rows []map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	adminRows := getAccounts(cookie)
+	if latest, ok := adminRows[0]["latest_run"].(map[string]any); !ok || latest["impl"] == nil {
+		t.Fatalf("admin accounts missing actual impl: %#v", adminRows)
+	}
+	userRows := getAccounts(userCookie)
+	if latest, ok := userRows[0]["latest_run"].(map[string]any); !ok || latest["impl"] != nil {
+		t.Fatalf("ordinary user accounts leaked impl: %#v", userRows)
 	}
 }
 

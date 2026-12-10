@@ -25,6 +25,8 @@
 
 ## 验证快照
 
+分支 `fix/account-result-layout` 验证观察（2026-12-10 20:05 Asia/Shanghai，尚未合并）：普通用户运行详情不再接收/展示 `impl`；管理员 `/api/accounts` 与 `/api/runs/:id` 可核验本次实际执行实现；账号列表增加最小列宽、badge 不换行溢出和操作按钮 flex 布局以修复错位。`go test ./internal/web -run TestPluginDebugOnlyAdminInRunDetail` 通过。
+
 分支 `chore/release-v0.6.0` 验证观察（2026-12-10 19:32 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - release 准备将 `VERSION` 与 `internal/buildinfo.Version` 同步到 0.6.0，并记录插件分层发布/full bundle 的用户可见变化；插件源码和宿主签到行为本分支未再变化。

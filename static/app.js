@@ -178,7 +178,7 @@ function pluginImplementationText(impl) {
   if (impl === 'builtin') return 'builtin';
   const parts = [];
   for (const [kind, value] of Object.entries(impl)) {
-    if (value && typeof value === 'object') parts.push(`${kind}: ${value.id || '?'}@${value.version || '?'}`);
+    if (value && typeof value === 'object') parts.push(`${kind}: ${value.id || '?'}@${value.version || '?'}${value.sha256 ? ' #' + String(value.sha256).slice(0, 12) : ''}`);
     else if (value) parts.push(`${kind}: ${value}`);
   }
   return parts.join(' · ');
@@ -209,7 +209,7 @@ function renderAccountDetails(account) {
     <div class="run-detail-panel">
       <div class="run-detail-meta">运行记录 #${escapeHtml(run.id || '')} · ${trigger} · 完成时间：${finished}</div>
       ${renderTaskDetailItems(tasks, run.status === 'running')}
-      ${run.impl ? `<div class="muted">执行实现：${escapeHtml(pluginImplementationText(run.impl))}</div>` : ''}
+      ${currentRole === 'admin' && run.impl ? `<div class="muted">本次实际执行实现：${escapeHtml(pluginImplementationText(run.impl))}</div>` : ''}
       ${operationGuidance(account)}
       ${renderPluginDebug(account._runDetail)}
     </div>
@@ -233,9 +233,9 @@ function renderAccounts() {
       <td>${credentialBadges(account)}</td>
       <td>${statusBadge(account)}</td>
       <td>
-        <button class="small" title="真实执行一次签到；结果稍后写入最近签到结果" onclick="runAccount(${account.id})">立即签到</button>
+        <div class="account-actions"><button class="small" title="真实执行一次签到；结果稍后写入最近签到结果" onclick="runAccount(${account.id})">立即签到</button>
         <button class="small secondary" onclick="editAccount(${account.id})">编辑</button>
-        <button class="small danger" onclick="removeAccount(${account.id})">删除</button>
+        <button class="small danger" onclick="removeAccount(${account.id})">删除</button></div>
       </td>
     </tr>${detailRow}`;
   }).join('');

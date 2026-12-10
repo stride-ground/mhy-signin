@@ -43,8 +43,13 @@ button.small { padding: 5px 8px; font-size: 12px; margin: 2px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
 th { color: #64748b; font-size: 12px; }
-.badges { display: flex; flex-wrap: wrap; gap: 4px; }
-.badge { display: inline-flex; padding: 2px 6px; border-radius: 999px; font-size: 11px; background: #e0f2fe; color: #0369a1; }
+.badges { display: flex; flex-wrap: wrap; gap: 4px; min-width: 145px; }
+.accounts-table td:nth-child(1) { min-width: 145px; }
+.accounts-table td:nth-child(3) { min-width: 105px; }
+.accounts-table td:nth-child(4) { min-width: 128px; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.account-actions button { margin: 0; flex: 0 0 auto; }
+.badge { display: inline-flex; white-space: nowrap; line-height: 1.35; padding: 2px 6px; border-radius: 999px; font-size: 11px; background: #e0f2fe; color: #0369a1; }
 .badge.off { background: #f1f5f9; color: #64748b; }
 .badge.ok { background: #dcfce7; color: #15803d; }
 .badge.warn { background: #fef3c7; color: #a16207; }
