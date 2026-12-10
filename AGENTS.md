@@ -59,6 +59,7 @@
 | 版本、tag、release 策略 | [VERSIONING](docs/VERSIONING.md)、[RELEASE](docs/RELEASE.md)、`VERSION`、`CHANGELOG.md` | 版本/发布政策变化时更新；用户可见变化记 CHANGELOG |
 | 许可证 | `LICENSE`、[DECISIONS](docs/DECISIONS.md) | 许可证或公开分发边界变化时更新 |
 | 安全边界、敏感数据、泄漏响应 | [SECURITY](SECURITY.md) | 安全边界变化时更新 |
+| 签到插件契约与插件化迭代路线 | [PLUGIN_CONTRACT](docs/PLUGIN_CONTRACT.md)、[PLUGIN_PLAN](docs/PLUGIN_PLAN.md)、[CR-0001](docs/changes/CR-0001.md) | 契约条文或阶段计划变化时更新；决策与残余风险同步 DECISIONS |
 | 凭据/协议安全领域规则 | [security](docs/agent-rules/security.md) | 领域约束变化时更新；上升为全局约束需用户批准 |
 
 <!-- CONSTRAINTS:BEGIN -->

@@ -113,6 +113,35 @@
         "docs/DECISIONS.md",
         "AGENTS.md"
       ]
+    },
+    {
+      "id": "plugin-contract",
+      "description": "宿主与签到插件之间的契约（进程模型/消息协议/能力/凭据引用/结果模型/安全要求）",
+      "authority": "docs/PLUGIN_CONTRACT.md",
+      "forbiddenElsewhere": [
+        "plugin_api",
+        "{{$secret:"
+      ],
+      "allowedIn": [
+        "docs/PLUGIN_CONTRACT.md",
+        "docs/PLUGIN_PLAN.md",
+        "docs/changes/CR-0001.md",
+        "docs/DECISIONS.md"
+      ]
+    },
+    {
+      "id": "plugin-plan",
+      "description": "签到插件化迭代路线、阶段划分、决策点与审计处置记录",
+      "authority": "docs/PLUGIN_PLAN.md",
+      "forbiddenElsewhere": [
+        "Phase 2：BBS 插件运行时"
+      ],
+      "allowedIn": [
+        "docs/PLUGIN_PLAN.md",
+        "docs/PLUGIN_CONTRACT.md",
+        "docs/changes/CR-0001.md",
+        "docs/DECISIONS.md"
+      ]
     }
   ],
   "scan": {

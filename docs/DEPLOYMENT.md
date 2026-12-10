@@ -102,3 +102,7 @@ server {
 - SMTP 事件邮件真实投递验证；
 - nginx HTTPS 下 session cookie 验证；
 - 备份与回滚演练。
+
+## 插件目录部署契约（D-0025，2026-12-10）
+
+新增 `plus/` 版本化插件目录：`<kind>/<plugin-id>/<semver>/` 每版本一个目录，包不可变、多版本并存用于回滚；目录对服务运行用户只读；artifact 经 CI 构建 + 校验和核对 + 管理员受信拷贝部署，禁止 Web 上传/自动更新。`plus/` 纳入备份与回滚范围。细节以 [PLUGIN_PLAN](PLUGIN_PLAN.md) 横切设计为准。

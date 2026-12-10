@@ -6,6 +6,7 @@
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
+- 已批准方向：签到实现插件化架构（D-0025，2026-12-10）：可信外部 Go 可执行插件+宿主能力契约，权威 PLUGIN_CONTRACT/PLUGIN_PLAN/CR-0001，当前处 Phase 0 治理落实阶段、未开始实现；
 - 已批准方向：Go 完整替代 Python 社区版；完整 Web YAML 导入；国际服/云游戏/网页活动延后；Go 独立演进；外部 `static/`；Linux/amd64 + systemd + nginx；语义兼容；只保留 App-BBS 扫码；并行开发采用专用根目录 linked worktrees（D-0020）。
 - 远端仓库 `stride-ground/mhy-signin` 已按用户批准创建并改为 public；`main` 平台保护已配置。首个治理 PR #1 已于 2026-12-06 14:33:09 UTC 合并，合并提交短 SHA `00fbc7e`。
 
