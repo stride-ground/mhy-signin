@@ -75,6 +75,7 @@ jobs:
             go test ./...
             go vet ./...
             GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin
+            GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/bbs-mainline-plugin ./plugins/bbs-mainline
           else
             echo "go.mod not present; skipping Go checks"
           fi

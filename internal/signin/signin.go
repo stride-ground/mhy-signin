@@ -36,14 +36,16 @@ type TaskResult struct {
 }
 
 type Result struct {
-	StatusCode    int
-	Status        string
-	Message       string
-	ErrorType     string
-	Summary       map[string]any
-	Tasks         []TaskResult
-	UpdatedCookie string
-	UpdatedSToken string
+	StatusCode        int
+	Status            string
+	Message           string
+	ErrorType         string
+	Summary           map[string]any
+	Tasks             []TaskResult
+	UpdatedCookie     string
+	UpdatedSToken     string
+	DeviceUpdates     map[string]any
+	DeviceUpdateError string
 }
 
 type Client struct {

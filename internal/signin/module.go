@@ -68,9 +68,13 @@ type ModuleInput struct {
 }
 
 type ModuleOutput struct {
-	Status string
-	Tasks  []TaskResult
-	Logs   []string
+	Status            string
+	ErrorType         string
+	Tasks             []TaskResult
+	Logs              []string
+	Implementation    any
+	DeviceUpdates     map[string]any
+	DeviceUpdateError string
 }
 
 type Module interface {

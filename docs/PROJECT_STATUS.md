@@ -24,6 +24,12 @@
 
 ## 验证快照
 
+分支 `feat/plugin-phase1` Phase 2 验证观察（2026-12-10 14:56 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已实现 `pluginapi` v1、宿主插件扫描/hash 校验、隔离进程 NDJSON runtime、`http_json` capability 代理、reference `bbs-mainline` 插件、schema v4 三表、启动 bootstrap、run debug 落库和 summary 按模块 `impl` 记录。
+- 新增关键测试覆盖：插件包构建后端到端执行成功并持久化插件 id/version/sha256；transcript 保留秘密标记但不泄露实际 Cookie；hash 钉住失败归类为 `plugin_runtime` 且不误判凭据/验证码；capability policy 违规不产生网络流量，秘密只在宿主发请求前注入，`set-cookie` 对插件脱敏。
+- `go test ./...`、`go vet ./...` 通过；宿主与 reference 插件 Linux/amd64 构建通过；`gofmt -l .` 为空；`node --check static/app.js`、`git diff --check` 与全部 Python 文档/秘密/链接/权威/状态/生命周期/Git 政策/AGENTS mutation 检查通过。未连接真实米哈游服务器，未做浏览器 smoke（本期无 UI）；管理员调试 UI 与游戏插件仍属后续阶段。
+
 分支 `feat/plugin-phase1` 验证观察（2026-12-10 14:02 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。

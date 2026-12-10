@@ -159,3 +159,28 @@ type AgentAnnouncement struct {
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 }
+
+type PluginSelection struct {
+	ID        int64
+	Scope     string
+	Kind      string
+	PluginID  string
+	Version   string
+	SHA256    string
+	Operator  string
+	CreatedAt string
+	UpdatedAt string
+}
+
+type RunPluginDebug struct {
+	ID             int64
+	RunID          int64
+	Kind           string
+	PluginID       string
+	Version        string
+	SHA256         string
+	Status         string
+	TranscriptJSON string
+	StderrSafe     string
+	CreatedAt      string
+}

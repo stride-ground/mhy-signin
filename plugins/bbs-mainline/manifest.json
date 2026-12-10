@@ -1,0 +1,24 @@
+{
+  "manifest_version": 1,
+  "id": "bbs-mainline",
+  "kind": "bbs",
+  "name": "米游社社区签到（主线实现）",
+  "version": "1.0.0",
+  "plugin_api": 1,
+  "entry": {
+    "linux/amd64": "plugin-linux-amd64",
+    "windows/amd64": "plugin-windows-amd64.exe"
+  },
+  "sha256": {
+    "linux/amd64": "0000000000000000000000000000000000000000000000000000000000000000",
+    "windows/amd64": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "credential_schema": "mhy.appbbs.v2",
+  "credential_requires": ["cn_cookie", "device"],
+  "credential_optional": ["stoken", "mid", "device_fp"],
+  "reauth": {"compatible_from": ["mhy.appbbs.v2"]},
+  "network_hosts": ["bbs-api.miyoushe.com"],
+  "capabilities": ["http_json"],
+  "timeouts": {"run_seconds": 300},
+  "description": "对齐上游主线版本的社区签到实现"
+}

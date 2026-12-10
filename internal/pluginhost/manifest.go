@@ -1,0 +1,191 @@
+package pluginhost
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+
+	"github.com/stride-ground/mhy-signin/pluginapi"
+)
+
+type Package struct {
+	Dir                 string
+	Kind                string
+	ID                  string
+	Version             string
+	Manifest            pluginapi.Manifest
+	Profile             json.RawMessage
+	EntryPath           string
+	EntrySHA256         string
+	ManifestHashWarning string
+}
+
+func platformKey() string { return runtime.GOOS + "/" + runtime.GOARCH }
+
+func sha256File(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func validHost(host string) bool {
+	if host == "" || strings.Contains(host, ":") || strings.ContainsAny(host, "/*?#@") || strings.Contains(host, "..") {
+		return false
+	}
+	for _, r := range host {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validateManifest(m pluginapi.Manifest, kind, id, version string) error {
+	if m.ManifestVersion != 1 || m.PluginAPI != pluginapi.APIVersion {
+		return fmt.Errorf("unsupported manifest/plugin api")
+	}
+	if m.ID != id || m.Kind != kind || m.Version != version {
+		return fmt.Errorf("manifest id/kind/version does not match directory")
+	}
+	if m.Kind != "bbs" && m.Kind != "game.cn" {
+		return fmt.Errorf("unsupported kind")
+	}
+	if m.Name == "" || m.CredentialSchema == "" {
+		return fmt.Errorf("missing name or credential schema")
+	}
+	seen := map[string]bool{}
+	for _, item := range m.CredentialRequires {
+		if seen[item] {
+			return fmt.Errorf("duplicate credential requirement")
+		}
+		seen[item] = true
+	}
+	for _, item := range m.CredentialOptional {
+		if seen[item] {
+			return fmt.Errorf("credential requires/optional overlap")
+		}
+	}
+	hasHTTP := false
+	for _, capability := range m.Capabilities {
+		if capability == "http_json" {
+			hasHTTP = true
+		}
+	}
+	if hasHTTP && len(m.NetworkHosts) == 0 {
+		return fmt.Errorf("http_json requires network_hosts")
+	}
+	for _, host := range m.NetworkHosts {
+		if !validHost(host) {
+			return fmt.Errorf("invalid network host %q", host)
+		}
+	}
+	key := platformKey()
+	entry := m.Entry[key]
+	if entry == "" || filepath.IsAbs(entry) || strings.Contains(entry, "..") {
+		return fmt.Errorf("missing or unsafe entry for %s", key)
+	}
+	if len(m.SHA256) != len(m.Entry) {
+		return fmt.Errorf("entry/sha256 platform keys differ")
+	}
+	for platform := range m.Entry {
+		if m.SHA256[platform] == "" {
+			return fmt.Errorf("missing sha256 for %s", platform)
+		}
+	}
+	return nil
+}
+
+func LoadPackage(dir, kind, id, version string) (*Package, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return nil, err
+	}
+	var manifest pluginapi.Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, err
+	}
+	if err := validateManifest(manifest, kind, id, version); err != nil {
+		return nil, err
+	}
+	key := platformKey()
+	entryPath := filepath.Join(dir, filepath.FromSlash(manifest.Entry[key]))
+	actual, err := sha256File(entryPath)
+	if err != nil {
+		return nil, err
+	}
+	profile, err := os.ReadFile(filepath.Join(dir, "profile.json"))
+	if os.IsNotExist(err) {
+		profile = nil
+	} else if err != nil {
+		return nil, err
+	} else if !json.Valid(profile) {
+		return nil, fmt.Errorf("profile.json is invalid json")
+	}
+	pkg := &Package{Dir: dir, Kind: kind, ID: id, Version: version, Manifest: manifest, Profile: profile, EntryPath: entryPath, EntrySHA256: actual}
+	if want := manifest.SHA256[key]; want != actual {
+		pkg.ManifestHashWarning = fmt.Sprintf("manifest sha256 mismatch: manifest=%s actual=%s", want, actual)
+	}
+	return pkg, nil
+}
+
+func kindDirName(kind string) string {
+	if kind == "game.cn" {
+		return "games"
+	}
+	return kind
+}
+
+func Scan(root string) ([]*Package, []string) {
+	pkgs := []*Package{}
+	problems := []string{}
+	for _, kind := range []string{"bbs", "game.cn"} {
+		kindRoot := filepath.Join(root, kindDirName(kind))
+		ids, err := os.ReadDir(kindRoot)
+		if err != nil {
+			continue
+		}
+		for _, idEnt := range ids {
+			if !idEnt.IsDir() {
+				continue
+			}
+			versions, err := os.ReadDir(filepath.Join(kindRoot, idEnt.Name()))
+			if err != nil {
+				continue
+			}
+			for _, verEnt := range versions {
+				if !verEnt.IsDir() {
+					continue
+				}
+				dir := filepath.Join(kindRoot, idEnt.Name(), verEnt.Name())
+				pkg, err := LoadPackage(dir, kind, idEnt.Name(), verEnt.Name())
+				if err != nil {
+					problems = append(problems, dir+": "+err.Error())
+					continue
+				}
+				pkgs = append(pkgs, pkg)
+			}
+		}
+	}
+	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].Dir < pkgs[j].Dir })
+	return pkgs, problems
+}
+
+func FindPackage(root, kind, id, version string) (*Package, error) {
+	dir := filepath.Join(root, kindDirName(kind), id, version)
+	return LoadPackage(dir, kind, id, version)
+}

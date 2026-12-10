@@ -1,0 +1,202 @@
+package runner
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/stride-ground/mhy-signin/internal/pluginhost"
+	"github.com/stride-ground/mhy-signin/internal/sec"
+	"github.com/stride-ground/mhy-signin/internal/store"
+	"github.com/stride-ground/mhy-signin/pluginapi"
+)
+
+func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
+	t.Helper()
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := "plugin-linux-amd64"
+	if runtime.GOOS == "windows" {
+		entry = "plugin-windows-amd64.exe"
+	}
+	dir := filepath.Join(root, "bbs", "bbs-mainline", "1.0.0")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, entry)
+	cmd := exec.Command("go", "build", "-o", bin, "./plugins/bbs-mainline")
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build reference plugin: %v\n%s", err, out)
+	}
+	for _, name := range []string{"manifest.json", "profile.json"} {
+		data, err := os.ReadFile(filepath.Join(repo, "plugins", "bbs-mainline", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	binary, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(binary)
+	manifestPath := filepath.Join(dir, "manifest.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest pluginapi.Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.SHA256[runtime.GOOS+"/"+runtime.GOARCH] = hex.EncodeToString(sum[:])
+	data, _ = json.Marshal(manifest)
+	if err := os.WriteFile(manifestPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := pluginhost.FindPackage(root, "bbs", "bbs-mainline", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
+
+func TestExternalBBSPluginExecutionPersistsImplAndDebug(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	box, err := sec.NewSecretBox([]string{"Ig8SG6i3U4iTSFS5_UQ3Gk53eibMvFftqa_Fk1enNME="})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginRoot := t.TempDir()
+	pkg := buildReferencePackage(t, pluginRoot)
+	manager := NewManager(db, box, "Asia/Shanghai", "")
+	defer manager.Close()
+	manager.ConfigurePlugins(pluginRoot, "test-host")
+	manager.pluginHost = &pluginhost.Host{HostVersion: "test-host", HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/apihub/wapi/getUserMissionsState" {
+			t.Errorf("unexpected plugin request: %s", req.URL.String())
+		}
+		return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{"can_get_points":0,"already_received_points":120,"total_points":120}}`), nil
+	})}}
+	if err := db.UpsertGlobalPluginSelection("bbs", pkg.ID, pkg.Version, pkg.EntrySHA256, "test"); err != nil {
+		t.Fatal(err)
+	}
+	cookie := "ltuid=1; cookie_token=secret-cookie-token-123456;"
+	enc, err := box.EncryptSecret(cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskConfig, _ := json.Marshal(map[string]any{
+		"mihoyobbs": map[string]any{"enable": true, "checkin": true},
+		"games":     map[string]any{"cn": map[string]any{"enable": false}},
+	})
+	account, err := db.CreateAccount(store.Account{DisplayName: "插件账号", Enabled: true, CNCookieEnc: enc, TaskConfigJSON: string(taskConfig)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.CreateRun(account.ID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.execute(run.ID)
+	finished, err := db.GetRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished.Status != "success" {
+		t.Fatalf("run status=%q summary=%s message=%s", finished.Status, finished.SummaryJSON, finished.ErrorMessageSafe)
+	}
+	var summary map[string]any
+	if err := json.Unmarshal([]byte(finished.SummaryJSON), &summary); err != nil {
+		t.Fatal(err)
+	}
+	impl, ok := summary["impl"].(map[string]any)
+	if !ok {
+		t.Fatalf("summary impl is not object: %#v", summary["impl"])
+	}
+	bbsImpl, ok := impl["bbs"].(map[string]any)
+	if !ok || bbsImpl["id"] != "bbs-mainline" || bbsImpl["sha256"] != pkg.EntrySHA256 {
+		t.Fatalf("unexpected bbs impl: %#v", impl["bbs"])
+	}
+	if impl["game.cn"] != "builtin" {
+		t.Fatalf("unexpected game impl: %#v", impl["game.cn"])
+	}
+	var transcript, status string
+	if err := db.QueryRow("SELECT transcript_json,status FROM run_plugin_debug WHERE run_id=? AND kind='bbs'", run.ID).Scan(&transcript, &status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "success" || !strings.Contains(transcript, "{{$secret:cn_cookie}}") {
+		t.Fatalf("unexpected debug transcript status=%q transcript=%s", status, transcript)
+	}
+	if strings.Contains(transcript, cookie) || strings.Contains(transcript, "secret-cookie-token-123456") {
+		t.Fatalf("debug transcript leaked cookie: %s", transcript)
+	}
+}
+
+func TestPluginRuntimeFailureIsNotMisclassified(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	box, err := sec.NewSecretBox([]string{"Ig8SG6i3U4iTSFS5_UQ3Gk53eibMvFftqa_Fk1enNME="})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginRoot := t.TempDir()
+	pkg := buildReferencePackage(t, pluginRoot)
+	manager := NewManager(db, box, "Asia/Shanghai", "")
+	defer manager.Close()
+	manager.ConfigurePlugins(pluginRoot, "test-host")
+	if err := db.UpsertGlobalPluginSelection("bbs", pkg.ID, pkg.Version, strings.Repeat("0", 64), "test"); err != nil {
+		t.Fatal(err)
+	}
+	enc, err := box.EncryptSecret("ltuid=1; cookie_token=x;")
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskConfig, _ := json.Marshal(map[string]any{"mihoyobbs": map[string]any{"enable": true}, "games": map[string]any{"cn": map[string]any{"enable": false}}})
+	account, err := db.CreateAccount(store.Account{DisplayName: "插件故障", Enabled: true, CNCookieEnc: enc, TaskConfigJSON: string(taskConfig)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.CreateRun(account.ID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.execute(run.ID)
+	finished, err := db.GetRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var summary map[string]any
+	if err := json.Unmarshal([]byte(finished.SummaryJSON), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if finished.ErrorType != "plugin_runtime" {
+		t.Fatalf("error_type=%#v summary=%s", finished.ErrorType, finished.SummaryJSON)
+	}
+	var status string
+	if err := db.QueryRow("SELECT status FROM run_plugin_debug WHERE run_id=? AND kind='bbs'", run.ID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "plugin_runtime" {
+		t.Fatalf("debug status=%q", status)
+	}
+}

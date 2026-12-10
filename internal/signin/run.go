@@ -51,6 +51,10 @@ func (c *Client) Execute(ctx Context) Result {
 }
 
 func (c *Client) ExecutePrepared(prepared PreparedSession) Result {
+	return c.ExecutePreparedWithModules(prepared, nil, nil)
+}
+
+func (c *Client) ExecutePreparedWithModules(prepared PreparedSession, bbsOverride, gameOverride Module) Result {
 	ctx := prepared.Context
 	c.logs = append([]string(nil), prepared.Logs...)
 	res := Result{StatusCode: 0, Status: "success", Summary: initialSummary(), UpdatedCookie: prepared.UpdatedCookie}
@@ -69,6 +73,12 @@ func (c *Client) ExecutePrepared(prepared PreparedSession) Result {
 
 	var bbsModule Module = builtinBBSModule{client: c}
 	var gameModule Module = builtinGameCNModule{client: c}
+	if bbsOverride != nil {
+		bbsModule = bbsOverride
+	}
+	if gameOverride != nil {
+		gameModule = gameOverride
+	}
 	bbsOut := bbsModule.Run(bbsInput)
 	gameOut := gameModule.Run(gameInput)
 
@@ -77,10 +87,15 @@ func (c *Client) ExecutePrepared(prepared PreparedSession) Result {
 		c.push("以下任务配置已保存，但当前版本不支持执行：%s", strings.Join(deferred, "、"))
 	}
 	res.Message = strings.Join(c.logs, "\n")
+	reauth := bbsOut.Status == "reauth_required" || gameOut.Status == "reauth_required"
 	credential := bbsOut.Status == "credential_expired" || gameOut.Status == "credential_expired"
 	captcha := bbsOut.Status == "captcha" || gameOut.Status == "captcha"
 	partial := bbsOut.Status == "failed" || bbsOut.Status == "partial" || gameOut.Status == "failed" || gameOut.Status == "partial"
 	switch {
+	case reauth:
+		res.StatusCode = 1
+		res.Status = "failed"
+		res.ErrorType = "reauth_required"
 	case credential:
 		res.StatusCode = 1
 		res.Status = "failed"
@@ -100,9 +115,42 @@ func (c *Client) ExecutePrepared(prepared PreparedSession) Result {
 	tasks := append([]TaskResult{}, bbsOut.Tasks...)
 	tasks = append(tasks, gameOut.Tasks...)
 	res.Tasks = tasks
+	bbsImpl := any(ImplBuiltin)
+	gameImpl := any(ImplBuiltin)
+	if bbsOut.Implementation != nil {
+		bbsImpl = bbsOut.Implementation
+	}
+	if gameOut.Implementation != nil {
+		gameImpl = gameOut.Implementation
+	}
+	if bbsImpl == ImplBuiltin && gameImpl == ImplBuiltin {
+		res.Summary["impl"] = ImplBuiltin
+	} else {
+		res.Summary["impl"] = map[string]any{"bbs": bbsImpl, "game.cn": gameImpl}
+	}
 	res.Summary["status_code"] = res.StatusCode
 	res.Summary["deferred_modules"] = deferred
 	res.Summary["task_results"] = tasks
+	res.DeviceUpdates = map[string]any{}
+	for key, value := range bbsOut.DeviceUpdates {
+		res.DeviceUpdates[key] = value
+	}
+	for key, value := range gameOut.DeviceUpdates {
+		res.DeviceUpdates[key] = value
+	}
+	if bbsOut.DeviceUpdateError != "" {
+		res.DeviceUpdateError = bbsOut.DeviceUpdateError
+	} else {
+		res.DeviceUpdateError = gameOut.DeviceUpdateError
+	}
+	if res.ErrorType == "" || res.ErrorType == "failure" {
+		for _, out := range []ModuleOutput{bbsOut, gameOut} {
+			if out.ErrorType != "" {
+				res.ErrorType = out.ErrorType
+				break
+			}
+		}
+	}
 	return res
 }
 

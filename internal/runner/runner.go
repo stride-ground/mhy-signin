@@ -10,6 +10,7 @@ import (
 	"github.com/stride-ground/mhy-signin/internal/guidance"
 	"github.com/stride-ground/mhy-signin/internal/mhyproto"
 	"github.com/stride-ground/mhy-signin/internal/notifier"
+	"github.com/stride-ground/mhy-signin/internal/pluginhost"
 	"github.com/stride-ground/mhy-signin/internal/sec"
 	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
@@ -21,13 +22,15 @@ type Manager struct {
 	timezone     string
 	smtpPassword string
 	newClient    func() *signin.Client
+	pluginRoot   string
+	pluginHost   *pluginhost.Host
 	queue        chan int64
 	once         sync.Once
 	wg           sync.WaitGroup
 }
 
 func NewManager(db *store.DB, box *sec.SecretBox, timezone, smtpPassword string) *Manager {
-	m := &Manager{db: db, box: box, timezone: timezone, smtpPassword: smtpPassword, queue: make(chan int64, 100)}
+	m := &Manager{db: db, box: box, timezone: timezone, smtpPassword: smtpPassword, pluginRoot: "plus", queue: make(chan int64, 100)}
 	m.newClient = signin.NewClient
 	m.once.Do(func() { m.wg.Add(1); go m.worker() })
 	return m
@@ -133,12 +136,25 @@ func (m *Manager) execute(runID int64) {
 	client := m.newClient()
 	execCtx := signin.Context{AccountID: account.ID, DisplayName: account.DisplayName, Enabled: account.Enabled, CNCookie: cookie, SToken: stoken, OSCookie: osCookie, UID: account.UID, STUID: account.STUID, MID: account.MID, Device: device, TaskConfig: task}
 	prepared := client.PrepareSession(execCtx)
-	result := client.ExecutePrepared(prepared)
+	bbsModule := m.pluginModule(signin.ModuleKindBBS, runID, run.TriggerType)
+	result := client.ExecutePreparedWithModules(prepared, bbsModule, nil)
 	if result.UpdatedCookie != "" && result.UpdatedCookie != cookie {
 		if enc, err := m.box.EncryptSecret(result.UpdatedCookie); err == nil {
 			account.CNCookieEnc = enc
 			_, _ = m.db.UpdateAccount(account)
 		}
+	}
+	if len(result.DeviceUpdates) > 0 {
+		for key, value := range result.DeviceUpdates {
+			device[key] = value
+		}
+		if encoded, err := json.Marshal(device); err == nil {
+			account.DeviceJSON = string(encoded)
+			_, _ = m.db.UpdateAccount(account)
+		}
+	}
+	if result.DeviceUpdateError != "" {
+		_ = m.db.Audit("system:runner", "plugin.device_updates.rejected", "run", fmtInt64(runID), "", fmt.Sprintf(`{"error":%q}`, result.DeviceUpdateError))
 	}
 	secrets = append(secrets, result.UpdatedCookie)
 	redactValues := redactionMaterial(device, secrets...)

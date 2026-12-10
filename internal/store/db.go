@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
@@ -309,4 +309,37 @@ CREATE TABLE IF NOT EXISTS agent_announcements (
  updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_agent_announcements_id ON agent_announcements(id DESC);
+
+CREATE TABLE IF NOT EXISTS plugin_selections (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ scope TEXT NOT NULL CHECK(scope IN ('global')),
+ kind TEXT NOT NULL,
+ plugin_id TEXT NOT NULL,
+ version TEXT NOT NULL,
+ sha256 TEXT NOT NULL,
+ operator TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(scope, kind)
+);
+CREATE TABLE IF NOT EXISTS run_plugin_debug (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id INTEGER NOT NULL REFERENCES run_records(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL,
+ plugin_id TEXT NOT NULL DEFAULT '',
+ version TEXT NOT NULL DEFAULT '',
+ sha256 TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL,
+ transcript_json TEXT NOT NULL DEFAULT '{}',
+ stderr_safe TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ UNIQUE(run_id, kind)
+);
+CREATE TABLE IF NOT EXISTS runtime_state (
+ key TEXT PRIMARY KEY,
+ value TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_run_plugin_debug_run ON run_plugin_debug(run_id, kind);
+
 `
