@@ -63,7 +63,7 @@ func (s *Server) adminAuditLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func userOut(u store.WebUser) map[string]any {
-	return map[string]any{"id": u.ID, "username": u.Username, "role": u.Role, "enabled": u.Enabled, "created_at": u.CreatedAt, "last_login_at": nullable(u.LastLoginAt)}
+	return map[string]any{"id": u.ID, "username": u.Username, "role": u.Role, "enabled": u.Enabled, "created_at": u.CreatedAt, "last_login_at": nullable(u.LastLoginAt), "archived_at": nullable(u.ArchivedAt), "archived": u.ArchivedAt != ""}
 }
 func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/api/admin/users" {
@@ -136,6 +136,48 @@ func (s *Server) adminUserByID(w http.ResponseWriter, r *http.Request) {
 	var in userPatchIn
 	if decodeJSON(r, &in) != nil {
 		writeError(w, 422, "请求格式不正确")
+		return
+	}
+	if in.Archived != nil {
+		if !*in.Archived {
+			writeError(w, 409, "归档用户不能通过 WebUI 恢复；确需恢复时请创建新用户或由 DBA 处理")
+			return
+		}
+		if in.Password != nil || in.Role != nil || in.Enabled != nil {
+			writeError(w, 422, "归档操作不能同时修改密码、角色或启用状态")
+			return
+		}
+		if u.ArchivedAt != "" {
+			writeError(w, 409, "用户已归档")
+			return
+		}
+		if u.Username == sess.Username {
+			writeError(w, 409, "不能归档自己")
+			return
+		}
+		if u.Role == "admin" && u.Enabled {
+			admins, err := s.db.CountActiveAdmins()
+			if err != nil {
+				writeError(w, 500, err.Error())
+				return
+			}
+			if admins <= 1 {
+				writeError(w, 409, "不能归档最后一个启用的管理员")
+				return
+			}
+		}
+		originalUsername := u.Username
+		archived, err := s.db.ArchiveUser(id)
+		if err != nil {
+			writeError(w, 500, err.Error())
+			return
+		}
+		s.audit(sess, r, "user.archive", "user", fmtInt(id), map[string]any{"original_username": originalUsername, "archived_username": archived.Username})
+		writeJSON(w, 200, userOut(archived))
+		return
+	}
+	if u.ArchivedAt != "" {
+		writeError(w, 409, "归档用户为只读审计记录，不能通过 WebUI 修改")
 		return
 	}
 	if in.Password != nil {

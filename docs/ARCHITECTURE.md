@@ -51,6 +51,20 @@ UI/API plaintext input
 
 编辑已有账号时保持 Python 版语义：凭据修改必须显式确认；留空字段不修改。
 
+### Web 登录用户生命周期
+
+```text
+管理员创建/停用/改角色/重置密码
+  -> web_users 保存用户名、密码哈希、角色、enabled、审计时间
+管理员归档删除
+  -> 写入 archived_at
+  -> username 改为 <原用户名>#archived-<用户 id>-<唯一时间后缀>
+  -> 原用户名释放，可再次创建同名新用户
+  -> session 按用户 id 校验，旧 session 不会继承新同名用户身份
+```
+
+归档是软删除审计语义：归档行保留在 SQLite，不能登录，不能通过 WebUI 修改或恢复；WebUI 不提供物理删除，物理删除只能由 DBA 直接操作数据库。
+
 ### 扫码绑定
 
 ```text
@@ -235,4 +249,4 @@ GET /api/agent/logs   首个消费者：使用说明迁入能力表，随发现�
 
 目标形态在单进程服务基础上演进：签到协议逻辑迁移为外部 Go 可执行插件（`plus/<kind>/<id>/<version>/`），宿主经 NDJSON stdin/stdout 与插件通信，`http_json` capability 由宿主代理并在发请求前注入秘密；插件调用严格发生在串行 runner 内。选择/回滚以数据库持久化 + hash 钉住 + fail closed 为信任链。契约权威 [PLUGIN_CONTRACT](PLUGIN_CONTRACT.md)；迁移分阶段进行，builtin 实现永久保留为回退。
 
-当前实现状态：`pluginapi/` 是宿主与插件共享的 v1 消息/manifest ABI；`internal/pluginhost` 负责包扫描、manifest/hash 校验、插件进程隔离、NDJSON 循环、`http_json` policy/秘密注入/响应脱敏、result 校验与 runtime 错误归类；`plugins/bbs-mainline` 与 `plugins/game-cn-mainline` 是 reference 插件源码。SQLite schema v4 保存 `plugin_selections`、`run_plugin_debug`、`runtime_state`。启动时可用 `MHY_PLUGIN_BBS=<id>@<version>` / `MHY_PLUGIN_GAME_CN=<id>@<version>` 只在尚无对应全局选择时 bootstrap；执行时按数据库选择和 sha256 fail closed，不做自动回退。外部插件参与运行时 summary 的 `impl` 为按模块对象；纯 builtin 运行保持兼容值 `builtin`。Phase 3 已增加账号级覆盖解析（账号覆盖 > 全局选择 > builtin）、schema v5 非秘密 `credential_schema`/`reauth_required` 标记、三档凭据兼容预检、扫码重授权/手动清除/重新预检三条清除路径、reauth 专属指引与插件运行时指引。管理端插件页支持按 `bbs`/`game.cn` 列表、扫描问题、全局选择、账号 canary、预览、确认与回退 builtin；运行详情对管理员展示逐调用 transcript、stderr 与实现 hash，普通用户不接收 `plugin_debug`。Phase 4 增加 manifest `tasks` 元数据：宿主为 `/api/task-schema` 与账号响应生成按生效实现解析的任务 schema；账号表单的社区板块与国服游戏子项由该元数据渲染，保存时只覆写已声明/既有 UI 管理字段并保留未知键。
+当前实现状态：`pluginapi/` 是宿主与插件共享的 v1 消息/manifest ABI；`internal/pluginhost` 负责包扫描、manifest/hash 校验、插件进程隔离、NDJSON 循环、`http_json` policy/秘密注入/响应脱敏、result 校验与 runtime 错误归类；`plugins/bbs-mainline` 与 `plugins/game-cn-mainline` 是 reference 插件源码。SQLite schema v6 在 schema v5 基础上为 `web_users` 增加 `archived_at`；插件相关表自 schema v4 起保存 `plugin_selections`、`run_plugin_debug`、`runtime_state`。启动时可用 `MHY_PLUGIN_BBS=<id>@<version>` / `MHY_PLUGIN_GAME_CN=<id>@<version>` 只在尚无对应全局选择时 bootstrap；执行时按数据库选择和 sha256 fail closed，不做自动回退。外部插件参与运行时 summary 的 `impl` 为按模块对象；纯 builtin 运行保持兼容值 `builtin`。Phase 3 已增加账号级覆盖解析（账号覆盖 > 全局选择 > builtin）、schema v5 非秘密 `credential_schema`/`reauth_required` 标记、三档凭据兼容预检、扫码重授权/手动清除/重新预检三条清除路径、reauth 专属指引与插件运行时指引。管理端插件页支持按 `bbs`/`game.cn` 列表、扫描问题、全局选择、账号 canary、预览、确认与回退 builtin；运行详情对管理员展示逐调用 transcript、stderr 与实现 hash，普通用户不接收 `plugin_debug`。Phase 4 增加 manifest `tasks` 元数据：宿主为 `/api/task-schema` 与账号响应生成按生效实现解析的任务 schema；账号表单的社区板块与国服游戏子项由该元数据渲染，保存时只覆写已声明/既有 UI 管理字段并保留未知键。

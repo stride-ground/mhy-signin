@@ -9,6 +9,7 @@ type WebUser struct {
 	CreatedAt    string `json:"created_at"`
 	UpdatedAt    string `json:"updated_at"`
 	LastLoginAt  string `json:"last_login_at"`
+	ArchivedAt   string `json:"archived_at"`
 }
 
 type Account struct {

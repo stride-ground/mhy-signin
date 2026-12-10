@@ -65,8 +65,17 @@ func pathID(path, prefix string) int64 {
 }
 
 func (s *Server) session(r *http.Request) (auth.Session, bool) { return auth.FromRequest(s.auth, r) }
+func (s *Server) activeSession(sess auth.Session) bool {
+	user, err := s.db.GetUserByUsername(sess.Username)
+	return err == nil && user.ID == sess.UserID && user.Enabled && user.ArchivedAt == ""
+}
+
 func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (auth.Session, bool) {
 	sess, ok := s.session(r)
+	if ok && !s.activeSession(sess) {
+		s.auth.Delete(sess.Token)
+		ok = false
+	}
 	if !ok {
 		writeError(w, 401, "未登录")
 	}
@@ -166,6 +175,7 @@ type userPatchIn struct {
 	Password *string `json:"password"`
 	Role     *string `json:"role"`
 	Enabled  *bool   `json:"enabled"`
+	Archived *bool   `json:"archived"`
 }
 type qrCreateIn struct {
 	Flow        string `json:"flow"`
