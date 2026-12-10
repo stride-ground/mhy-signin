@@ -29,6 +29,10 @@ __pycache__/
 *.db-shm
 *.log
 
+# 本地临时工作材料与工具状态（审计意见、临时研报等；不进仓库）
+/inbox/
+/.workbuddy
+
 # 编辑器与系统文件
 .idea/
 .vscode/
