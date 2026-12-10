@@ -227,3 +227,7 @@ GET /api/agent/logs   首个消费者：使用说明迁入能力表，随发现�
 2. 服务端不写临时明文 YAML；
 3. 日志、运行记录、审计、API 响应和邮件都必须脱敏；
 4. 数据库和密钥分开备份。
+
+## 签到插件化架构（已批准方向，D-0025）
+
+目标形态在单进程服务基础上演进：签到协议逻辑迁移为外部 Go 可执行插件（`plus/<kind>/<id>/<version>/`），宿主经 NDJSON stdin/stdout 与插件通信，`http_json` capability 由宿主代理并在发请求前注入秘密；插件调用严格发生在串行 runner 内。选择/回滚以数据库持久化 + hash 钉住 + fail closed 为信任链。契约权威 [PLUGIN_CONTRACT](PLUGIN_CONTRACT.md)；迁移分阶段进行，builtin 实现永久保留为回退。实施完成前，本文其他章节的现状描述仍然有效。

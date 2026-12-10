@@ -131,3 +131,7 @@
 ## 验收证据
 
 本地验证结果写入 [PROJECT_STATUS](PROJECT_STATUS.md)，并注明命令、时间和限制。CI 结果以 GitHub Actions 页面为准，不把“当前 CI 状态”写成仓库内静态事实。
+
+## 插件契约测试策略（D-0025）
+
+新增硬门槛（各阶段验收前置）：宿主契约测试（mock 插件验证消息/能力/安全策略/fail closed）、插件侧 fake-host harness、与内置实现的等价性夹具、秘密边界测试（消息流/产物无秘密明文）；明细权威 [PLUGIN_CONTRACT](PLUGIN_CONTRACT.md) §12。schema 迁移重复执行与旧库升级测试纳入 Phase 2 验收。

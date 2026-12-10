@@ -201,3 +201,11 @@ SQLite 关键表：
 - 分析日志时同时读取 run_records、login_sessions、audit_logs 和 notification_events，但不得输出秘密字段。
 - 如需改社区签到 profile，必须先声明假设、单变量修改、保留可回滚证据，并用真实对照验证；禁止把未经证实的协议改动作为故障修复推送。
 - 默认社区签到板块为大别野；增加更多板块会增加写请求面，必须让用户可见、可选择、可回显。
+
+## 插件化技术选型调研证据（2026-12-10）
+
+- Go 原生 `-buildmode=plugin`：仅 Linux/FreeBSD/macOS、不可卸载、host/plugin 工具链与依赖版本强耦合，且依赖动态链接/cgo，与本项目 `CGO_ENABLED=0` 静态单二进制目标冲突——排除。
+- 外部可执行插件：静态二进制、表达力完整、崩溃隔离、Windows 开发机可交叉测试——选定（Terraform/Vault 的 hashicorp/go-plugin 同族，本项目自建轻量 NDJSON 契约）。
+- Starlark：纯 Go、默认无文件/网络访问的沙箱脚本，安全优先场景的备选；配置导向、表达复杂协议逻辑弱于 Go——未选。
+- WASM/wazero：隔离最强但 HTTP/crypto 全需宿主桥接、插件需独立编译链，成本最高——未选。
+- 上游 Python 实现的 captcha hook 链路（createVerification→solver→verifyVerification）证明协议挑战流程可外置；本项目不接入打码属延期决策不变。
