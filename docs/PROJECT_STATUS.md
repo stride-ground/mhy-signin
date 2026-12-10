@@ -25,6 +25,12 @@
 
 ## 验证快照
 
+分支 `chore/release-v0.6.0` 验证观察（2026-12-10 19:32 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- release 准备将 `VERSION` 与 `internal/buildinfo.Version` 同步到 0.6.0，并记录插件分层发布/full bundle 的用户可见变化；插件源码和宿主签到行为本分支未再变化。
+- `go test ./...`、`go vet ./...`、宿主和两个 reference 插件 Linux/amd64 静态构建、`gofmt`、`node --check static/app.js`、`git diff --check` 通过；`python -m py_compile scripts/*.py`、秘密/链接/权威/状态/生命周期/Git 政策/AGENTS mutation/插件版本检查通过。
+- 本地 `python scripts/package_release.py --mode all` 与 `python scripts/check_release_artifacts.py` 通过，生成并复核 host-only、full、`bbs-mainline`、`game-cn-mainline` 共 4 个 tar artifact；未连接真实米哈游服务器，未重复浏览器 smoke（本分支无 UI/运行逻辑变化）。
+
 分支 `feat/plugin-release-packaging` 验证观察（2026-12-10 19:15 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - 已实现 `scripts/package_release.py` 与 `scripts/check_release_artifacts.py`：自动发现全部 reference 插件；构建 Linux/amd64 宿主与插件；生成 host-only、full、两个插件独立 tar；插件 artifact 内 `plugin.json` 写入真实 SHA-256；host-only 不含 `plus/`，full 含全部 `plus/` 树和 `plus/REFERENCE_PLUGINS.json`；复核文件 hash、companion `.sha256`、执行位、artifact 数量和 `release-manifest.json` 分类。

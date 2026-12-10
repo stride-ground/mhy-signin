@@ -4,6 +4,28 @@
 
 - 暂无。
 
+## v0.6.0 - 2026-12-10
+
+插件分层发布与 full bundle 基线；面向线上试运行环境发布，稳定性不做保障。
+
+### Added
+
+- 新增 reference 插件独立发布模型：插件版本独立于宿主版本，按 `plugin/<plugin-id>/v<version>` tag/release 分发单个 Linux/amd64 插件包（D-0026）。
+- 新增宿主 host-only 与 full 包的明确分层：普通宿主包不包含 `plus/`；full 包包含宿主与同一 release commit 上全部 reference 插件，本发布按要求提供 full 包。
+- 新增发布 artifact 构建与复核脚本：自动发现全部 reference 插件，生成 tar、SHA-256 校验材料和 release manifest，并机器复核 host-only/full 边界、插件 hash、执行位和包内布局。
+- 新增 CI 插件不可变版本检查：插件目录或共享 `pluginapi` 变化时必须提升对应插件版本，避免同名 artifact 被静默改变。
+
+### Changed
+
+- 发布治理明确插件修复/协议适配不再需要重发宿主；full 包只在明确指定的里程碑发布，并且必须从目标 release commit 重新构建全部最新 reference 插件（D-0026）。
+- 部署说明补充插件独立包与 full 包的受信安装方式；普通宿主-only 升级不得误删既有 `plus/`，新插件放入后仍需管理员扫描、预检并显式选择。
+
+### Known limitations
+
+- CI 只构建并复核 artifact；自动 tag/release/CD 流水线仍未批准。
+- 插件 artifact 签名、验证码 solver、国际服/云游戏/网页活动插件化仍不属于本版本。
+- 未做真实米哈游签到、真实扫码或真实 SMTP 投递验证；线上试运行不代表稳定性或生产可用性承诺。
+
 ## v0.5.0 - 2026-12-10
 
 签到实现插件化重构批次；面向线上试运行环境发布，稳定性不做保障。
