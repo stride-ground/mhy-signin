@@ -125,9 +125,12 @@
             <button type="button" id="refreshPlugins" class="secondary">重新扫描/刷新</button>
           </div>
           <p class="muted">插件包由管理员通过受信渠道放入 plus/，界面不能上传或自动更新。选择时会把 artifact hash 钉入数据库；账号覆盖优先于全局选择，撤销覆盖后回到全局选择或 builtin。</p>
+          <label>插件模块
+              <select id="pluginKindSelect"><option value="bbs">米游社社区签到（bbs）</option><option value="game.cn">国服游戏签到（game.cn）</option></select>
+            </label>
           <div class="grid two compact">
             <section>
-              <h3>全局 BBS 实现</h3>
+              <h3>全局实现</h3>
               <label>实现版本
                 <select id="pluginGlobalSelect"></select>
               </label>
@@ -160,7 +163,7 @@
             </div>
             <div>
               <h3>当前选择</h3>
-              <div class="table-wrap"><table><thead><tr><th>范围</th><th>账号</th><th>实现</th><th>操作人</th><th>操作</th></tr></thead><tbody id="pluginSelectionRows"></tbody></table></div>
+              <div class="table-wrap"><table><thead><tr><th>范围</th><th>模块</th><th>账号</th><th>实现</th><th>操作人</th><th>操作</th></tr></thead><tbody id="pluginSelectionRows"></tbody></table></div>
             </div>
           </div>
         </section>

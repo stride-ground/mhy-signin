@@ -8,6 +8,7 @@ import (
 
 type FakeHost struct {
 	Responses map[string]string
+	Statuses  map[string]int
 	Requests  []HTTPJSONParams
 	calls     int
 }
@@ -19,7 +20,7 @@ func (h *FakeHost) DoJSON(params HTTPJSONParams) (*HTTPJSONResult, *CapabilityEr
 	body := h.Responses[key]
 	if body == "" {
 		for suffix, value := range h.Responses {
-			if strings.HasSuffix(params.URL, suffix) {
+			if strings.Contains(params.URL, suffix) {
 				body = value
 				break
 			}
@@ -28,8 +29,20 @@ func (h *FakeHost) DoJSON(params HTTPJSONParams) (*HTTPJSONResult, *CapabilityEr
 	if body == "" {
 		return nil, &CapabilityError{Kind: "internal", Message: "fake host has no response for " + key}, nil
 	}
+	status := h.Statuses[key]
+	if status == 0 {
+		for suffix, value := range h.Statuses {
+			if strings.Contains(params.URL, suffix) {
+				status = value
+				break
+			}
+		}
+	}
+	if status == 0 {
+		status = 200
+	}
 	raw := json.RawMessage(body)
-	return &HTTPJSONResult{Status: 200, Headers: map[string][]string{}, BodyText: body, BodyJSON: raw}, nil, nil
+	return &HTTPJSONResult{Status: status, Headers: map[string][]string{}, BodyText: body, BodyJSON: raw}, nil, nil
 }
 
 func (h *FakeHost) CallCount() int { return h.calls }

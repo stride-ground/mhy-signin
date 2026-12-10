@@ -21,6 +21,7 @@ type Config struct {
 	StaticDir        string
 	PluginRoot       string
 	PluginBBS        string
+	PluginGameCN     string
 }
 
 func Load() Config {
@@ -39,6 +40,7 @@ func Load() Config {
 		StaticDir:        getenv("MHY_STATIC_DIR", "./static"),
 		PluginRoot:       getenv("MHY_PLUGIN_ROOT", "./plus"),
 		PluginBBS:        getenv("MHY_PLUGIN_BBS", ""),
+		PluginGameCN:     getenv("MHY_PLUGIN_GAME_CN", ""),
 	}
 	ring := getenv("MHY_SECRET_KEY_RING", "")
 	if ring != "" {

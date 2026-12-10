@@ -1,0 +1,91 @@
+{
+  "salt_web": "4751cb5557bfad5e249e58462c39fb0a",
+  "app_version": "2.117.0",
+  "account_info_url": "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie",
+  "games": [
+    {
+      "id": "bh2_cn",
+      "config_key": "honkai2",
+      "name": "崩坏学园2",
+      "act_id": "e202203291431091",
+      "player": "玩家",
+      "rewards_url": "https://api-takumi.mihoyo.com/event/luna/home?lang=zh-cn",
+      "info_url": "https://api-takumi.mihoyo.com/event/luna/info?lang=zh-cn",
+      "sign_url": "https://api-takumi.mihoyo.com/event/luna/sign",
+      "referer": "https://webstatic.mihoyo.com/bbs/event/signin/bh2/index.html",
+      "signgame": ""
+    },
+    {
+      "id": "bh3_cn",
+      "config_key": "honkai3rd",
+      "name": "崩坏3",
+      "act_id": "e202306201626331",
+      "player": "舰长",
+      "rewards_url": "https://api-takumi.mihoyo.com/event/luna/home?lang=zh-cn",
+      "info_url": "https://api-takumi.mihoyo.com/event/luna/info?lang=zh-cn",
+      "sign_url": "https://api-takumi.mihoyo.com/event/luna/sign",
+      "referer": "https://webstatic.mihoyo.com/bbs/event/signin/bh3/index.html",
+      "signgame": ""
+    },
+    {
+      "id": "nxx_cn",
+      "config_key": "tears_of_themis",
+      "name": "未定事件簿",
+      "act_id": "e202202251749321",
+      "player": "律师",
+      "rewards_url": "https://api-takumi.mihoyo.com/event/luna/home?lang=zh-cn",
+      "info_url": "https://api-takumi.mihoyo.com/event/luna/info?lang=zh-cn",
+      "sign_url": "https://api-takumi.mihoyo.com/event/luna/sign",
+      "referer": "https://webstatic.mihoyo.com/bbs/event/signin/nxx/index.html",
+      "signgame": ""
+    },
+    {
+      "id": "hk4e_cn",
+      "config_key": "genshin",
+      "name": "原神",
+      "act_id": "e202311201442471",
+      "player": "旅行者",
+      "rewards_url": "https://api-takumi.mihoyo.com/event/luna/home?lang=zh-cn",
+      "info_url": "https://api-takumi.mihoyo.com/event/luna/info?lang=zh-cn",
+      "sign_url": "https://api-takumi.mihoyo.com/event/luna/sign",
+      "referer": "https://act.mihoyo.com",
+      "signgame": "hk4e"
+    },
+    {
+      "id": "hkrpg_cn",
+      "config_key": "honkai_sr",
+      "name": "崩坏：星穹铁道",
+      "act_id": "e202304121516551",
+      "player": "开拓者",
+      "rewards_url": "https://api-takumi.mihoyo.com/event/luna/home?lang=zh-cn",
+      "info_url": "https://api-takumi.mihoyo.com/event/luna/info?lang=zh-cn",
+      "sign_url": "https://api-takumi.mihoyo.com/event/luna/sign",
+      "referer": "https://act.mihoyo.com",
+      "signgame": ""
+    },
+    {
+      "id": "nap_cn",
+      "config_key": "zzz",
+      "name": "绝区零",
+      "act_id": "e202406242138391",
+      "player": "绳匠",
+      "rewards_url": "https://act-nap-api.mihoyo.com/event/luna/zzz/home?lang=zh-cn",
+      "info_url": "https://act-nap-api.mihoyo.com/event/luna/zzz/info?lang=zh-cn",
+      "sign_url": "https://act-nap-api.mihoyo.com/event/luna/zzz/sign",
+      "referer": "https://act.mihoyo.com",
+      "signgame": "zzz"
+    },
+    {
+      "id": "hyg_cn",
+      "config_key": "planet",
+      "name": "星布谷地",
+      "act_id": "e202611241658231",
+      "player": "种星人",
+      "rewards_url": "https://api-takumi.mihoyo.com/event/luna/hyg/home?lang=zh-cn",
+      "info_url": "https://api-takumi.mihoyo.com/event/luna/hyg/info?lang=zh-cn",
+      "sign_url": "https://api-takumi.mihoyo.com/event/luna/hyg/sign",
+      "referer": "https://act.mihoyo.com",
+      "signgame": "hyg"
+    }
+  ]
+}

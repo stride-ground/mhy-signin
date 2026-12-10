@@ -43,6 +43,9 @@ func main() {
 	if err := rm.BootstrapPluginSelection("bbs", cfg.PluginBBS); err != nil {
 		log.Fatalf("BBS 插件 bootstrap 配置无效: %v", err)
 	}
+	if err := rm.BootstrapPluginSelection("game.cn", cfg.PluginGameCN); err != nil {
+		log.Fatalf("国服游戏插件 bootstrap 配置无效: %v", err)
+	}
 	sc := sched.New(db, rm, cfg.ScheduleTimezone)
 	sc.Start()
 	srv := web.NewServer(cfg, db, box, authm, rm, sc)

@@ -114,14 +114,40 @@ type reauthModule struct{ kind string }
 
 func (m reauthModule) Kind() string { return m.kind }
 func (m reauthModule) Run(input signin.ModuleInput) signin.ModuleOutput {
+	key, name, action := "mihoyobbs", "米游社社区签到", "社区签到"
+	if m.kind == signin.ModuleKindGameCN {
+		key, name, action = "games.cn", "国服游戏签到", "国服游戏签到"
+	}
 	return signin.ModuleOutput{
 		Status:    "reauth_required",
 		ErrorType: "reauth_required",
 		Tasks: []signin.TaskResult{{
-			Key: "mihoyobbs", Name: "米游社社区签到", Status: "reauth_required", Reason: "当前签到方案需要重新授权", ReasonCode: "reauth_required",
+			Key: key, Name: name, Status: "reauth_required", Reason: "当前签到方案需要重新授权", ReasonCode: "reauth_required",
 		}},
-		Logs: []string{"当前签到方案需要重新授权；本次未执行社区签到"},
+		Logs: []string{"当前签到方案需要重新授权；本次未执行" + action},
 	}
+}
+
+func builtinManifest(kind string) pluginapi.Manifest {
+	if kind == signin.ModuleKindGameCN {
+		return pluginhost.BuiltinGameCNManifest()
+	}
+	return pluginhost.BuiltinBBSManifest()
+}
+
+func (m *Manager) accountNeedsReauth(account store.Account, kind string, facts pluginhost.CredentialFacts) bool {
+	if !account.ReauthRequired {
+		return false
+	}
+	manifest := builtinManifest(kind)
+	selection, err := m.effectivePluginSelection(account.ID, kind)
+	if err == nil {
+		if pkg, pkgErr := pluginhost.FindPackage(m.pluginRoot, kind, selection.PluginID, selection.Version); pkgErr == nil && pkg.ManifestHashWarning == "" {
+			manifest = pkg.Manifest
+		}
+	}
+	tier, _ := pluginhost.EvaluateCredentialCompatibility(manifest, facts)
+	return tier == pluginhost.PreflightReauthRequired
 }
 
 func (m *pluginModule) Kind() string { return m.kind }

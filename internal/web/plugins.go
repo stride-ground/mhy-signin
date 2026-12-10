@@ -82,6 +82,31 @@ func (s *Server) selectionForAccount(accountID int64, kind string) (store.Plugin
 	return store.PluginSelection{}, false
 }
 
+func builtinManifestForKind(kind string) pluginapi.Manifest {
+	if kind == "game.cn" {
+		return pluginhost.BuiltinGameCNManifest()
+	}
+	return pluginhost.BuiltinBBSManifest()
+}
+
+func (s *Server) accountRequiresReauth(account store.Account) bool {
+	for _, kind := range []string{"bbs", "game.cn"} {
+		manifest := builtinManifestForKind(kind)
+		if sel, ok := s.selectionForAccount(account.ID, kind); ok {
+			if selected, _, valid := s.manifestForSelection(sel); valid {
+				manifest = selected
+			} else {
+				continue
+			}
+		}
+		tier, _ := pluginhost.EvaluateCredentialCompatibility(manifest, s.credentialFacts(account))
+		if tier == pluginhost.PreflightReauthRequired {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) manifestForSelection(sel store.PluginSelection) (pluginapi.Manifest, string, bool) {
 	if sel.PluginID == "" {
 		return pluginhost.BuiltinBBSManifest(), "builtin", true
@@ -261,19 +286,7 @@ func (s *Server) queueReauthNotification(account store.Account) {
 
 func (s *Server) applyPluginPreflight(kind string, accounts []store.Account) {
 	for _, account := range accounts {
-		sel, ok := s.selectionForAccount(account.ID, kind)
-		var manifest pluginapi.Manifest
-		if !ok {
-			manifest = pluginhost.BuiltinBBSManifest()
-		} else {
-			var valid bool
-			manifest, _, valid = s.manifestForSelection(sel)
-			if !valid {
-				continue
-			}
-		}
-		tier, _ := pluginhost.EvaluateCredentialCompatibility(manifest, s.credentialFacts(account))
-		if tier == pluginhost.PreflightReauthRequired {
+		if s.accountRequiresReauth(account) {
 			if !account.ReauthRequired {
 				account.ReauthRequired = true
 				if updated, err := s.db.UpdateAccount(account); err == nil {
@@ -386,20 +399,7 @@ func (s *Server) adminPluginsDeleteSelection(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) clearReauthIfSatisfied(account store.Account) store.Account {
-	if !account.ReauthRequired {
-		return account
-	}
-	sel, ok := s.selectionForAccount(account.ID, "bbs")
-	manifest := pluginhost.BuiltinBBSManifest()
-	if ok {
-		var valid bool
-		manifest, _, valid = s.manifestForSelection(sel)
-		if !valid {
-			return account
-		}
-	}
-	tier, _ := pluginhost.EvaluateCredentialCompatibility(manifest, s.credentialFacts(account))
-	if tier == pluginhost.PreflightReauthRequired {
+	if !account.ReauthRequired || s.accountRequiresReauth(account) {
 		return account
 	}
 	account.ReauthRequired = false
@@ -432,7 +432,7 @@ func (s *Server) adminClearReauth(w http.ResponseWriter, r *http.Request, id int
 		return
 	}
 	s.audit(sess, r, "account.reauth.clear_manual", "account", fmtInt(id), map[string]any{"display_name": updated.DisplayName})
-	writeJSON(w, 200, accountOut(s.box, updated))
+	writeJSON(w, 200, s.accountOutWithSchema(updated))
 }
 
 func pluginDebugOut(row store.RunPluginDebug) map[string]any {

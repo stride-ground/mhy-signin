@@ -188,3 +188,95 @@ func TestPluginDebugOnlyAdminInRunDetail(t *testing.T) {
 		t.Fatalf("ordinary user received plugin_debug: %#v", userOut["plugin_debug"])
 	}
 }
+
+func createWebGamePluginWithTestGame(t *testing.T, root, version string) (string, string, string) {
+	t.Helper()
+	entry := "plugin-linux-amd64"
+	if runtime.GOOS == "windows" {
+		entry = "plugin-windows-amd64.exe"
+	}
+	dir := filepath.Join(root, "games", "game-cn-mainline", version)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binary := []byte("test game plugin artifact")
+	if err := os.WriteFile(filepath.Join(dir, entry), binary, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(binary)
+	manifestData, err := os.ReadFile(filepath.Join("..", "..", "plugins", "game-cn-mainline", "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(manifestData, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest["version"] = version
+	manifest["sha256"] = map[string]any{runtime.GOOS + "/" + runtime.GOARCH: hex.EncodeToString(sum[:])}
+	manifest["entry"] = map[string]any{runtime.GOOS + "/" + runtime.GOARCH: entry}
+	tasks := manifest["tasks"].(map[string]any)
+	groups := tasks["groups"].([]any)
+	group := groups[0].(map[string]any)
+	items := group["items"].([]any)
+	group["items"] = append(items, map[string]any{"key": "testgame", "name": "测试游戏（国服）", "default": false})
+	data, _ := json.Marshal(manifest)
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	profileData, err := os.ReadFile(filepath.Join("..", "..", "plugins", "game-cn-mainline", "profile.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profile map[string]any
+	if err := json.Unmarshal(profileData, &profile); err != nil {
+		t.Fatal(err)
+	}
+	games := profile["games"].([]any)
+	first := games[0].(map[string]any)
+	testGame := map[string]any{}
+	for key, value := range first {
+		testGame[key] = value
+	}
+	testGame["id"] = "test_cn"
+	testGame["config_key"] = "testgame"
+	testGame["name"] = "测试游戏"
+	profile["games"] = append(games, testGame)
+	profileData, _ = json.Marshal(profile)
+	if err := os.WriteFile(filepath.Join(dir, "profile.json"), profileData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return "game-cn-mainline", version, hex.EncodeToString(sum[:])
+}
+
+func TestTaskSchemaUsesEffectiveGamePluginMetadata(t *testing.T) {
+	ts, db, root := pluginTestServer(t)
+	defer ts.Close()
+	defer db.Close()
+	pluginID, version, sha := createWebGamePluginWithTestGame(t, root, "1.0.0")
+	if err := db.UpsertGlobalPluginSelection("game.cn", pluginID, version, sha, "test"); err != nil {
+		t.Fatal(err)
+	}
+	cookie, csrf := loginCookieCSRF(t, ts.URL)
+	status, schema := methodWithHeaders(t, "GET", ts.URL, "/api/task-schema", cookie, csrf, nil)
+	if status != 200 {
+		t.Fatalf("task schema status=%d out=%#v", status, schema)
+	}
+	gameSchema := schema["game.cn"].(map[string]any)
+	groups := gameSchema["groups"].([]any)
+	items := groups[0].(map[string]any)["items"].([]any)
+	found := false
+	for _, item := range items {
+		if item.(map[string]any)["key"] == "testgame" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("testgame metadata missing: %#v", items)
+	}
+	account := createCredentialAccount(t, db, "动态任务账号")
+	status, out := methodWithHeaders(t, "GET", ts.URL, "/api/accounts/"+jsonNumber(account.ID), cookie, csrf, nil)
+	if status != 200 || out["task_schema"] == nil {
+		t.Fatalf("account schema status=%d out=%#v", status, out)
+	}
+}

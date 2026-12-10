@@ -20,6 +20,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/auth/mihoyo/qr", s.qrCreate)
 	s.mux.HandleFunc("/api/auth/mihoyo/qr/", s.qrSubroutes)
 	s.mux.HandleFunc("/api/accounts", s.accounts)
+	s.mux.HandleFunc("/api/task-schema", s.taskSchema)
 	s.mux.HandleFunc("/api/accounts/", s.accountSubroutes)
 	s.mux.HandleFunc("/api/runs/", s.runByID)
 	s.mux.HandleFunc("/api/admin/scheduler", s.adminScheduler)

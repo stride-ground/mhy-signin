@@ -74,6 +74,69 @@ func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
 	return pkg
 }
 
+func buildPluginPackage(t *testing.T, root, kind, sourceDir, pluginID, version string) *pluginhost.Package {
+	t.Helper()
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := "plugin-linux-amd64"
+	if runtime.GOOS == "windows" {
+		entry = "plugin-windows-amd64.exe"
+	}
+	rootKind := "bbs"
+	if kind == "game.cn" {
+		rootKind = "games"
+	}
+	dir := filepath.Join(root, rootKind, pluginID, version)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, entry)
+	cmd := exec.Command("go", "build", "-o", bin, "./plugins/"+sourceDir)
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build plugin %s: %v\n%s", sourceDir, err, out)
+	}
+	for _, name := range []string{"plugin.json", "profile.json"} {
+		data, err := os.ReadFile(filepath.Join(repo, "plugins", sourceDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	binary, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(binary)
+	manifestPath := filepath.Join(dir, "plugin.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest pluginapi.Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.SHA256[runtime.GOOS+"/"+runtime.GOARCH] = hex.EncodeToString(sum[:])
+	data, _ = json.Marshal(manifest)
+	if err := os.WriteFile(manifestPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := pluginhost.FindPackage(root, kind, pluginID, version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
+
+func buildGameReferencePackage(t *testing.T, root string) *pluginhost.Package {
+	return buildPluginPackage(t, root, "game.cn", "game-cn-mainline", "game-cn-mainline", "1.0.0")
+}
+
 func TestExternalBBSPluginExecutionPersistsImplAndDebug(t *testing.T) {
 	db, err := store.Open(":memory:")
 	if err != nil {
@@ -320,5 +383,89 @@ func TestReauthRequiredAccountDoesNotExecuteBBSOrNetwork(t *testing.T) {
 	}
 	if calls != 0 {
 		t.Fatalf("reauth account generated network traffic calls=%d", calls)
+	}
+}
+
+func TestExternalGameCNPluginExecutionPersistsImplAndDebug(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	box, err := sec.NewSecretBox([]string{"Ig8SG6i3U4iTSFS5_UQ3Gk53eibMvFftqa_Fk1enNME="})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginRoot := t.TempDir()
+	pkg := buildGameReferencePackage(t, pluginRoot)
+	manager := NewManager(db, box, "Asia/Shanghai", "")
+	defer manager.Close()
+	manager.ConfigurePlugins(pluginRoot, "test-host")
+	manager.pluginHost = &pluginhost.Host{HostVersion: "test-host", HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var body string
+		switch req.URL.Path {
+		case "/binding/api/getUserGameRolesByCookie":
+			body = `{"retcode":0,"message":"OK","data":{"list":[{"nickname":"测试角色","game_uid":"100000001","region":"cn_gf01"}]}}`
+		case "/event/luna/home":
+			body = `{"retcode":0,"message":"OK","data":{"awards":[]}}`
+		case "/event/luna/info":
+			body = `{"retcode":0,"message":"OK","data":{"first_bind":false,"is_sign":false,"total_sign_day":1}}`
+		case "/event/luna/sign":
+			body = `{"retcode":0,"message":"OK","data":{"success":0}}`
+		default:
+			t.Errorf("unexpected game plugin request: %s", req.URL.String())
+			body = `{"retcode":999,"message":"unexpected","data":{}}`
+		}
+		return fakeJSONResponse(body), nil
+	})}}
+	if err := db.UpsertGlobalPluginSelection("game.cn", pkg.ID, pkg.Version, pkg.EntrySHA256, "test"); err != nil {
+		t.Fatal(err)
+	}
+	cookie := "ltuid=1; cookie_token=secret-game-cookie-token-123456;"
+	enc, err := box.EncryptSecret(cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskConfig, _ := json.Marshal(map[string]any{
+		"mihoyobbs": map[string]any{"enable": false},
+		"games":     map[string]any{"cn": map[string]any{"enable": true, "genshin": map[string]any{"checkin": true}}},
+	})
+	account, err := db.CreateAccount(store.Account{DisplayName: "游戏插件账号", Enabled: true, CNCookieEnc: enc, TaskConfigJSON: string(taskConfig)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.CreateRun(account.ID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.execute(run.ID)
+	finished, err := db.GetRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished.Status != "success" {
+		t.Fatalf("run status=%q summary=%s message=%s", finished.Status, finished.SummaryJSON, finished.ErrorMessageSafe)
+	}
+	var summary map[string]any
+	if err := json.Unmarshal([]byte(finished.SummaryJSON), &summary); err != nil {
+		t.Fatal(err)
+	}
+	impl := summary["impl"].(map[string]any)
+	gameImpl, ok := impl["game.cn"].(map[string]any)
+	if !ok || gameImpl["id"] != "game-cn-mainline" || gameImpl["sha256"] != pkg.EntrySHA256 {
+		t.Fatalf("unexpected game impl: %#v", impl["game.cn"])
+	}
+	if impl["bbs"] != "builtin" {
+		t.Fatalf("unexpected bbs impl: %#v", impl["bbs"])
+	}
+	var transcript, status string
+	if err := db.QueryRow("SELECT transcript_json,status FROM run_plugin_debug WHERE run_id=? AND kind='game.cn'", run.ID).Scan(&transcript, &status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "success" || !strings.Contains(transcript, "{{$secret:cn_cookie}}") {
+		t.Fatalf("unexpected game debug transcript status=%q transcript=%s", status, transcript)
+	}
+	if strings.Contains(transcript, cookie) || strings.Contains(transcript, "secret-game-cookie-token-123456") {
+		t.Fatalf("game debug transcript leaked cookie: %s", transcript)
 	}
 }

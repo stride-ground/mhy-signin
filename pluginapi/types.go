@@ -17,6 +17,28 @@ const (
 	HostRunSecondsHardCap = 900
 )
 
+type ManifestTasks struct {
+	Groups []ManifestTaskGroup `json:"groups"`
+}
+
+type ManifestTaskGroup struct {
+	Key            string             `json:"key"`
+	Name           string             `json:"name"`
+	Path           []string           `json:"path"`
+	Type           string             `json:"type"`
+	EnableKey      string             `json:"enable_key"`
+	DefaultEnabled bool               `json:"default_enabled"`
+	ItemField      string             `json:"item_field,omitempty"`
+	ListKey        string             `json:"list_key,omitempty"`
+	Items          []ManifestTaskItem `json:"items"`
+}
+
+type ManifestTaskItem struct {
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	Default bool   `json:"default"`
+}
+
 type Manifest struct {
 	ManifestVersion    int               `json:"manifest_version"`
 	ID                 string            `json:"id"`
@@ -35,7 +57,8 @@ type Manifest struct {
 	Timeouts           struct {
 		RunSeconds int `json:"run_seconds"`
 	} `json:"timeouts"`
-	Description string `json:"description"`
+	Description string         `json:"description"`
+	Tasks       *ManifestTasks `json:"tasks,omitempty"`
 }
 
 type ManifestReauth struct {

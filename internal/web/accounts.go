@@ -179,7 +179,7 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 		}
 		out := []map[string]any{}
 		for _, a := range list {
-			item := accountOut(s.box, a)
+			item := s.accountOutWithSchema(a)
 			if next := s.db.NextPendingScheduleAt(a.ID, store.Now()); next != "" {
 				item["next_run_at"] = next
 			}
@@ -300,7 +300,7 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(sess, r, "account.create", "account", jsonNumber(created.ID), map[string]any{"display_name": created.DisplayName})
-	writeJSON(w, 201, accountOut(s.box, created))
+	writeJSON(w, 201, s.accountOutWithSchema(created))
 }
 func fmtInt(v int64) string     { return strconv.FormatInt(v, 10) }
 func jsonNumber(v int64) string { return fmtInt(v) }
@@ -317,7 +317,7 @@ func (s *Server) accountByID(w http.ResponseWriter, r *http.Request, id int64) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, 200, accountOut(s.box, a))
+		writeJSON(w, 200, s.accountOutWithSchema(a))
 	case http.MethodPatch:
 		if !s.requireCSRF(w, r, sess) {
 			return
@@ -381,7 +381,7 @@ func (s *Server) accountByID(w http.ResponseWriter, r *http.Request, id int64) {
 			return
 		}
 		s.audit(sess, r, "account.update", "account", fmtInt(id), map[string]any{"display_name": updated.DisplayName})
-		writeJSON(w, 200, accountOut(s.box, updated))
+		writeJSON(w, 200, s.accountOutWithSchema(updated))
 	case http.MethodDelete:
 		if !s.requireCSRF(w, r, sess) {
 			return

@@ -24,6 +24,14 @@
 
 ## 验证快照
 
+分支 `feat/plugin-phase1` Phase 4 验证观察（2026-12-10 18:05 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已实现契约 v1 加法 `tasks` 元数据、reference `plugins/game-cn-mainline`、runner 按 `game.cn` 选择执行插件、按 kind 调试落库、`MHY_PLUGIN_GAME_CN` bootstrap、CI 同时构建两个 reference 插件。
+- 账号任务配置 UI 已改为按生效实现的 `tasks` 元数据渲染社区板块与国服游戏子项；保存时合并既有 `task_config_json` 并保留未知/未管理键。新增 `/api/task-schema`，账号响应携带按账号覆盖解析后的 `task_schema`。
+- 新增测试覆盖：manifest tasks 校验、动态 profile 新增游戏执行、`-100`/captcha/`-5003`/HTTP 429/网络错误/未绑定角色语义、多角色、外部 game.cn 插件端到端执行与 debug transcript 秘密引用不落明文、任务 schema 使用全局插件元数据。
+- 受控浏览器 smoke（假密钥、独立 SQLite、伪 game.cn artifact、headless Edge、无真实米哈游流量）11 项通过：game.cn 插件列表/预览/全局选择、测试游戏只由插件 metadata 出现在表单、编辑既有账号回显、保存不丢未来顶层键/社区 legacy 键/国服 legacy 键/游戏子项 legacy 键/未知游戏/国际服/云游戏/网页活动 legacy 键、勾选新增测试游戏可持久化、game.cn 回退 builtin。
+- 未连接真实米哈游服务器，未做真实扫码或真实 SMTP 投递；伪 artifact 仅验证选择/UI/元数据链路，不代表真实签到协议可用。
+
 分支 `feat/plugin-phase1` Phase 3 验证观察（2026-12-10 16:45 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - 已实现 schema v5 账号 `credential_schema`/`reauth_required` 与账号级插件覆盖；运行时解析顺序为账号覆盖 > 全局选择 > builtin，覆盖同样按 hash 钉住并执行前复验。

@@ -62,6 +62,51 @@ func validHost(host string) bool {
 	return true
 }
 
+func validateTasks(tasks *pluginapi.ManifestTasks) error {
+	if tasks == nil {
+		return nil
+	}
+	if len(tasks.Groups) == 0 {
+		return fmt.Errorf("tasks.groups must not be empty when tasks is present")
+	}
+	seenGroups := map[string]bool{}
+	for _, group := range tasks.Groups {
+		if group.Key == "" || group.Name == "" || len(group.Path) == 0 {
+			return fmt.Errorf("task group missing key/name/path")
+		}
+		if seenGroups[group.Key] {
+			return fmt.Errorf("duplicate task group %q", group.Key)
+		}
+		seenGroups[group.Key] = true
+		if group.EnableKey == "" {
+			return fmt.Errorf("task group %q missing enable_key", group.Key)
+		}
+		if group.Type != "bool_children" && group.Type != "key_list" {
+			return fmt.Errorf("task group %q has unsupported type", group.Key)
+		}
+		if group.Type == "bool_children" && group.ItemField == "" {
+			return fmt.Errorf("task group %q missing item_field", group.Key)
+		}
+		if group.Type == "key_list" && group.ListKey == "" {
+			return fmt.Errorf("task group %q missing list_key", group.Key)
+		}
+		if len(group.Items) == 0 {
+			return fmt.Errorf("task group %q must contain items", group.Key)
+		}
+		seenItems := map[string]bool{}
+		for _, item := range group.Items {
+			if item.Key == "" || item.Name == "" {
+				return fmt.Errorf("task item missing key/name")
+			}
+			if seenItems[item.Key] {
+				return fmt.Errorf("duplicate task item %q", item.Key)
+			}
+			seenItems[item.Key] = true
+		}
+	}
+	return nil
+}
+
 func validateManifest(m pluginapi.Manifest, kind, id, version string) error {
 	if m.ManifestVersion != 1 || m.PluginAPI != pluginapi.APIVersion {
 		return fmt.Errorf("unsupported manifest/plugin api")
@@ -113,6 +158,9 @@ func validateManifest(m pluginapi.Manifest, kind, id, version string) error {
 		if !validHost(host) {
 			return fmt.Errorf("invalid network host %q", host)
 		}
+	}
+	if err := validateTasks(m.Tasks); err != nil {
+		return err
 	}
 	key := platformKey()
 	entry := m.Entry[key]

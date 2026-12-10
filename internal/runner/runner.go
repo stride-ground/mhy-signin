@@ -136,13 +136,20 @@ func (m *Manager) execute(runID int64) {
 	client := m.newClient()
 	execCtx := signin.Context{AccountID: account.ID, DisplayName: account.DisplayName, Enabled: account.Enabled, CNCookie: cookie, SToken: stoken, OSCookie: osCookie, UID: account.UID, STUID: account.STUID, MID: account.MID, Device: device, TaskConfig: task}
 	prepared := client.PrepareSession(execCtx)
+	credentialFacts := pluginhost.CredentialFacts{Schema: account.CredentialSchema, HasCNCookie: cookie != "", HasSToken: stoken != "", HasOSCookie: osCookie != "", HasMID: account.MID != "", DeviceJSON: account.DeviceJSON}
 	var bbsModule signin.Module
-	if account.ReauthRequired {
+	if m.accountNeedsReauth(account, signin.ModuleKindBBS, credentialFacts) {
 		bbsModule = reauthModule{kind: signin.ModuleKindBBS}
 	} else {
 		bbsModule = m.pluginModule(account.ID, signin.ModuleKindBBS, runID, run.TriggerType)
 	}
-	result := client.ExecutePreparedWithModules(prepared, bbsModule, nil)
+	var gameModule signin.Module
+	if m.accountNeedsReauth(account, signin.ModuleKindGameCN, credentialFacts) {
+		gameModule = reauthModule{kind: signin.ModuleKindGameCN}
+	} else {
+		gameModule = m.pluginModule(account.ID, signin.ModuleKindGameCN, runID, run.TriggerType)
+	}
+	result := client.ExecutePreparedWithModules(prepared, bbsModule, gameModule)
 	if result.UpdatedCookie != "" && result.UpdatedCookie != cookie {
 		if enc, err := m.box.EncryptSecret(result.UpdatedCookie); err == nil {
 			account.CNCookieEnc = enc
