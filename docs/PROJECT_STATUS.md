@@ -25,6 +25,8 @@
 
 ## 验证快照
 
+分支 `chore/release-v0.7.0` 验证观察（2026-12-10 21:45 Asia/Shanghai，尚未合并）：release 准备将 VERSION/buildinfo 同步到 0.7.0 并记录 Web 用户归档、impl 可见性和账号列表布局修复；本发布按 D-0026 为普通宿主-only release，不重新发布插件或 full 包。验证结果以本分支最终检查和 CI 为准。
+
 分支 `feat/web-user-archive` 验证观察（2026-12-10 21:05 Asia/Shanghai，尚未合并）：实现 D-0027 Web 用户归档软删除；schema v6 增加 `web_users.archived_at`，归档会改名释放原用户名，session 绑定用户 id 防止同名新用户继承旧会话。后端回归测试覆盖归档、用户名复用、禁止 Web 恢复、归档 session 失效和审计行保留；`go test ./...`、`go vet ./...`、`node --check`、文档治理检查通过。受控浏览器 smoke（独立 SQLite、假密钥、无真实米哈游流量）通过：管理员创建用户、确认归档删除、归档用户名带用户 id/唯一后缀、原用户名可立即复建、归档行展示为审计保留且不提供修改按钮。
 
 分支 `fix/account-result-layout` 验证观察（2026-12-10 20:05 Asia/Shanghai，尚未合并）：普通用户运行详情不再接收/展示 `impl`；管理员 `/api/accounts` 与 `/api/runs/:id` 可核验本次实际执行实现；账号列表增加最小列宽、badge 不换行溢出和操作按钮 flex 布局以修复错位。`go test ./internal/web -run TestPluginDebugOnlyAdminInRunDetail` 通过。
