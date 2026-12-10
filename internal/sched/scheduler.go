@@ -289,7 +289,7 @@ func (s *Scheduler) launchDueJobs(now time.Time) {
 }
 
 func isRetryable(status, errorType string) bool {
-	return (status == "failed" || status == "partial") && errorType != "credential_expired" && errorType != "captcha" && status != "captcha"
+	return (status == "failed" || status == "partial") && errorType != "credential_expired" && errorType != "reauth_required" && errorType != "captcha" && status != "captcha"
 }
 
 func (s *Scheduler) reconcileFinishedJobs(now time.Time) {
@@ -329,7 +329,7 @@ func (s *Scheduler) reconcileFinishedJobs(now time.Time) {
 					trigger = "retry"
 				}
 				tasks := signin.TaskResultsFromSummaryJSON(run.SummaryJSON)
-				s.runner.QueueRunNotification(account, trigger, run.Status, run.ErrorType, message, signin.UserSafeDetailLines(tasks), signin.UserSafeDetailFocus(tasks), runner.IssueKeysForTasks(tasks))
+				s.runner.QueueRunNotification(account, trigger, run.Status, run.ErrorType, message, signin.UserSafeDetailLines(tasks), signin.UserSafeDetailFocus(tasks), runner.IssueKeysFromSummaryJSON(run.SummaryJSON, tasks))
 			}
 		}
 	}

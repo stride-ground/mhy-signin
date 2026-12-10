@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stride-ground/mhy-signin/internal/guidance"
 	"github.com/stride-ground/mhy-signin/internal/importer"
+	"github.com/stride-ground/mhy-signin/internal/runner"
 	"github.com/stride-ground/mhy-signin/internal/sec"
 	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
@@ -76,7 +76,7 @@ func accountOut(box *sec.SecretBox, a store.Account) map[string]any {
 			keys[k] = true
 		}
 	}
-	return map[string]any{"id": a.ID, "display_name": a.DisplayName, "created_by": a.CreatedBy, "enabled": a.Enabled, "uid_masked": sec.MaskIdentifier(a.UID, 4), "stuid_masked": sec.MaskIdentifier(a.STUID, 4), "mid_masked": sec.MaskIdentifier(a.MID, 4), "has_cn_cookie": a.CNCookieEnc != "", "has_stoken": a.STokenEnc != "", "has_os_cookie": a.OSCookieEnc != "", "cloud_token_status": map[string]bool{"cn_genshin": keys["cn_genshin"], "cn_zzz": keys["cn_zzz"], "os_genshin": keys["os_genshin"]}, "device": jsonMap(a.DeviceJSON, DefaultDevice()), "task_config": jsonMap(a.TaskConfigJSON, DefaultTaskConfig()), "notify_email_enabled": a.NotifyEmailEnabled, "notify_email": a.NotifyEmail, "notify_on_failure": a.NotifyOnFailure, "notify_on_captcha": a.NotifyOnCaptcha, "notify_on_credential_expired": a.NotifyOnCredentialExpired, "notify_on_success": a.NotifyOnSuccess, "created_at": a.CreatedAt, "updated_at": a.UpdatedAt, "last_run_at": nullable(a.LastRunAt), "last_status": nullable(a.LastStatus), "last_error_type": nullable(a.LastErrorType)}
+	return map[string]any{"id": a.ID, "display_name": a.DisplayName, "created_by": a.CreatedBy, "enabled": a.Enabled, "uid_masked": sec.MaskIdentifier(a.UID, 4), "stuid_masked": sec.MaskIdentifier(a.STUID, 4), "mid_masked": sec.MaskIdentifier(a.MID, 4), "has_cn_cookie": a.CNCookieEnc != "", "has_stoken": a.STokenEnc != "", "has_os_cookie": a.OSCookieEnc != "", "credential_schema": a.CredentialSchema, "reauth_required": a.ReauthRequired, "cloud_token_status": map[string]bool{"cn_genshin": keys["cn_genshin"], "cn_zzz": keys["cn_zzz"], "os_genshin": keys["os_genshin"]}, "device": jsonMap(a.DeviceJSON, DefaultDevice()), "task_config": jsonMap(a.TaskConfigJSON, DefaultTaskConfig()), "notify_email_enabled": a.NotifyEmailEnabled, "notify_email": a.NotifyEmail, "notify_on_failure": a.NotifyOnFailure, "notify_on_captcha": a.NotifyOnCaptcha, "notify_on_credential_expired": a.NotifyOnCredentialExpired, "notify_on_success": a.NotifyOnSuccess, "created_at": a.CreatedAt, "updated_at": a.UpdatedAt, "last_run_at": nullable(a.LastRunAt), "last_status": nullable(a.LastStatus), "last_error_type": nullable(a.LastErrorType)}
 }
 func nullable(v string) any {
 	if v == "" {
@@ -150,12 +150,12 @@ type taskResultWithIssue struct {
 	IssueKey string `json:"issue_key,omitempty"`
 }
 
-func taskResultsWithIssues(tasks []signin.TaskResult) []taskResultWithIssue {
+func taskResultsWithIssues(tasks []signin.TaskResult, issueKeys map[string]string) []taskResultWithIssue {
 	out := make([]taskResultWithIssue, 0, len(tasks))
 	for _, task := range tasks {
 		item := taskResultWithIssue{TaskResult: task}
-		if task.Status == "failed" || task.Status == "partial" || task.Status == "captcha" || task.Status == "credential_expired" {
-			item.IssueKey = guidance.ClassifyTask(task.Key, task.Status, task.Reason)
+		if task.Status == "failed" || task.Status == "partial" || task.Status == "captcha" || task.Status == "credential_expired" || task.Status == "reauth_required" {
+			item.IssueKey = issueKeys[task.Key]
 		}
 		out = append(out, item)
 	}
@@ -179,13 +179,14 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 		}
 		out := []map[string]any{}
 		for _, a := range list {
-			item := accountOut(s.box, a)
+			item := s.accountOutWithSchema(a)
 			if next := s.db.NextPendingScheduleAt(a.ID, store.Now()); next != "" {
 				item["next_run_at"] = next
 			}
 			if run, err := s.db.LatestRunForAccount(a.ID); err == nil {
 				tasks := signin.TaskResultsFromSummaryJSON(run.SummaryJSON)
-				latest := map[string]any{"id": run.ID, "status": run.Status, "error_type": nullable(run.ErrorType), "finished_at": nullable(run.FinishedAt), "duration_ms": run.DurationMS, "trigger_type": run.TriggerType, "task_results": taskResultsWithIssues(tasks)}
+				latest := map[string]any{"id": run.ID, "status": run.Status, "error_type": nullable(run.ErrorType), "finished_at": nullable(run.FinishedAt), "duration_ms": run.DurationMS, "trigger_type": run.TriggerType, "task_results": taskResultsWithIssues(tasks, runner.TaskIssueKeysFromSummaryJSON(run.SummaryJSON, tasks))}
+				latest["impl"] = jsonMap(run.SummaryJSON, map[string]any{})["impl"]
 				var job store.ScheduleJob
 				hasJob := false
 				var retry store.ScheduleJob
@@ -248,6 +249,8 @@ func (s *Server) accountSubroutes(w http.ResponseWriter, r *http.Request) {
 		s.runAccount(w, r, id)
 	case strings.HasSuffix(path, "/runs"):
 		s.accountRuns(w, r, id)
+	case strings.HasSuffix(path, "/clear-reauth"):
+		s.adminClearReauth(w, r, id)
 	default:
 		s.accountByID(w, r, id)
 	}
@@ -297,7 +300,7 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(sess, r, "account.create", "account", jsonNumber(created.ID), map[string]any{"display_name": created.DisplayName})
-	writeJSON(w, 201, accountOut(s.box, created))
+	writeJSON(w, 201, s.accountOutWithSchema(created))
 }
 func fmtInt(v int64) string     { return strconv.FormatInt(v, 10) }
 func jsonNumber(v int64) string { return fmtInt(v) }
@@ -314,7 +317,7 @@ func (s *Server) accountByID(w http.ResponseWriter, r *http.Request, id int64) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, 200, accountOut(s.box, a))
+		writeJSON(w, 200, s.accountOutWithSchema(a))
 	case http.MethodPatch:
 		if !s.requireCSRF(w, r, sess) {
 			return
@@ -378,7 +381,7 @@ func (s *Server) accountByID(w http.ResponseWriter, r *http.Request, id int64) {
 			return
 		}
 		s.audit(sess, r, "account.update", "account", fmtInt(id), map[string]any{"display_name": updated.DisplayName})
-		writeJSON(w, 200, accountOut(s.box, updated))
+		writeJSON(w, 200, s.accountOutWithSchema(updated))
 	case http.MethodDelete:
 		if !s.requireCSRF(w, r, sess) {
 			return
@@ -492,7 +495,8 @@ func (s *Server) runByID(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 405, "method not allowed")
 		return
 	}
-	if _, ok := s.requireAuth(w, r); !ok {
+	sess, ok := s.requireAuth(w, r)
+	if !ok {
 		return
 	}
 	id := idAt(r.URL.Path, "/api/runs/")
@@ -501,7 +505,11 @@ func (s *Server) runByID(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "运行记录不存在")
 		return
 	}
-	writeJSON(w, 200, runOut(run))
+	out := runOut(run)
+	if sess.Role == "admin" {
+		out["plugin_debug"] = pluginDebugRows(s.db, run.ID)
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) importLegacy(w http.ResponseWriter, r *http.Request) {

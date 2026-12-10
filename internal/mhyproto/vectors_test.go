@@ -21,21 +21,26 @@ func TestDSVectors(t *testing.T) {
 	var v struct {
 		Timestamp string                           `json:"timestamp"`
 		Nonce     string                           `json:"nonce"`
+		Salts     map[string]string                `json:"salts"`
 		WebOrApp  map[string]string                `json:"web_or_app"`
 		X6        struct{ Query, Body, DS string } `json:"x6"`
 		Passport  struct{ Body, Query, DS string } `json:"passport"`
 	}
 	readJSON(t, "../../testvectors/ds.json", &v)
-	if got := DSAppOrWeb(v.Timestamp, v.Nonce, false); got != v.WebOrApp["app"] {
+	profile := DefaultProfile()
+	if profile.SaltApp != v.Salts["app"] || profile.SaltWeb != v.Salts["web"] || profile.SaltX6 != v.Salts["x6"] || profile.SaltPassport != v.Salts["passport"] {
+		t.Fatalf("default profile salts drifted from protocol vectors")
+	}
+	if got := DSAppOrWeb(v.Timestamp, v.Nonce, v.Salts["app"]); got != v.WebOrApp["app"] {
 		t.Fatalf("app ds %s", got)
 	}
-	if got := DSAppOrWeb(v.Timestamp, v.Nonce, true); got != v.WebOrApp["web"] {
+	if got := DSAppOrWeb(v.Timestamp, v.Nonce, v.Salts["web"]); got != v.WebOrApp["web"] {
 		t.Fatalf("web ds %s", got)
 	}
-	if got := DSX6(v.Timestamp, v.Nonce, v.X6.Query, v.X6.Body); got != v.X6.DS {
+	if got := DSX6(v.Timestamp, v.Nonce, v.X6.Query, v.X6.Body, v.Salts["x6"]); got != v.X6.DS {
 		t.Fatalf("x6 ds %s", got)
 	}
-	if got := DSPassport(v.Timestamp, v.Nonce, v.Passport.Body); got != v.Passport.DS {
+	if got := DSPassport(v.Timestamp, v.Nonce, v.Passport.Body, v.Salts["passport"]); got != v.Passport.DS {
 		t.Fatalf("passport ds %s", got)
 	}
 }

@@ -9,14 +9,20 @@ import (
 	"github.com/stride-ground/mhy-signin/internal/qrlogin"
 )
 
-func (c *Client) Execute(ctx Context) Result {
-	c.logs = nil
-	res := Result{StatusCode: 0, Status: "success", Summary: map[string]any{}}
-	if !ctx.Enabled {
-		return Result{StatusCode: 1, Status: "failed", ErrorType: "failure", Message: "Config 未启用！", Summary: map[string]any{}}
-	}
-	if ctx.CNCookie == "" {
-		return Result{StatusCode: 1, Status: "failed", ErrorType: "credential_expired", Message: "缺少国服 Cookie", Summary: map[string]any{}}
+type PreparedSession struct {
+	Context       Context
+	UpdatedCookie string
+	Logs          []string
+}
+
+func initialSummary() map[string]any {
+	return map[string]any{"impl": ImplBuiltin}
+}
+
+func (c *Client) PrepareSession(ctx Context) PreparedSession {
+	prepared := PreparedSession{Context: ctx}
+	if !ctx.Enabled || ctx.CNCookie == "" {
+		return prepared
 	}
 	if ctx.SToken != "" && ctx.MID != "" {
 		cookies := mhyproto.ParseCookie(ctx.CNCookie)
@@ -30,25 +36,66 @@ func (c *Client) Execute(ctx Context) Result {
 		userInfo := map[string]any{"mid": ctx.MID, "aid": ctx.STUID}
 		completed, errs := qrlogin.CompleteCookies(c.qr(), cookies, userInfo, deviceString(ctx.Device, "id"))
 		if len(errs) > 0 {
-			c.push("凭据补齐失败：%s", strings.Join(errs, ";"))
+			prepared.Logs = append(prepared.Logs, fmt.Sprintf("凭据补齐失败：%s", strings.Join(errs, ";")))
 		}
 		if len(completed) > 0 {
-			ctx.CNCookie = qrlogin.FormatAccountCookie(completed)
-			res.UpdatedCookie = ctx.CNCookie
+			prepared.Context.CNCookie = qrlogin.FormatAccountCookie(completed)
+			prepared.UpdatedCookie = prepared.Context.CNCookie
 		}
 	}
-	var bbsRes, gameRes moduleResult
-	bbsRes = c.runBBS(ctx)
-	gameRes = c.runGames(ctx)
+	return prepared
+}
+
+func (c *Client) Execute(ctx Context) Result {
+	return c.ExecutePrepared(c.PrepareSession(ctx))
+}
+
+func (c *Client) ExecutePrepared(prepared PreparedSession) Result {
+	return c.ExecutePreparedWithModules(prepared, nil, nil)
+}
+
+func (c *Client) ExecutePreparedWithModules(prepared PreparedSession, bbsOverride, gameOverride Module) Result {
+	ctx := prepared.Context
+	c.logs = append([]string(nil), prepared.Logs...)
+	res := Result{StatusCode: 0, Status: "success", Summary: initialSummary(), UpdatedCookie: prepared.UpdatedCookie}
+	if !ctx.Enabled {
+		return Result{StatusCode: 1, Status: "failed", ErrorType: "failure", Message: "Config 未启用！", Summary: initialSummary()}
+	}
+	if ctx.CNCookie == "" {
+		return Result{StatusCode: 1, Status: "failed", ErrorType: "credential_expired", Message: "缺少国服 Cookie", Summary: initialSummary()}
+	}
+
+	profile := c.profile()
+	secrets := SecretValues{CNCookie: ctx.CNCookie, SToken: ctx.SToken, OSCookie: ctx.OSCookie}
+	account := AccountMeta{ID: ctx.AccountID, DisplayName: ctx.DisplayName, Enabled: ctx.Enabled, UID: ctx.UID, STUID: ctx.STUID, MID: ctx.MID}
+	bbsInput := ModuleInput{Account: account, Secrets: secrets, Device: ctx.Device, TaskConfig: nested(ctx.TaskConfig, "mihoyobbs"), Profile: profile}
+	gameInput := ModuleInput{Account: account, Secrets: secrets, Device: ctx.Device, TaskConfig: nested(ctx.TaskConfig, "games", "cn"), Profile: profile}
+
+	var bbsModule Module = builtinBBSModule{client: c}
+	var gameModule Module = builtinGameCNModule{client: c}
+	if bbsOverride != nil {
+		bbsModule = bbsOverride
+	}
+	if gameOverride != nil {
+		gameModule = gameOverride
+	}
+	bbsOut := bbsModule.Run(bbsInput)
+	gameOut := gameModule.Run(gameInput)
+
 	deferred := deferredModules(ctx.TaskConfig)
 	if len(deferred) > 0 {
 		c.push("以下任务配置已保存，但当前版本不支持执行：%s", strings.Join(deferred, "、"))
 	}
 	res.Message = strings.Join(c.logs, "\n")
-	credential := bbsRes.CredentialExpired || gameRes.CredentialExpired
-	captcha := bbsRes.Captcha || gameRes.Captcha
-	partial := bbsRes.Partial || gameRes.Partial || bbsRes.Failed || gameRes.Failed
+	reauth := bbsOut.Status == "reauth_required" || gameOut.Status == "reauth_required"
+	credential := bbsOut.Status == "credential_expired" || gameOut.Status == "credential_expired"
+	captcha := bbsOut.Status == "captcha" || gameOut.Status == "captcha"
+	partial := bbsOut.Status == "failed" || bbsOut.Status == "partial" || gameOut.Status == "failed" || gameOut.Status == "partial"
 	switch {
+	case reauth:
+		res.StatusCode = 1
+		res.Status = "failed"
+		res.ErrorType = "reauth_required"
 	case credential:
 		res.StatusCode = 1
 		res.Status = "failed"
@@ -65,18 +112,51 @@ func (c *Client) Execute(ctx Context) Result {
 		res.StatusCode = 0
 		res.Status = "success"
 	}
-	tasks := append([]TaskResult{}, bbsRes.Tasks...)
-	tasks = append(tasks, gameRes.Tasks...)
+	tasks := append([]TaskResult{}, bbsOut.Tasks...)
+	tasks = append(tasks, gameOut.Tasks...)
 	res.Tasks = tasks
+	bbsImpl := any(ImplBuiltin)
+	gameImpl := any(ImplBuiltin)
+	if bbsOut.Implementation != nil {
+		bbsImpl = bbsOut.Implementation
+	}
+	if gameOut.Implementation != nil {
+		gameImpl = gameOut.Implementation
+	}
+	if bbsImpl == ImplBuiltin && gameImpl == ImplBuiltin {
+		res.Summary["impl"] = ImplBuiltin
+	} else {
+		res.Summary["impl"] = map[string]any{"bbs": bbsImpl, "game.cn": gameImpl}
+	}
 	res.Summary["status_code"] = res.StatusCode
 	res.Summary["deferred_modules"] = deferred
 	res.Summary["task_results"] = tasks
+	res.DeviceUpdates = map[string]any{}
+	for key, value := range bbsOut.DeviceUpdates {
+		res.DeviceUpdates[key] = value
+	}
+	for key, value := range gameOut.DeviceUpdates {
+		res.DeviceUpdates[key] = value
+	}
+	if bbsOut.DeviceUpdateError != "" {
+		res.DeviceUpdateError = bbsOut.DeviceUpdateError
+	} else {
+		res.DeviceUpdateError = gameOut.DeviceUpdateError
+	}
+	if res.ErrorType == "" || res.ErrorType == "failure" {
+		for _, out := range []ModuleOutput{bbsOut, gameOut} {
+			if out.ErrorType != "" {
+				res.ErrorType = out.ErrorType
+				break
+			}
+		}
+	}
 	return res
 }
 
 func taskStatusRank(status string) int {
 	switch status {
-	case "credential_expired":
+	case "reauth_required", "credential_expired":
 		return 4
 	case "captcha":
 		return 3
@@ -90,8 +170,15 @@ func taskStatusRank(status string) int {
 }
 
 func (t *TaskResult) mark(status, reason string) {
+	t.markWithCode(status, reason, "")
+}
+
+func (t *TaskResult) markWithCode(status, reason, reasonCode string) {
 	if taskStatusRank(status) >= taskStatusRank(t.Status) {
 		t.Status = status
+		if reasonCode != "" {
+			t.ReasonCode = reasonCode
+		}
 	}
 	t.addReason(reason)
 }
@@ -124,6 +211,8 @@ func userSafeStatusText(status string) string {
 		return "需要验证码"
 	case "credential_expired":
 		return "登录状态失效"
+	case "reauth_required":
+		return "需要重新授权"
 	case "skipped":
 		return "未执行"
 	default:
@@ -224,6 +313,7 @@ func deferredModules(task map[string]any) []string {
 }
 
 func (c *Client) Validate(ctx Context) map[string]string {
+	profile := c.profile()
 	checks := map[string]string{"cn_cookie": "missing", "stoken": "missing"}
 	if ctx.CNCookie != "" {
 		checks["cn_cookie"] = "present"
@@ -232,7 +322,7 @@ func (c *Client) Validate(ctx Context) map[string]string {
 		checks["stoken"] = "present"
 	}
 	if ctx.CNCookie != "" {
-		roles := c.getGameRoles(gameHeaders(ctx), "hk4e_cn")
+		roles := c.getGameRoles(gameHeaders(ctx, profile), "hk4e_cn", profile)
 		if len(roles) > 0 {
 			checks["cn_cookie"] = "ok"
 		} else {

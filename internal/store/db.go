@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 3
+const SchemaVersion = 5
 
 const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
@@ -93,6 +93,9 @@ func nullInt(v int) any {
 }
 
 func migrateExisting(db *sql.DB) error {
+	if err := migratePluginSelections(db); err != nil {
+		return err
+	}
 	for _, table := range []struct {
 		name    string
 		columns []struct{ column, ddl string }
@@ -106,12 +109,84 @@ func migrateExisting(db *sql.DB) error {
 		{"login_sessions", []struct{ column, ddl string }{
 			{"bind_account_id", "ALTER TABLE login_sessions ADD COLUMN bind_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL"},
 		}},
+		{"accounts", []struct{ column, ddl string }{
+			{"credential_schema", "ALTER TABLE accounts ADD COLUMN credential_schema TEXT NOT NULL DEFAULT 'mhy.appbbs.v2'"},
+			{"reauth_required", "ALTER TABLE accounts ADD COLUMN reauth_required INTEGER NOT NULL DEFAULT 0"},
+		}},
 	} {
 		if err := ensureColumns(db, table.name, table.columns); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func tableColumns(db *sql.DB, table string) (map[string]bool, error) {
+	cols := map[string]bool{}
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return cols, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull int
+		var dflt any
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return cols, err
+		}
+		cols[name] = true
+	}
+	return cols, rows.Err()
+}
+
+func migratePluginSelections(db *sql.DB) error {
+	var tableName string
+	err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name='plugin_selections'").Scan(&tableName)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cols, err := tableColumns(db, "plugin_selections")
+	if err != nil {
+		return err
+	}
+	if cols["account_id"] {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmts := []string{
+		"ALTER TABLE plugin_selections RENAME TO plugin_selections_v4",
+		`CREATE TABLE plugin_selections (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ scope TEXT NOT NULL CHECK(scope IN ('global','account')),
+ kind TEXT NOT NULL,
+ account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+ plugin_id TEXT NOT NULL,
+ version TEXT NOT NULL,
+ sha256 TEXT NOT NULL,
+ operator TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+)`,
+		`INSERT INTO plugin_selections(id,scope,kind,account_id,plugin_id,version,sha256,operator,created_at,updated_at)
+SELECT id,scope,kind,NULL,plugin_id,version,sha256,operator,created_at,updated_at FROM plugin_selections_v4`,
+		"DROP TABLE plugin_selections_v4",
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func ensureColumns(db *sql.DB, table string, migrations []struct{ column, ddl string }) error {
@@ -178,6 +253,8 @@ CREATE TABLE IF NOT EXISTS accounts (
  cloud_token_keys TEXT NOT NULL DEFAULT '',
  device_json TEXT NOT NULL DEFAULT '{}',
  task_config_json TEXT NOT NULL DEFAULT '{}',
+ credential_schema TEXT NOT NULL DEFAULT 'mhy.appbbs.v2',
+ reauth_required INTEGER NOT NULL DEFAULT 0,
  notify_email_enabled INTEGER NOT NULL DEFAULT 0,
  notify_email TEXT NOT NULL DEFAULT '',
  notify_on_failure INTEGER NOT NULL DEFAULT 1,
@@ -309,4 +386,39 @@ CREATE TABLE IF NOT EXISTS agent_announcements (
  updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_agent_announcements_id ON agent_announcements(id DESC);
+
+CREATE TABLE IF NOT EXISTS plugin_selections (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ scope TEXT NOT NULL CHECK(scope IN ('global','account')),
+ kind TEXT NOT NULL,
+ account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+ plugin_id TEXT NOT NULL,
+ version TEXT NOT NULL,
+ sha256 TEXT NOT NULL,
+ operator TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_plugin_selections_global ON plugin_selections(scope,kind) WHERE scope='global';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_plugin_selections_account ON plugin_selections(scope,kind,account_id) WHERE scope='account';
+CREATE TABLE IF NOT EXISTS run_plugin_debug (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id INTEGER NOT NULL REFERENCES run_records(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL,
+ plugin_id TEXT NOT NULL DEFAULT '',
+ version TEXT NOT NULL DEFAULT '',
+ sha256 TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL,
+ transcript_json TEXT NOT NULL DEFAULT '{}',
+ stderr_safe TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ UNIQUE(run_id, kind)
+);
+CREATE TABLE IF NOT EXISTS runtime_state (
+ key TEXT PRIMARY KEY,
+ value TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_run_plugin_debug_run ON run_plugin_debug(run_id, kind);
+
 `

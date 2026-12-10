@@ -19,6 +19,9 @@ type Config struct {
 	ScheduleTimezone string
 	SMTPPassword     string
 	StaticDir        string
+	PluginRoot       string
+	PluginBBS        string
+	PluginGameCN     string
 }
 
 func Load() Config {
@@ -35,6 +38,9 @@ func Load() Config {
 		ScheduleTimezone: getenv("MHY_SCHEDULE_TIMEZONE", "Asia/Shanghai"),
 		SMTPPassword:     os.Getenv("MHY_SMTP_PASSWORD"),
 		StaticDir:        getenv("MHY_STATIC_DIR", "./static"),
+		PluginRoot:       getenv("MHY_PLUGIN_ROOT", "./plus"),
+		PluginBBS:        getenv("MHY_PLUGIN_BBS", ""),
+		PluginGameCN:     getenv("MHY_PLUGIN_GAME_CN", ""),
 	}
 	ring := getenv("MHY_SECRET_KEY_RING", "")
 	if ring != "" {

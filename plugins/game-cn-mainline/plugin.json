@@ -1,0 +1,93 @@
+{
+  "manifest_version": 1,
+  "id": "game-cn-mainline",
+  "kind": "game.cn",
+  "name": "国服游戏签到（主线实现）",
+  "version": "1.0.0",
+  "plugin_api": 1,
+  "entry": {
+    "linux/amd64": "plugin-linux-amd64",
+    "windows/amd64": "plugin-windows-amd64.exe"
+  },
+  "sha256": {
+    "linux/amd64": "0000000000000000000000000000000000000000000000000000000000000000",
+    "windows/amd64": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "credential_schema": "mhy.appbbs.v2",
+  "credential_requires": [
+    "cn_cookie",
+    "device"
+  ],
+  "credential_optional": [
+    "device_fp"
+  ],
+  "reauth": {
+    "compatible_from": [
+      "mhy.appbbs.v2"
+    ]
+  },
+  "network_hosts": [
+    "api-takumi.mihoyo.com",
+    "act-nap-api.mihoyo.com"
+  ],
+  "capabilities": [
+    "http_json"
+  ],
+  "timeouts": {
+    "run_seconds": 300
+  },
+  "description": "对齐上游主线版本的国服游戏签到实现",
+  "tasks": {
+    "groups": [
+      {
+        "key": "games.cn",
+        "name": "国服游戏签到",
+        "path": [
+          "games",
+          "cn"
+        ],
+        "type": "bool_children",
+        "enable_key": "enable",
+        "default_enabled": true,
+        "item_field": "checkin",
+        "items": [
+          {
+            "key": "honkai2",
+            "name": "崩坏学园2（国服）",
+            "default": false
+          },
+          {
+            "key": "honkai3rd",
+            "name": "崩坏3（国服）",
+            "default": false
+          },
+          {
+            "key": "tears_of_themis",
+            "name": "未定事件簿（国服）",
+            "default": false
+          },
+          {
+            "key": "genshin",
+            "name": "原神（国服）",
+            "default": true
+          },
+          {
+            "key": "honkai_sr",
+            "name": "崩坏：星穹铁道（国服）",
+            "default": false
+          },
+          {
+            "key": "zzz",
+            "name": "绝区零（国服）",
+            "default": false
+          },
+          {
+            "key": "planet",
+            "name": "星布谷地（国服）",
+            "default": false
+          }
+        ]
+      }
+    ]
+  }
+}

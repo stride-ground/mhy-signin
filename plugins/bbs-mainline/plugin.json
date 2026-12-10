@@ -1,0 +1,103 @@
+{
+  "manifest_version": 1,
+  "id": "bbs-mainline",
+  "kind": "bbs",
+  "name": "米游社社区签到（主线实现）",
+  "version": "1.0.0",
+  "plugin_api": 1,
+  "entry": {
+    "linux/amd64": "plugin-linux-amd64",
+    "windows/amd64": "plugin-windows-amd64.exe"
+  },
+  "sha256": {
+    "linux/amd64": "0000000000000000000000000000000000000000000000000000000000000000",
+    "windows/amd64": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "credential_schema": "mhy.appbbs.v2",
+  "credential_requires": [
+    "cn_cookie",
+    "device"
+  ],
+  "credential_optional": [
+    "stoken",
+    "mid",
+    "device_fp"
+  ],
+  "reauth": {
+    "compatible_from": [
+      "mhy.appbbs.v2"
+    ]
+  },
+  "network_hosts": [
+    "bbs-api.miyoushe.com"
+  ],
+  "capabilities": [
+    "http_json"
+  ],
+  "timeouts": {
+    "run_seconds": 300
+  },
+  "description": "对齐上游主线版本的社区签到实现",
+  "tasks": {
+    "groups": [
+      {
+        "key": "mihoyobbs",
+        "name": "米游社社区签到",
+        "path": [
+          "mihoyobbs"
+        ],
+        "type": "key_list",
+        "enable_key": "enable",
+        "default_enabled": true,
+        "list_key": "checkin_list",
+        "items": [
+          {
+            "key": "1",
+            "name": "崩坏3",
+            "default": false
+          },
+          {
+            "key": "2",
+            "name": "原神",
+            "default": false
+          },
+          {
+            "key": "3",
+            "name": "崩坏2",
+            "default": false
+          },
+          {
+            "key": "4",
+            "name": "未定事件簿",
+            "default": false
+          },
+          {
+            "key": "5",
+            "name": "大别野",
+            "default": true
+          },
+          {
+            "key": "6",
+            "name": "崩坏：星穹铁道",
+            "default": false
+          },
+          {
+            "key": "8",
+            "name": "绝区零",
+            "default": false
+          },
+          {
+            "key": "9",
+            "name": "崩坏：因缘精灵",
+            "default": false
+          },
+          {
+            "key": "10",
+            "name": "星布谷地",
+            "default": false
+          }
+        ]
+      }
+    ]
+  }
+}

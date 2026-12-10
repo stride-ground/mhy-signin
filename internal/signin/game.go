@@ -4,34 +4,24 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/stride-ground/mhy-signin/internal/mhyproto"
 )
 
-type gameDef struct {
-	ID, ConfigKey, Name, ActID, Player, RewardsURL, InfoURL, SignURL, Referer, Signgame string
-}
+type gameDef = mhyproto.GameDef
 
-var cnGames = []gameDef{
-	{ID: "bh2_cn", ConfigKey: "honkai2", Name: "崩坏学园2", ActID: "e202203291431091", Player: "玩家", RewardsURL: CNGameRewards, InfoURL: CNGameInfo, SignURL: CNGameSign, Referer: "https://webstatic.mihoyo.com/bbs/event/signin/bh2/index.html"},
-	{ID: "bh3_cn", ConfigKey: "honkai3rd", Name: "崩坏3", ActID: "e202306201626331", Player: "舰长", RewardsURL: CNGameRewards, InfoURL: CNGameInfo, SignURL: CNGameSign, Referer: "https://webstatic.mihoyo.com/bbs/event/signin/bh3/index.html"},
-	{ID: "nxx_cn", ConfigKey: "tears_of_themis", Name: "未定事件簿", ActID: "e202202251749321", Player: "律师", RewardsURL: CNGameRewards, InfoURL: CNGameInfo, SignURL: CNGameSign, Referer: "https://webstatic.mihoyo.com/bbs/event/signin/nxx/index.html"},
-	{ID: "hk4e_cn", ConfigKey: "genshin", Name: "原神", ActID: "e202311201442471", Player: "旅行者", RewardsURL: CNGameRewards, InfoURL: CNGameInfo, SignURL: CNGameSign, Referer: "https://act.mihoyo.com", Signgame: "hk4e"},
-	{ID: "hkrpg_cn", ConfigKey: "honkai_sr", Name: "崩坏：星穹铁道", ActID: "e202304121516551", Player: "开拓者", RewardsURL: CNGameRewards, InfoURL: CNGameInfo, SignURL: CNGameSign, Referer: "https://act.mihoyo.com"},
-	{ID: "nap_cn", ConfigKey: "zzz", Name: "绝区零", ActID: "e202406242138391", Player: "绳匠", RewardsURL: ZZZRewards, InfoURL: ZZZInfo, SignURL: ZZZSign, Referer: "https://act.mihoyo.com", Signgame: "zzz"},
-	{ID: "hyg_cn", ConfigKey: "planet", Name: "星布谷地", ActID: "e202611241658231", Player: "种星人", RewardsURL: PlanetRewards, InfoURL: PlanetInfo, SignURL: PlanetSign, Referer: "https://act.mihoyo.com", Signgame: "hyg"},
-}
-
-func (c *Client) runGames(ctx Context) moduleResult {
-	cn := nested(ctx.TaskConfig, "games", "cn")
+func (c *Client) runGames(ctx Context, profile mhyproto.Profile) moduleResult {
+	cn := ctx.TaskConfig
 	if !boolValue(cn, "enable", true) {
 		return moduleResult{}
 	}
 	res := moduleResult{}
-	for _, g := range cnGames {
-		gameCfg := nested(ctx.TaskConfig, "games", "cn", g.ConfigKey)
+	for _, g := range profile.CNGames {
+		gameCfg := nested(cn, g.ConfigKey)
 		if !boolValue(gameCfg, "checkin", g.ConfigKey == "genshin") {
 			continue
 		}
-		r := c.runGame(ctx, g)
+		r := c.runGame(ctx, profile, g)
 		res.merge(r)
 		if res.CredentialExpired {
 			return res
@@ -40,13 +30,13 @@ func (c *Client) runGames(ctx Context) moduleResult {
 	return res
 }
 
-func (c *Client) runGame(ctx Context, g gameDef) (res moduleResult) {
+func (c *Client) runGame(ctx Context, profile mhyproto.Profile, g gameDef) (res moduleResult) {
 	task := TaskResult{Key: "games.cn." + g.ConfigKey, Name: g.Name + "游戏签到", Status: "success"}
 	defer func() {
 		res.Tasks = append(res.Tasks, task)
 	}()
 	c.push("%s：", g.Name)
-	h := gameHeaders(ctx)
+	h := gameHeaders(ctx, profile)
 	h["Referer"] = g.Referer
 	if strings.HasPrefix(g.Referer, "https://act.mihoyo.com") {
 		h["Origin"] = "https://act.mihoyo.com"
@@ -54,51 +44,52 @@ func (c *Client) runGame(ctx Context, g gameDef) (res moduleResult) {
 	if g.Signgame != "" {
 		h["x-rpc-signgame"] = g.Signgame
 	}
-	roles, rolesRetcode, rolesErr := c.getGameRolesDetailed(h, g.ID)
+	roles, rolesRetcode, rolesErr := c.getGameRolesDetailed(h, g.ID, profile)
 	if rolesErr != nil {
 		res.Partial = true
-		task.mark("partial", "获取游戏角色列表网络失败")
+		task.markWithCode("partial", "获取游戏角色列表网络失败", "net_failure")
 		c.push("%s：获取游戏角色列表网络失败", g.Name)
 		return res
 	}
 	if rolesRetcode == -100 {
 		res.CredentialExpired = true
-		task.mark("credential_expired", "Cookie 已失效")
+		task.markWithCode("credential_expired", "Cookie 已失效", "credential_expired")
 		c.push("%s：Cookie 已失效", g.Name)
 		return res
 	}
 	if rolesRetcode != 0 {
 		res.Partial = true
-		task.mark("partial", fmt.Sprintf("获取游戏角色列表失败 retcode=%d", rolesRetcode))
+		task.markWithCode("partial", fmt.Sprintf("获取游戏角色列表失败 retcode=%d", rolesRetcode), fmt.Sprintf("retcode:%d", rolesRetcode))
 		c.push("%s：获取游戏角色列表失败 retcode=%d", g.Name, rolesRetcode)
 		return res
 	}
 	if len(roles) == 0 {
 		task.Status = "skipped"
+		task.ReasonCode = "no_bound_role"
 		task.addReason("未绑定游戏角色")
 		c.push("%s：并没有绑定任何%s账号", g.Name, g.Name)
 		return res
 	}
-	rewards := c.getRewards(h, g)
+	rewards := c.getRewards(h, profile, g)
 	for _, role := range roles {
 		c.wait()
 		infoURL := g.InfoURL + separator(g.InfoURL) + "act_id=" + url.QueryEscape(g.ActID) + "&region=" + url.QueryEscape(role[2]) + "&uid=" + url.QueryEscape(role[1])
 		info, _, err := doJSON(c.http(), "GET", infoURL, h, nil)
 		if err != nil {
 			res.Partial = true
-			task.mark("partial", "获取签到信息网络失败")
+			task.markWithCode("partial", "获取签到信息网络失败", "net_failure")
 			c.push("%s「%s」：签到信息网络失败", g.Player, role[0])
 			continue
 		}
 		if retcode(info) == -100 {
 			res.CredentialExpired = true
-			task.mark("credential_expired", "Cookie 已失效")
+			task.markWithCode("credential_expired", "Cookie 已失效", "credential_expired")
 			c.push("%s：Cookie 已失效", g.Name)
 			return res
 		}
 		if retcode(info) != 0 {
 			res.Partial = true
-			task.mark("partial", fmt.Sprintf("获取签到信息失败 retcode=%d", retcode(info)))
+			task.markWithCode("partial", fmt.Sprintf("获取签到信息失败 retcode=%d", retcode(info)), fmt.Sprintf("retcode:%d", retcode(info)))
 			c.push("%s「%s」：获取签到信息失败 retcode=%d", g.Player, role[0], retcode(info))
 			continue
 		}
@@ -117,7 +108,7 @@ func (c *Client) runGame(ctx Context, g gameDef) (res moduleResult) {
 			out, code, err := doJSON(c.http(), "POST", g.SignURL, h, body)
 			if err != nil || code == 429 {
 				res.Partial = true
-				task.mark("partial", "签到请求失败或触发频率限制")
+				task.markWithCode("partial", "签到请求失败或触发频率限制", "api_error")
 				c.push("%s：本次签到失败", role[0])
 				continue
 			}
@@ -128,7 +119,7 @@ func (c *Client) runGame(ctx Context, g gameDef) (res moduleResult) {
 					c.push("%s「%s」签到成功~", g.Player, role[0])
 				} else {
 					res.Captcha = true
-					task.mark("captcha", "触发验证码，游戏签到未完成")
+					task.markWithCode("captcha", "触发验证码，游戏签到未完成", "captcha")
 					c.push("%s：触发验证码，本次签到失败", role[0])
 					continue
 				}
@@ -136,12 +127,12 @@ func (c *Client) runGame(ctx Context, g gameDef) (res moduleResult) {
 				c.push("%s%s今天已经签到过了~", g.Player, role[0])
 			} else if retcode(out) == -100 {
 				res.CredentialExpired = true
-				task.mark("credential_expired", "Cookie 已失效")
+				task.markWithCode("credential_expired", "Cookie 已失效", "credential_expired")
 				c.push("%s：Cookie 已失效", g.Name)
 				return res
 			} else {
 				res.Partial = true
-				task.mark("partial", fmt.Sprintf("签到失败 retcode=%d", retcode(out)))
+				task.markWithCode("partial", fmt.Sprintf("签到失败 retcode=%d", retcode(out)), fmt.Sprintf("retcode:%d", retcode(out)))
 				c.push("%s：签到失败 retcode=%d", role[0], retcode(out))
 				continue
 			}
@@ -161,9 +152,9 @@ func separator(u string) string {
 	return "?"
 }
 
-func (c *Client) getGameRolesDetailed(h map[string]string, gameID string) ([][3]string, int, error) {
+func (c *Client) getGameRolesDetailed(h map[string]string, gameID string, profile mhyproto.Profile) ([][3]string, int, error) {
 	q := url.Values{"game_biz": {gameID}}
-	j, _, err := doJSON(c.http(), "GET", AccountInfoURL+"?"+q.Encode(), h, nil)
+	j, _, err := doJSON(c.http(), "GET", profile.AccountInfoURL+"?"+q.Encode(), h, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -180,12 +171,12 @@ func (c *Client) getGameRolesDetailed(h map[string]string, gameID string) ([][3]
 	return out, 0, nil
 }
 
-func (c *Client) getGameRoles(h map[string]string, gameID string) [][3]string {
-	out, _, _ := c.getGameRolesDetailed(h, gameID)
+func (c *Client) getGameRoles(h map[string]string, gameID string, profile mhyproto.Profile) [][3]string {
+	out, _, _ := c.getGameRolesDetailed(h, gameID, profile)
 	return out
 }
 
-func (c *Client) getRewards(h map[string]string, g gameDef) []string {
+func (c *Client) getRewards(h map[string]string, profile mhyproto.Profile, g gameDef) []string {
 	q := url.Values{"act_id": {g.ActID}}
 	j, _, err := doJSON(c.http(), "GET", g.RewardsURL+separator(g.RewardsURL)+q.Encode(), h, nil)
 	if err != nil || retcode(j) != 0 {

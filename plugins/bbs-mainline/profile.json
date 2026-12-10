@@ -1,0 +1,24 @@
+{
+  "salt_app": "9c7b896d7483e9070b27c55f1959c4d5",
+  "salt_web": "4751cb5557bfad5e249e58462c39fb0a",
+  "salt_x6": "t0qEgfub6cvueAPgR5m9aQWWVciEer7v",
+  "app_version": "2.117.0",
+  "app_id": "bll8iq97cem8",
+  "bbs_tasks_url": "https://bbs-api.miyoushe.com/apihub/wapi/getUserMissionsState",
+  "bbs_sign_url": "https://bbs-api.miyoushe.com/apihub/app/api/signIn",
+  "bbs_post_list_url": "https://bbs-api.miyoushe.com/post/api/getForumPostList",
+  "bbs_detail_url": "https://bbs-api.miyoushe.com/post/api/getPostFull",
+  "bbs_share_url": "https://bbs-api.miyoushe.com/apihub/api/getShareConf",
+  "bbs_like_url": "https://bbs-api.miyoushe.com/apihub/sapi/upvotePost",
+  "forums": {
+    "1": {"id":"1","forum_id":"1","name":"崩坏3"},
+    "2": {"id":"2","forum_id":"26","name":"原神"},
+    "3": {"id":"3","forum_id":"30","name":"崩坏2"},
+    "4": {"id":"4","forum_id":"37","name":"未定事件簿"},
+    "5": {"id":"5","forum_id":"34","name":"大别野"},
+    "6": {"id":"6","forum_id":"52","name":"崩坏：星穹铁道"},
+    "8": {"id":"8","forum_id":"57","name":"绝区零"},
+    "9": {"id":"9","forum_id":"948","name":"崩坏：因缘精灵"},
+    "10": {"id":"10","forum_id":"950","name":"星布谷地"}
+  }
+}

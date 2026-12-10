@@ -6,7 +6,7 @@
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
-- 已批准方向：签到实现插件化架构（D-0025，2026-12-10）：可信外部 Go 可执行插件+宿主能力契约，权威 PLUGIN_CONTRACT/PLUGIN_PLAN/CR-0001，当前处 Phase 0 治理落实阶段、未开始实现；
+- 已批准方向：签到实现插件化架构（D-0025，2026-12-10）：可信外部 Go 可执行插件+宿主能力契约，权威 PLUGIN_CONTRACT/PLUGIN_PLAN/CR-0001，Phase 1 无行为变化重构已按短期分支流程推进，是否成为主干现状以合并状态为准；
 - 已批准方向：Go 完整替代 Python 社区版；完整 Web YAML 导入；国际服/云游戏/网页活动延后；Go 独立演进；外部 `static/`；Linux/amd64 + systemd + nginx；语义兼容；只保留 App-BBS 扫码；并行开发采用专用根目录 linked worktrees（D-0020）。
 - 远端仓库 `stride-ground/mhy-signin` 已按用户批准创建并改为 public；`main` 平台保护已配置。首个治理 PR #1 已于 2026-12-06 14:33:09 UTC 合并，合并提交短 SHA `00fbc7e`。
 
@@ -23,6 +23,37 @@
 | 远端分支是否已同步 | `git ls-remote` / GitHub 页面 | push 后、同步本地前 |
 
 ## 验证快照
+
+分支 `feat/plugin-phase1` Phase 4 验证观察（2026-12-10 18:05 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已实现契约 v1 加法 `tasks` 元数据、reference `plugins/game-cn-mainline`、runner 按 `game.cn` 选择执行插件、按 kind 调试落库、`MHY_PLUGIN_GAME_CN` bootstrap、CI 同时构建两个 reference 插件。
+- 账号任务配置 UI 已改为按生效实现的 `tasks` 元数据渲染社区板块与国服游戏子项；保存时合并既有 `task_config_json` 并保留未知/未管理键。新增 `/api/task-schema`，账号响应携带按账号覆盖解析后的 `task_schema`。
+- 新增测试覆盖：manifest tasks 校验、动态 profile 新增游戏执行、`-100`/captcha/`-5003`/HTTP 429/网络错误/未绑定角色语义、多角色、外部 game.cn 插件端到端执行与 debug transcript 秘密引用不落明文、任务 schema 使用全局插件元数据。
+- 受控浏览器 smoke（假密钥、独立 SQLite、伪 game.cn artifact、headless Edge、无真实米哈游流量）11 项通过：game.cn 插件列表/预览/全局选择、测试游戏只由插件 metadata 出现在表单、编辑既有账号回显、保存不丢未来顶层键/社区 legacy 键/国服 legacy 键/游戏子项 legacy 键/未知游戏/国际服/云游戏/网页活动 legacy 键、勾选新增测试游戏可持久化、game.cn 回退 builtin。
+- 未连接真实米哈游服务器，未做真实扫码或真实 SMTP 投递；伪 artifact 仅验证选择/UI/元数据链路，不代表真实签到协议可用。
+
+分支 `feat/plugin-phase1` Phase 3 验证观察（2026-12-10 16:45 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已实现 schema v5 账号 `credential_schema`/`reauth_required` 与账号级插件覆盖；运行时解析顺序为账号覆盖 > 全局选择 > builtin，覆盖同样按 hash 钉住并执行前复验。
+- 已实现三档凭据兼容预检、选择/撤销后的重新预检、扫码重授权满足后清除、管理员手动清除+审计、reauth 通知复用凭据失效族队列；reauth 账号执行前直接结束模块且不产生签到流量/不自动重试。
+- 管理端插件页支持扫描列表/错误与 degraded 提示、全局选择、账号 canary、三档预览、确认、撤销覆盖/回退 builtin；管理员运行详情显示插件 id/version/hash、capability transcript 与 stderr，普通用户 API 不接收 `plugin_debug`。
+- `go test ./...` 通过；受控浏览器 smoke（假密钥、独立 SQLite、临时插件包、headless Chrome、无真实米哈游流量）8/8 通过：管理员登录、无秘密假账号、插件列表、canary 三档预览、覆盖确认、管理员调试时间线、撤销覆盖回退 builtin、DOM 无秘密形状值。
+- 未连接真实米哈游服务器，未做真实扫码或真实 SMTP 投递；插件二进制 smoke 包是本地伪 artifact，仅用于 UI/选择链路，不代表真实签到协议可用。
+
+分支 `feat/plugin-phase1` Phase 2 验证观察（2026-12-10 14:56 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已实现 `pluginapi` v1、宿主插件扫描/hash 校验、隔离进程 NDJSON runtime、`http_json` capability 代理、reference `bbs-mainline` 插件、schema v4 三表、启动 bootstrap、run debug 落库和 summary 按模块 `impl` 记录。
+- 新增关键测试覆盖：插件包构建后端到端执行成功并持久化插件 id/version/sha256；transcript 保留秘密标记但不泄露实际 Cookie；hash 钉住失败归类为 `plugin_runtime` 且不误判凭据/验证码；capability policy 违规不产生网络流量，秘密只在宿主发请求前注入，`set-cookie` 对插件脱敏。
+- `go test ./...`、`go vet ./...` 通过；宿主与 reference 插件 Linux/amd64 构建通过；`gofmt -l .` 为空；`node --check static/app.js`、`git diff --check` 与全部 Python 文档/秘密/链接/权威/状态/生命周期/Git 政策/AGENTS mutation 检查通过。未连接真实米哈游服务器，未做浏览器 smoke（本期无 UI）；管理员调试 UI 与游戏插件仍属后续阶段。
+
+分支 `feat/plugin-phase1` 验证观察（2026-12-10 14:02 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- `go test ./...`、`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 通过，构建产物已删除；`gofmt -l .` 为空。
+- `node --check static/app.js`、`git diff --check` 通过。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- 新增/调整后端测试通过：既有 fake transport 的社区 captcha + 原神成功行为等价且请求顺序不变；run summary 固定 `impl=builtin` 且任务结果含 `reason_code`；模块只接收 `mihoyobbs`/`games.cn` 子树；自定义 profile 驱动 BBS endpoint/App 版本与 QR createQRLogin endpoint/版本/AppID；`ExecutePrepared` 不再隐式做 CompleteCookies，会话准备只在显式 `PrepareSession` 中发生。
+- runner 测试通过：summary/task_results、用户安全明细与通知在落库/入队前统一脱敏；派生 cookie token、`device.id`/`device.fp` 不进入持久化运行记录或邮件正文；异常 issue 分类仍基于脱敏前任务结果，并以 `task_issue_keys` 安全元数据供 scheduler/Web 后续使用。
+- 本次未新增外部依赖、外部配置读取、文件系统扫描、插件进程/spawn、`pluginapi/`、`plus/` 或 SQLite 表；未改 UI，因此未重复浏览器 smoke；未连接真实米哈游服务器、未发送真实 SMTP 邮件。
 
 分支 `chore/inbox-ignore` 验证观察（2026-12-10 10:57 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 

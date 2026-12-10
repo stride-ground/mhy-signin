@@ -220,7 +220,7 @@ func EventTypeFor(status, errorType string) string {
 	if status == "captcha" || errorType == "captcha" {
 		return "captcha"
 	}
-	if errorType == "credential_expired" {
+	if errorType == "credential_expired" || errorType == "reauth_required" {
 		return "credential_expired"
 	}
 	return "failure"

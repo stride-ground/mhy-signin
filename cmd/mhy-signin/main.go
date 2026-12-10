@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/stride-ground/mhy-signin/internal/auth"
+	"github.com/stride-ground/mhy-signin/internal/buildinfo"
 	"github.com/stride-ground/mhy-signin/internal/config"
 	"github.com/stride-ground/mhy-signin/internal/runner"
 	"github.com/stride-ground/mhy-signin/internal/sched"
@@ -35,6 +36,16 @@ func main() {
 	}
 	authm := auth.NewManager()
 	rm := runner.NewManager(db, box, cfg.ScheduleTimezone, cfg.SMTPPassword)
+	rm.ConfigurePlugins(cfg.PluginRoot, buildinfo.Version)
+	if err := rm.ScanPlugins(); err != nil {
+		log.Printf("插件扫描状态写入失败: %v", err)
+	}
+	if err := rm.BootstrapPluginSelection("bbs", cfg.PluginBBS); err != nil {
+		log.Fatalf("BBS 插件 bootstrap 配置无效: %v", err)
+	}
+	if err := rm.BootstrapPluginSelection("game.cn", cfg.PluginGameCN); err != nil {
+		log.Fatalf("国服游戏插件 bootstrap 配置无效: %v", err)
+	}
 	sc := sched.New(db, rm, cfg.ScheduleTimezone)
 	sc.Start()
 	srv := web.NewServer(cfg, db, box, authm, rm, sc)

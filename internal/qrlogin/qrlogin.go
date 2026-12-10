@@ -18,21 +18,26 @@ import (
 	"github.com/stride-ground/mhy-signin/internal/mhyproto"
 )
 
-const (
-	PassportCN   = "https://passport-api.mihoyo.com"
-	PassportWeb  = "https://passport-api.miyoushe.com"
-	AppQRVersion = "2.97.0"
-	ExchangeURL  = PassportCN + "/account/ma-cn-session/app/exchange"
-)
+type Client struct {
+	HTTP    *http.Client
+	Profile *mhyproto.Profile
+}
 
-type Client struct{ HTTP *http.Client }
-
-func NewClient() *Client { return &Client{HTTP: &http.Client{Timeout: 15 * time.Second}} }
+func NewClient() *Client {
+	profile := mhyproto.DefaultProfile()
+	return &Client{HTTP: &http.Client{Timeout: 15 * time.Second}, Profile: &profile}
+}
 func (c *Client) http() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
 	return &http.Client{Timeout: 15 * time.Second}
+}
+func (c *Client) profile() mhyproto.Profile {
+	if c != nil && c.Profile != nil {
+		return *c.Profile
+	}
+	return mhyproto.DefaultProfile()
 }
 
 func NewDeviceID() string {
@@ -44,20 +49,21 @@ func NewDeviceID() string {
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }
 
-func headers(deviceID, flow string) map[string]string {
-	h := map[string]string{"Accept": "application/json, text/plain, */*", "Content-Type": "application/json", "x-rpc-app_version": AppQRVersion, "x-rpc-device_id": deviceID, "x-rpc-channel": "miyousheluodi", "x-rpc-sys_version": "12"}
+func (c *Client) headers(deviceID, flow string) map[string]string {
+	profile := c.profile()
+	h := map[string]string{"Accept": "application/json, text/plain, */*", "Content-Type": "application/json", "x-rpc-app_version": profile.AppQRVersion, "x-rpc-device_id": deviceID, "x-rpc-channel": "miyousheluodi", "x-rpc-sys_version": "12"}
 	if flow == "app_bbs" {
 		h["User-Agent"] = "okhttp/4.9.3"
-		h["x-rpc-app_id"] = "bll8iq97cem8"
+		h["x-rpc-app_id"] = profile.AppID
 		h["x-rpc-client_type"] = "2"
 		h["x-rpc-game_biz"] = "bbs_cn"
 	} else if flow == "app" {
 		h["User-Agent"] = "HYPContainer/1.3.3.182"
-		h["x-rpc-app_id"] = "ddxf5dufpuyo"
+		h["x-rpc-app_id"] = profile.HYPAppID
 		h["x-rpc-client_type"] = "3"
 	} else {
 		h["User-Agent"] = "okhttp/4.9.3"
-		h["x-rpc-app_id"] = "bll8iq97cem8"
+		h["x-rpc-app_id"] = profile.AppID
 		h["x-rpc-client_type"] = "4"
 	}
 	return h
@@ -68,11 +74,12 @@ func endpointFlow(flow string) string {
 	}
 	return flow
 }
-func base(flow string) string {
+func (c *Client) base(flow string) string {
+	profile := c.profile()
 	if endpointFlow(flow) == "app" {
-		return PassportCN
+		return profile.PassportCN
 	}
-	return PassportWeb
+	return profile.PassportWeb
 }
 
 func doJSON(c *http.Client, method, rawurl string, hdr map[string]string, body []byte) (map[string]any, http.Header, error) {
@@ -104,7 +111,7 @@ func getData(j map[string]any) map[string]any { d, _ := j["data"].(map[string]an
 func str(v any) string                        { s, _ := v.(string); return s }
 
 func (c *Client) CreateQR(flow, deviceID string) (ticket, qrURL, message string, err error) {
-	j, _, err := doJSON(c.http(), "POST", fmt.Sprintf("%s/account/ma-cn-passport/%s/createQRLogin", base(flow), endpointFlow(flow)), headers(deviceID, flow), []byte(`{}`))
+	j, _, err := doJSON(c.http(), "POST", fmt.Sprintf("%s/account/ma-cn-passport/%s/createQRLogin", c.base(flow), endpointFlow(flow)), c.headers(deviceID, flow), []byte(`{}`))
 	if err != nil {
 		return "", "", err.Error(), err
 	}
@@ -124,9 +131,9 @@ type QueryResult struct {
 }
 
 func (c *Client) QueryQR(flow, deviceID, ticket string) QueryResult {
-	path := fmt.Sprintf("%s/account/ma-cn-passport/%s/queryQRLoginStatus?ticket=%s", base(flow), endpointFlow(flow), url.QueryEscape(ticket))
+	path := fmt.Sprintf("%s/account/ma-cn-passport/%s/queryQRLoginStatus?ticket=%s", c.base(flow), endpointFlow(flow), url.QueryEscape(ticket))
 	body, _ := json.Marshal(map[string]string{"ticket": ticket})
-	j, hdr, err := doJSON(c.http(), "POST", path, headers(deviceID, flow), body)
+	j, hdr, err := doJSON(c.http(), "POST", path, c.headers(deviceID, flow), body)
 	if err != nil {
 		return QueryResult{Status: "error", Message: err.Error(), Cookies: map[string]string{}}
 	}
@@ -186,11 +193,12 @@ func randomNonce() string {
 }
 
 func (c *Client) ExchangeToken(stoken, mid string, target int, deviceID string) (string, int, string) {
+	profile := c.profile()
 	body := fmt.Sprintf(`{"dst_token_type":%d,"src_token":{"token":%q,"token_type":1},"mid":%q}`, target, stoken, mid)
 	timestamp := fmt.Sprint(time.Now().Unix())
 	nonce := randomNonce()
-	h := map[string]string{"accept": "application/json", "content-type": "application/json", "DS": mhyproto.DSPassport(timestamp, nonce, body), "x-rpc-app_id": mhyproto.AppID, "x-rpc-client_type": "2", "x-rpc-app_version": mhyproto.AppVersion, "x-rpc-game_biz": "bbs_cn", "x-rpc-sys_version": "12", "x-rpc-sdk_version": mhyproto.PassportVersion, "x-rpc-account_version": mhyproto.PassportVersion, "x-rpc-lifecycle_id": NewDeviceID(), "x-rpc-device_id": deviceID, "x-rpc-device_name": "Xiaomi MI 6", "x-rpc-device_model": "Mi 6", "User-Agent": "okhttp/4.9.3"}
-	j, _, err := doJSON(c.http(), "POST", ExchangeURL, h, []byte(body))
+	h := map[string]string{"accept": "application/json", "content-type": "application/json", "DS": mhyproto.DSPassport(timestamp, nonce, body, profile.SaltPassport), "x-rpc-app_id": profile.AppID, "x-rpc-client_type": "2", "x-rpc-app_version": profile.AppVersion, "x-rpc-game_biz": "bbs_cn", "x-rpc-sys_version": "12", "x-rpc-sdk_version": profile.PassportVersion, "x-rpc-account_version": profile.PassportVersion, "x-rpc-lifecycle_id": NewDeviceID(), "x-rpc-device_id": deviceID, "x-rpc-device_name": "Xiaomi MI 6", "x-rpc-device_model": "Mi 6", "User-Agent": "okhttp/4.9.3"}
+	j, _, err := doJSON(c.http(), "POST", profile.PassportExchangeURL, h, []byte(body))
 	if err != nil {
 		return "", -1, err.Error()
 	}

@@ -18,6 +18,7 @@ type Match struct {
 	KeyPrefixes    []string `json:"key_prefixes"`
 	Statuses       []string `json:"statuses"`
 	ReasonContains []string `json:"reason_contains"`
+	ReasonCodes    []string `json:"reason_codes"`
 }
 
 type Issue struct {
@@ -68,7 +69,7 @@ func contains(values []string, want string) bool {
 	return false
 }
 
-func matches(issue Issue, key, status, reason string) bool {
+func matches(issue Issue, key, status, reason, reasonCode string) bool {
 	if len(issue.Match.Keys) > 0 && !contains(issue.Match.Keys, key) {
 		return false
 	}
@@ -87,6 +88,9 @@ func matches(issue Issue, key, status, reason string) bool {
 	if len(issue.Match.Statuses) > 0 && !contains(issue.Match.Statuses, status) {
 		return false
 	}
+	if len(issue.Match.ReasonCodes) > 0 && !contains(issue.Match.ReasonCodes, reasonCode) {
+		return false
+	}
 	if len(issue.Match.ReasonContains) > 0 {
 		found := false
 		for _, part := range issue.Match.ReasonContains {
@@ -102,13 +106,24 @@ func matches(issue Issue, key, status, reason string) bool {
 	return true
 }
 
-func ClassifyTask(key, status, reason string) string {
+func ClassifyTaskWithCode(key, status, reason, reasonCode string) string {
+	if reasonCode != "" {
+		for _, issue := range registry.Issues {
+			if len(issue.Match.ReasonCodes) > 0 && matches(issue, key, status, reason, reasonCode) {
+				return issue.Key
+			}
+		}
+	}
 	for _, issue := range registry.Issues {
-		if matches(issue, key, status, reason) {
+		if len(issue.Match.ReasonCodes) == 0 && matches(issue, key, status, reason, reasonCode) {
 			return issue.Key
 		}
 	}
 	return "generic_failure"
+}
+
+func ClassifyTask(key, status, reason string) string {
+	return ClassifyTaskWithCode(key, status, reason, "")
 }
 
 func renderTemplate(text string, vars map[string]string) string {

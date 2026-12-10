@@ -99,6 +99,50 @@ plus/
 | `capabilities` | string[] | 是 | 插件申请的 capability 列表。v1 合法值只有 `http_json`；`direct_network` 为保留名，见 §13。 |
 | `timeouts.run_seconds` | int | 否 | 单次执行自报时限，缺省 300；宿主按 §4.4 封顶。 |
 | `description` | string | 否 | 管理端展示用说明。 |
+| `tasks` | object | 否 | 任务配置元数据；供 Web 按插件声明渲染账号任务开关。加法字段，不改变 `plugin_api`，见 §3.1。 |
+
+
+### 3.1 `tasks` 任务配置元数据（v1 加法）
+
+`tasks` 是可选加法字段，用于描述该插件消费的账号级 `task_config` 子树。宿主/前端 **MUST** 把未知字段忽略；存在 `tasks` 时按本节校验，不存在时宿主使用对应 builtin 模块的内置元数据回退。该元数据只驱动配置 UI 与配置迁移展示，不替代插件执行时对 `task_config` 的防御性解析。
+
+结构：
+
+```json
+{
+  "tasks": {
+    "groups": [
+      {
+        "key": "games.cn",
+        "name": "国服游戏签到",
+        "path": ["games", "cn"],
+        "type": "bool_children",
+        "enable_key": "enable",
+        "default_enabled": true,
+        "item_field": "checkin",
+        "items": [
+          {"key": "genshin", "name": "原神（国服）", "default": true}
+        ]
+      }
+    ]
+  }
+}
+```
+
+字段语义与校验：
+
+- `groups[]` 非空；`key` 是稳定机器标识（如 `mihoyobbs`、`games.cn`），同一 manifest 内不得重复；`name` 是用户可见展示名；`path` 是该组在账号 `task_config_json` 中的嵌套路径。
+- `type=bool_children`：组内每个 item 是独立布尔开关，写入 `path/<item.key>/<item_field>`；必须声明非空 `item_field`（当前实现使用 `checkin`）。
+- `type=key_list`：组内 item 组成一个值列表，写入 `path/<list_key>`；必须声明非空 `list_key`（当前社区板块使用 `checkin_list`）。item `key` 使用字符串表示稳定 ID；前端可把它转换为数字以保持既有存储格式。
+- `enable_key` 是组级开关字段，通常为 `enable`；`default_enabled` 与 item `default` 只用于新账号/缺失配置回显默认，不得覆盖账号已保存值。
+- group `key`、item `key`、item `name` 不得为空；同一 group 内 item `key` 不得重复。
+- 该结构只支持当前所需的两层“组 + 子项”层级。更深层的任务树、非布尔参数或每插件自定义表单属于后续契约加法/版本演进，不得用未知字段私自扩展后依赖宿主理解。
+
+配置兼容要求：
+
+1. 前端保存时必须保留未被当前生效插件元数据描述的既有 `task_config` 键值，不得因 UI 未渲染而静默丢弃。
+2. 对已保存账号，已存在的布尔/列表值优先于 manifest default；缺失项才使用 default 回显。
+3. 新增任务项只需要新版本插件包同时更新 `tasks` 元数据与执行逻辑/profile；宿主不需要为该 item 增加硬编码分支。
 
 交叉校验规则（任一不满足则 manifest 无效）：
 
@@ -549,7 +593,6 @@ else:
 3. `direct_network` capability（保留名）：插件直接持秘密自行联网的模式。契约保留该名字以便未来评估，v1 宿主不实现；插件申请时按 `policy` 拒绝。
 4. 跨账号/并发执行、插件间通信、宿主主动回调插件之外的反向 RPC。
 5. 国际服、云游戏、网页活动模块的插件化（沿用既有延期决策）。
-6. 任务配置元数据驱动 UI（`tasks` manifest 扩展）——这是 Phase 4 的加法契约扩展，届时以单独章节补充。
 
 ---
 

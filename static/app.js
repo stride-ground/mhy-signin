@@ -85,9 +85,12 @@ function applyRole(role) {
 
 async function loadCurrentView() {
   const tasks = [];
-  if (hasSigninUi()) tasks.push(loadAccounts());
+  if (hasSigninUi()) {
+    await loadTaskSchema();
+    tasks.push(loadAccounts());
+  }
   if (hasAdminUi() && isAdminPage && currentRole === 'admin') {
-    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements());
+    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
   }
   await Promise.all(tasks);
 }
@@ -127,13 +130,14 @@ function taskStatusText(status) {
     failed: '失败',
     captcha: '需要验证码',
     credential_expired: '登录状态失效',
+    reauth_required: '需要重新授权',
     skipped: '未执行',
     running: '执行中',
   }[status] || '状态未知';
 }
 
 function statusClass(status) {
-  return status === 'success' ? 'ok' : status === 'captcha' ? 'warn' : ['failed', 'credential_expired'].includes(status) ? 'err' : status === 'partial' ? 'warn' : 'off';
+  return status === 'success' ? 'ok' : status === 'captcha' ? 'warn' : ['failed', 'credential_expired', 'reauth_required'].includes(status) ? 'err' : status === 'partial' ? 'warn' : 'off';
 }
 
 function statusBadge(account) {
@@ -168,6 +172,34 @@ function operationGuidance(account) {
   return entries.map((entry) => `<div class="guidance-box ${escapeHtml(entry.tone || 'warn')}"><strong>${escapeHtml(entry.title || '处理')}提示：</strong>${escapeHtml(entry.text || '')}</div>`).join('');
 }
 
+
+function pluginImplementationText(impl) {
+  if (!impl) return '';
+  if (impl === 'builtin') return 'builtin';
+  const parts = [];
+  for (const [kind, value] of Object.entries(impl)) {
+    if (value && typeof value === 'object') parts.push(`${kind}: ${value.id || '?'}@${value.version || '?'}`);
+    else if (value) parts.push(`${kind}: ${value}`);
+  }
+  return parts.join(' · ');
+}
+
+function renderPluginDebug(runDetail) {
+  if (currentRole !== 'admin' || !runDetail || !Array.isArray(runDetail.plugin_debug) || !runDetail.plugin_debug.length) return '';
+  return `<div class="plugin-debug"><h4>插件调试（管理员可见）</h4>${runDetail.plugin_debug.map((debug) => {
+    const entries = debug.transcript && Array.isArray(debug.transcript.entries) ? debug.transcript.entries : [];
+    const rows = entries.map((entry) => {
+      let line = entry.type || 'event';
+      if (entry.request) line += ` ${entry.request.method || ''} ${entry.request.url || ''}`;
+      if (entry.response) line += ` → HTTP ${entry.response.status}`;
+      if (entry.status) line += ` → ${entry.status}`;
+      return `<li><code>${escapeHtml(line)}</code><details><summary>详情</summary><pre>${escapeHtml(JSON.stringify(entry, null, 2).slice(0, 6000))}</pre></details></li>`;
+    }).join('');
+    const stderr = debug.stderr_safe ? `<details><summary>stderr 摘录</summary><pre>${escapeHtml(debug.stderr_safe)}</pre></details>` : '';
+    return `<div class="plugin-debug-block"><strong>${escapeHtml(debug.kind)}</strong> ${escapeHtml(debug.plugin_id)}@${escapeHtml(debug.version)} · <span class="badge off">${escapeHtml(debug.status)}</span><ul>${rows}</ul>${stderr}</div>`;
+  }).join('')}</div>`;
+}
+
 function renderAccountDetails(account) {
   const run = account.latest_run || {};
   const tasks = Array.isArray(run.task_results) ? run.task_results : [];
@@ -177,7 +209,9 @@ function renderAccountDetails(account) {
     <div class="run-detail-panel">
       <div class="run-detail-meta">运行记录 #${escapeHtml(run.id || '')} · ${trigger} · 完成时间：${finished}</div>
       ${renderTaskDetailItems(tasks, run.status === 'running')}
+      ${run.impl ? `<div class="muted">执行实现：${escapeHtml(pluginImplementationText(run.impl))}</div>` : ''}
       ${operationGuidance(account)}
+      ${renderPluginDebug(account._runDetail)}
     </div>
   </td></tr>`;
 }
@@ -211,6 +245,13 @@ window.toggleAccountDetails = function toggleAccountDetails(id) {
   if (expandedAccountIds.has(id)) expandedAccountIds.delete(id);
   else expandedAccountIds.add(id);
   renderAccounts();
+  const account = accounts.find((item) => item.id === id);
+  if (expandedAccountIds.has(id) && currentRole === 'admin' && account && account.latest_run && !account._runDetail) {
+    api(`/api/runs/${account.latest_run.id}`).then((detail) => {
+      account._runDetail = detail;
+      if (expandedAccountIds.has(id)) renderAccounts();
+    }).catch(() => {});
+  }
 };
 
 async function loadAccounts() {
@@ -240,24 +281,55 @@ function hideFormFeedback() {
   el.classList.remove('success', 'error');
 }
 
-const BBS_FORUMS = [
-  {id: 1, domId: 'bbsForum1'},
-  {id: 2, domId: 'bbsForum2'},
-  {id: 3, domId: 'bbsForum3'},
-  {id: 4, domId: 'bbsForum4'},
-  {id: 5, domId: 'bbsForum5'},
-  {id: 6, domId: 'bbsForum6'},
-  {id: 8, domId: 'bbsForum8'},
-  {id: 9, domId: 'bbsForum9'},
-  {id: 10, domId: 'bbsForum10'},
-];
-const BBS_FORUM_DOM_IDS = BBS_FORUMS.map((forum) => forum.domId);
+const FALLBACK_TASK_SCHEMA = {
+  bbs: {groups: [{
+    key: 'mihoyobbs', name: '米游社社区签到', path: ['mihoyobbs'], type: 'key_list',
+    enable_key: 'enable', default_enabled: true, list_key: 'checkin_list',
+    items: [
+      {key: '1', name: '崩坏 3', default: false}, {key: '2', name: '原神', default: false},
+      {key: '3', name: '崩坏 2', default: false}, {key: '4', name: '未定事件簿', default: false},
+      {key: '5', name: '大别野', default: true}, {key: '6', name: '星穹铁道', default: false},
+      {key: '8', name: '绝区零', default: false}, {key: '9', name: '因缘精灵', default: false},
+      {key: '10', name: '星布谷地', default: false},
+    ],
+  }]},
+  'game.cn': {groups: [{
+    key: 'games.cn', name: '国服游戏签到', path: ['games', 'cn'], type: 'bool_children',
+    enable_key: 'enable', default_enabled: true, item_field: 'checkin',
+    items: [
+      {key: 'honkai2', name: '崩坏学园2（国服）', default: false},
+      {key: 'honkai3rd', name: '崩坏3（国服）', default: false},
+      {key: 'tears_of_themis', name: '未定事件簿（国服）', default: false},
+      {key: 'genshin', name: '原神（国服）', default: true},
+      {key: 'honkai_sr', name: '崩坏：星穹铁道（国服）', default: false},
+      {key: 'zzz', name: '绝区零（国服）', default: false},
+      {key: 'planet', name: '星布谷地（国服）', default: false},
+    ],
+  }]},
+};
+
+let globalTaskSchema = FALLBACK_TASK_SCHEMA;
+let activeTaskSchema = FALLBACK_TASK_SCHEMA;
+let currentSavedTaskConfig = {};
+
+function deepClone(value) { return JSON.parse(JSON.stringify(value || {})); }
+function schemaGroup(kind) {
+  const schema = activeTaskSchema || FALLBACK_TASK_SCHEMA;
+  return schema[kind]?.groups?.[0] || FALLBACK_TASK_SCHEMA[kind].groups[0];
+}
+function taskItemDomId(kind, key) {
+  const clean = (value) => String(value).replace(/[^a-zA-Z0-9]+/g, '_');
+  return `dynTask_${clean(kind)}_${clean(key)}`;
+}
+function dynamicTaskItemIds(kind) {
+  return schemaGroup(kind).items.map((item) => taskItemDomId(kind, item.key));
+}
+function allDynamicTaskItemIds() { return [...dynamicTaskItemIds('bbs'), ...dynamicTaskItemIds('game.cn')]; }
 
 const FORM_STATE_IDS = [
   'displayName', 'accountEnabled', 'notifyEnabled', 'notifyEmail',
   'notifyFailure', 'notifyCaptcha', 'notifyCredential', 'notifySuccess',
-  'taskBbs', ...BBS_FORUM_DOM_IDS, 'taskCn', 'cnGenshin', 'cnHonkai2', 'cnHonkai3rd', 'cnTears', 'cnHonkaiSr', 'cnZzz', 'cnPlanet',
-  'taskOs', 'osGenshin', 'osHonkai3rd', 'osTears', 'osHonkaiSr', 'osZzz', 'osPlanet',
+  'taskBbs', 'taskCn', 'taskOs', 'osGenshin', 'osHonkai3rd', 'osTears', 'osHonkaiSr', 'osZzz', 'osPlanet',
   'cloudCn', 'cloudCnGenshin', 'cloudCnZzz', 'cloudOs', 'cloudOsGenshin', 'webActivity',
   'uid', 'stuid', 'mid', 'stoken', 'cnCookie', 'osCookie', 'cloudGenshinCn', 'cloudZzzCn', 'cloudGenshinOs',
   'confirmCredentialChange',
@@ -269,7 +341,7 @@ let pendingExitAction = null;
 
 function snapshotAccountForm() {
   const state = {};
-  FORM_STATE_IDS.forEach((id) => {
+  [...FORM_STATE_IDS, ...allDynamicTaskItemIds()].forEach((id) => {
     const el = $(id);
     if (!el) return;
     state[id] = el.type === 'checkbox' ? el.checked : el.value;
@@ -296,62 +368,138 @@ function requestExitEdit(action) {
 }
 
 const TASK_GROUPS = {
-  taskBbs: [...BBS_FORUM_DOM_IDS],
-  taskCn: ['cnGenshin','cnHonkai2','cnHonkai3rd','cnTears','cnHonkaiSr','cnZzz','cnPlanet'],
+  taskBbs: [],
+  taskCn: [],
   taskOs: ['osGenshin','osHonkai3rd','osTears','osHonkaiSr','osZzz','osPlanet'],
   cloudCn: ['cloudCnGenshin','cloudCnZzz'],
   cloudOs: ['cloudOsGenshin'],
 };
 
+function renderDynamicTaskItems(schema) {
+  if (!hasSigninUi()) return;
+  activeTaskSchema = schema || globalTaskSchema || FALLBACK_TASK_SCHEMA;
+  const renderItems = (kind, containerID) => {
+    const container = $(containerID);
+    if (!container) return;
+    container.innerHTML = schemaGroup(kind).items.map((item) => {
+      const id = taskItemDomId(kind, item.key);
+      return `<label><input type="checkbox" id="${escapeHtml(id)}"> ${escapeHtml(item.name)}</label>`;
+    }).join('');
+  };
+  renderItems('bbs', 'bbsForumItems');
+  renderItems('game.cn', 'cnGameItems');
+  TASK_GROUPS.taskBbs = dynamicTaskItemIds('bbs');
+  TASK_GROUPS.taskCn = dynamicTaskItemIds('game.cn');
+  syncTaskGroupState();
+}
+
+async function loadTaskSchema() {
+  if (!hasSigninUi()) return;
+  try {
+    globalTaskSchema = await api('/api/task-schema');
+  } catch {
+    globalTaskSchema = FALLBACK_TASK_SCHEMA;
+  }
+  renderDynamicTaskItems(globalTaskSchema);
+}
+
 function syncTaskGroupState() {
   Object.entries(TASK_GROUPS).forEach(([parent, children]) => {
-    children.forEach((id) => { $(id).disabled = !checked(parent); });
+    children.forEach((id) => { if ($(id)) $(id).disabled = !checked(parent); });
   });
 }
 
 function selectedBbsForums() {
-  return BBS_FORUMS.filter((forum) => checked(forum.domId)).map((forum) => forum.id);
+  return schemaGroup('bbs').items.filter((item) => {
+    const el = $(taskItemDomId('bbs', item.key));
+    return el && el.checked;
+  }).map((item) => /^\d+$/.test(item.key) ? Number(item.key) : item.key);
 }
 
 function setBbsForumSelection(ids) {
-  const selected = new Set((Array.isArray(ids) ? ids : [5]).map((id) => Number(id)));
-  BBS_FORUMS.forEach((forum) => setChecked(forum.domId, selected.has(forum.id)));
+  const selected = new Set((Array.isArray(ids) ? ids : [5]).map((id) => String(id)));
+  schemaGroup('bbs').items.forEach((item) => {
+    const id = taskItemDomId('bbs', item.key);
+    if ($(id)) setChecked(id, selected.has(String(item.key)));
+  });
+}
+
+function getConfigPath(source, path) {
+  let cur = source || {};
+  for (const key of path || []) {
+    if (!cur || typeof cur !== 'object') return {};
+    cur = cur[key] || {};
+  }
+  return cur && typeof cur === 'object' ? cur : {};
+}
+
+function defaultListValues(group) {
+  return group.items.filter((item) => item.default).map((item) => /^\d+$/.test(item.key) ? Number(item.key) : item.key);
+}
+
+function fillDynamicTaskForm(taskConfig) {
+  const bbs = schemaGroup('bbs');
+  const bbsCfg = getConfigPath(taskConfig, bbs.path);
+  setChecked('taskBbs', bbsCfg[bbs.enable_key] ?? bbs.default_enabled);
+  setBbsForumSelection(Array.isArray(bbsCfg[bbs.list_key]) ? bbsCfg[bbs.list_key] : defaultListValues(bbs));
+
+  const games = schemaGroup('game.cn');
+  const gamesCfg = getConfigPath(taskConfig, games.path);
+  setChecked('taskCn', gamesCfg[games.enable_key] ?? games.default_enabled);
+  games.items.forEach((item) => {
+    const id = taskItemDomId('game.cn', item.key);
+    if (!$(id)) return;
+    const itemCfg = gamesCfg[item.key] || {};
+    setChecked(id, itemCfg[games.item_field] ?? item.default);
+  });
+  syncTaskGroupState();
+}
+
+function ensureConfigPath(root, path) {
+  let cur = root;
+  for (const key of path) {
+    if (!cur[key] || typeof cur[key] !== 'object') cur[key] = {};
+    cur = cur[key];
+  }
+  return cur;
+}
+
+function writeDynamicTaskGroups(out) {
+  const bbs = schemaGroup('bbs');
+  const bbsCfg = ensureConfigPath(out, bbs.path);
+  bbsCfg[bbs.enable_key] = checked('taskBbs');
+  bbsCfg.checkin = checked('taskBbs');
+  bbsCfg[bbs.list_key] = selectedBbsForums();
+
+  const games = schemaGroup('game.cn');
+  const gamesCfg = ensureConfigPath(out, games.path);
+  gamesCfg[games.enable_key] = checked('taskCn');
+  games.items.forEach((item) => {
+    if (!gamesCfg[item.key] || typeof gamesCfg[item.key] !== 'object') gamesCfg[item.key] = {};
+    gamesCfg[item.key][games.item_field] = checked(taskItemDomId('game.cn', item.key));
+  });
 }
 
 function buildTaskConfig() {
-  return {
-    mihoyobbs: {enable: checked('taskBbs'), checkin: checked('taskBbs'), checkin_list: selectedBbsForums()},
-    games: {
-      cn: {
-        enable: checked('taskCn'),
-        genshin: {checkin: checked('cnGenshin')},
-        honkai2: {checkin: checked('cnHonkai2')},
-        honkai3rd: {checkin: checked('cnHonkai3rd')},
-        tears_of_themis: {checkin: checked('cnTears')},
-        honkai_sr: {checkin: checked('cnHonkaiSr')},
-        zzz: {checkin: checked('cnZzz')},
-        planet: {checkin: checked('cnPlanet')},
-      },
-      os: {
-        enable: checked('taskOs'),
-        genshin: {checkin: checked('osGenshin')},
-        honkai3rd: {checkin: checked('osHonkai3rd')},
-        tears_of_themis: {checkin: checked('osTears')},
-        honkai_sr: {checkin: checked('osHonkaiSr')},
-        zzz: {checkin: checked('osZzz')},
-        planet: {checkin: checked('osPlanet')},
-      },
-    },
-    cloud_games: {
-      cn: {
-        enable: checked('cloudCn'),
-        genshin: {enable: checked('cloudCnGenshin')},
-        zzz: {enable: checked('cloudCnZzz')},
-      },
-      os: {enable: checked('cloudOs'), genshin: {enable: checked('cloudOsGenshin')}},
-    },
-    web_activity: {enable: checked('webActivity'), activities: []},
-  };
+  const out = deepClone(currentSavedTaskConfig);
+  writeDynamicTaskGroups(out);
+  if (!out.games || typeof out.games !== 'object') out.games = {};
+  const existingOs = out.games.os && typeof out.games.os === 'object' ? out.games.os : {};
+  out.games.os = {...existingOs, enable: checked('taskOs')};
+  [['genshin','osGenshin'],['honkai3rd','osHonkai3rd'],['tears_of_themis','osTears'],['honkai_sr','osHonkaiSr'],['zzz','osZzz'],['planet','osPlanet']].forEach(([key, domID]) => {
+    out.games.os[key] = {...(existingOs[key] || {}), checkin: checked(domID)};
+  });
+  const existingCloud = out.cloud_games && typeof out.cloud_games === 'object' ? out.cloud_games : {};
+  const existingCloudCn = existingCloud.cn && typeof existingCloud.cn === 'object' ? existingCloud.cn : {};
+  const existingCloudOs = existingCloud.os && typeof existingCloud.os === 'object' ? existingCloud.os : {};
+  out.cloud_games = {...existingCloud};
+  out.cloud_games.cn = {...existingCloudCn, enable: checked('cloudCn')};
+  out.cloud_games.cn.genshin = {...(existingCloudCn.genshin || {}), enable: checked('cloudCnGenshin')};
+  out.cloud_games.cn.zzz = {...(existingCloudCn.zzz || {}), enable: checked('cloudCnZzz')};
+  out.cloud_games.os = {...existingCloudOs, enable: checked('cloudOs')};
+  out.cloud_games.os.genshin = {...(existingCloudOs.genshin || {}), enable: checked('cloudOsGenshin')};
+  out.web_activity = {enable: checked('webActivity'), activities: out.web_activity?.activities || []};
+  return out;
 }
 
 const CREDENTIAL_FIELD_IDS = [
@@ -419,10 +567,9 @@ function resetAccountForm() {
   setCredentialEditMode(false);
   $('accountFormTitle').textContent = '添加账号';
   $('accountEnabled').checked = true;
-  $('taskBbs').checked = true;
-  setBbsForumSelection([5]);
-  $('taskCn').checked = true;
-  $('cnGenshin').checked = true;
+  currentSavedTaskConfig = {};
+  renderDynamicTaskItems(globalTaskSchema);
+  fillDynamicTaskForm({});
   $('notifyFailure').checked = true;
   $('notifyCaptcha').checked = true;
   $('notifyCredential').checked = true;
@@ -444,16 +591,9 @@ function fillAccountForm(account) {
   $('notifySuccess').checked = account.notify_on_success;
 
   const task = account.task_config || {};
-  setChecked('taskBbs', task.mihoyobbs?.enable);
-  setBbsForumSelection(task.mihoyobbs?.checkin_list);
-  setChecked('taskCn', task.games?.cn?.enable);
-  setChecked('cnGenshin', task.games?.cn?.genshin?.checkin);
-  setChecked('cnHonkai2', task.games?.cn?.honkai2?.checkin);
-  setChecked('cnHonkai3rd', task.games?.cn?.honkai3rd?.checkin);
-  setChecked('cnTears', task.games?.cn?.tears_of_themis?.checkin);
-  setChecked('cnHonkaiSr', task.games?.cn?.honkai_sr?.checkin);
-  setChecked('cnZzz', task.games?.cn?.zzz?.checkin);
-  setChecked('cnPlanet', task.games?.cn?.planet?.checkin);
+  currentSavedTaskConfig = deepClone(task);
+  renderDynamicTaskItems(account.task_schema || globalTaskSchema);
+  fillDynamicTaskForm(task);
   setChecked('taskOs', task.games?.os?.enable);
   setChecked('osGenshin', task.games?.os?.genshin?.checkin);
   setChecked('osHonkai3rd', task.games?.os?.honkai3rd?.checkin);
@@ -983,6 +1123,104 @@ async function pollQr(id) {
   } catch (error) { clearInterval(qrTimer); qrTimer = null; toast(error.message, 'error'); }
 }
 
+
+let pluginInventory = null;
+
+function selectedPluginKind() { return $('pluginKindSelect') ? $('pluginKindSelect').value : 'bbs'; }
+
+function pluginPackageOptions(includeBuiltin) {
+  const kind = selectedPluginKind();
+  const packages = pluginInventory && Array.isArray(pluginInventory.packages) ? pluginInventory.packages.filter((pkg) => pkg.kind === kind) : [];
+  const options = packages.map((pkg) => `<option value="${escapeHtml(pkg.id)}@${escapeHtml(pkg.version)}">${escapeHtml(pkg.name || pkg.id)} ${escapeHtml(pkg.version)}</option>`);
+  if (includeBuiltin) options.unshift('<option value="builtin">builtin（内置回退实现）</option>');
+  return options.join('');
+}
+
+function renderPluginInventory() {
+  if (!hasAdminUi() || !pluginInventory) return;
+  const packages = pluginInventory.packages || [];
+  $('pluginPackageRows').innerHTML = packages.length ? packages.map((pkg) => `<tr><td>${escapeHtml(pkg.kind)}</td><td>${escapeHtml(pkg.id)}</td><td>${escapeHtml(pkg.version)}</td><td>${escapeHtml(pkg.name || '')}</td><td>${pkg.warning ? '<span class="badge err">hash 告警</span>' : '<span class="badge ok">可用</span>'}</td></tr>`).join('') : '<tr><td colspan="5">未发现可用插件包；builtin 始终可用。</td></tr>';
+  const degraded = pluginInventory.degraded || [];
+  $('pluginProblems').textContent = [(pluginInventory.problems || []).join('；'), degraded.map((item) => `degraded：${item.scope === 'global' ? '全局' : '账号 ' + item.account_id} ${item.plugin_id}@${item.version} ${item.reason}`).join('；')].filter(Boolean).join('；');
+  $('pluginGlobalSelect').innerHTML = pluginPackageOptions(true);
+  $('pluginAccountVersionSelect').innerHTML = pluginPackageOptions(false) || '<option value="">无可用插件包</option>';
+  const accountsInInventory = pluginInventory.accounts || [];
+  $('pluginAccountSelect').innerHTML = accountsInInventory.map((account) => `<option value="${account.id}">${escapeHtml(account.display_name)}${account.reauth_required ? '（需重授权）' : ''}</option>`).join('');
+  const accountNames = Object.fromEntries(accountsInInventory.map((account) => [account.id, account.display_name]));
+  const selections = pluginInventory.selections || [];
+  $('pluginSelectionRows').innerHTML = selections.length ? selections.map((sel) => {
+    const scope = sel.scope === 'global' ? '全局' : `账号：${escapeHtml(accountNames[sel.account_id] || sel.account_id)}`;
+    const action = sel.scope === 'global'
+      ? `<button class="small secondary" onclick="deletePluginSelection('global',0,'${sel.kind}')">回退 builtin</button>`
+      : `<button class="small secondary" onclick="deletePluginSelection('account',${sel.account_id},'${sel.kind}')">撤销覆盖</button>`;
+    return `<tr><td>${scope}</td><td>${escapeHtml(sel.kind)}</td><td>${sel.scope === 'account' ? escapeHtml(sel.account_id) : '-'}</td><td>${escapeHtml(sel.plugin_id)}@${escapeHtml(sel.version)}</td><td>${escapeHtml(sel.operator)}</td><td>${action}</td></tr>`;
+  }).join('') : '<tr><td colspan="6">当前使用 builtin；没有全局插件选择或账号覆盖。</td></tr>';
+  const global = selections.find((sel) => sel.scope === 'global' && sel.kind === selectedPluginKind());
+  if (global) $('pluginGlobalSelect').value = `${global.plugin_id}@${global.version}`;
+}
+
+async function loadPlugins() {
+  if (!hasAdminUi() || currentRole !== 'admin') return;
+  pluginInventory = await api('/api/admin/plugins');
+  renderPluginInventory();
+}
+
+function selectedPluginPayload(scope) {
+  const accountID = Number($('pluginAccountSelect').value || 0);
+  const raw = scope === 'global' ? $('pluginGlobalSelect').value : $('pluginAccountVersionSelect').value;
+  const payload = {scope, kind: selectedPluginKind(), account_id: accountID};
+  if (raw !== 'builtin') {
+    const [pluginID, version] = raw.split('@');
+    payload.plugin_id = pluginID;
+    payload.version = version;
+  }
+  payload.builtin = raw === 'builtin';
+  return payload;
+}
+
+function renderPluginPreview(data) {
+  const box = $('pluginPreviewBox');
+  if (!box) return;
+  const counts = data.counts || {};
+  const rows = data.accounts || [];
+  box.classList.remove('hidden');
+  box.innerHTML = `<strong>预检影响：</strong>无感 ${counts.seamless || 0} · 自动迁移 ${counts.auto_migrate || 0} · 需要重新授权 ${counts.reauth_required || 0}` +
+    (rows.length ? `<ul>${rows.map((row) => `<li>${escapeHtml(row.display_name)}：${escapeHtml(row.tier)}${row.missing && row.missing.length ? '（缺少 ' + escapeHtml(row.missing.join(',')) + '）' : ''} · ${escapeHtml(row.effective_plugin)}</li>`).join('')}</ul>` : '<p class="muted">没有受影响账号。</p>');
+}
+
+async function previewPluginSelection(scope) {
+  const payload = selectedPluginPayload(scope);
+  if (payload.builtin) { toast('builtin 表示撤销选择/覆盖，直接点击对应撤销按钮即可', 'error'); return; }
+  delete payload.builtin;
+  try {
+    const data = await api('/api/admin/plugins/preview', {method: 'POST', body: JSON.stringify(payload)});
+    renderPluginPreview(data);
+  } catch (error) { toast(error.message, 'error'); }
+}
+
+async function applyPluginSelection(scope) {
+  const payload = selectedPluginPayload(scope);
+  if (payload.builtin) {
+    await deletePluginSelection(scope, payload.account_id);
+    return;
+  }
+  delete payload.builtin;
+  try {
+    const data = await api('/api/admin/plugins/selections', {method: 'POST', body: JSON.stringify(payload)});
+    renderPluginPreview(data);
+    toast(scope === 'global' ? '全局插件选择已保存' : '账号覆盖已保存', 'success');
+    await loadPlugins();
+  } catch (error) { toast(error.message, 'error'); }
+}
+
+window.deletePluginSelection = async function deletePluginSelection(scope, accountID, kind) {
+  try {
+    await api('/api/admin/plugins/selections/delete', {method: 'POST', body: JSON.stringify({scope, kind: kind || selectedPluginKind(), account_id: accountID || 0})});
+    toast(scope === 'global' ? '已回退到 builtin' : '账号覆盖已撤销', 'success');
+    await loadPlugins();
+  } catch (error) { toast(error.message, 'error'); }
+};
+
 document.addEventListener('DOMContentLoaded', async () => {
   $('loginForm').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1206,6 +1444,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       await loadLogTokens();
     } catch (error) { toast(error.message, 'error'); }
   });
+
+  if ($('refreshPlugins')) $('refreshPlugins').addEventListener('click', async () => {
+    try { pluginInventory = await api('/api/admin/plugins/rescan', {method: 'POST', body: '{}'}); renderPluginInventory(); toast('插件目录已重新扫描', 'success'); } catch (error) { toast(error.message, 'error'); }
+  });
+  if ($('pluginKindSelect')) $('pluginKindSelect').addEventListener('change', renderPluginInventory);
+  if ($('previewGlobalPlugin')) $('previewGlobalPlugin').addEventListener('click', () => previewPluginSelection('global'));
+  if ($('applyGlobalPlugin')) $('applyGlobalPlugin').addEventListener('click', () => applyPluginSelection('global'));
+  if ($('previewAccountPlugin')) $('previewAccountPlugin').addEventListener('click', () => previewPluginSelection('account'));
+  if ($('applyAccountPlugin')) $('applyAccountPlugin').addEventListener('click', () => applyPluginSelection('account'));
+  if ($('deleteAccountPlugin')) $('deleteAccountPlugin').addEventListener('click', () => deletePluginSelection('account', Number($('pluginAccountSelect').value || 0)));
+
   resetLogTokenFormState();
 
   if ($('sendDigestEmail')) $('sendDigestEmail').addEventListener('click', async () => {

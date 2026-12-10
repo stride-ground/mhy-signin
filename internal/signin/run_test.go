@@ -2,10 +2,14 @@ package signin
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/stride-ground/mhy-signin/internal/mhyproto"
+	"github.com/stride-ground/mhy-signin/internal/qrlogin"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -65,7 +69,8 @@ func TestRunGameRoleListFailureIsStructured(t *testing.T) {
 		}
 		return fakeJSONResponse(`{"retcode":500,"message":"server error","data":{}}`), nil
 	})}, RandSleep: false}
-	res := client.runGame(Context{Enabled: true, CNCookie: "ltuid=1; cookie_token=fake;"}, cnGames[3])
+	profile := mhyproto.DefaultProfile()
+	res := client.runGame(Context{Enabled: true, CNCookie: "ltuid=1; cookie_token=fake;"}, profile, profile.CNGames[3])
 	if !res.Partial || res.Captcha || res.CredentialExpired {
 		t.Fatalf("unexpected module result %#v", res)
 	}
@@ -142,5 +147,139 @@ func TestExecuteBbsCaptchaGameSuccessProducesTaskDetails(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("user detail lines missing %q:\n%s", want, joined)
 		}
+	}
+}
+
+func TestExecuteSummaryContainsBuiltinImplAndReasonCode(t *testing.T) {
+	client := &Client{HTTP: &http.Client{Transport: bbsCaptchaGameSuccessTransport(t)}, RandSleep: false}
+	res := client.Execute(Context{
+		Enabled:    true,
+		CNCookie:   "ltuid=1; cookie_token=fake;",
+		TaskConfig: captchaVsGameSuccessTaskConfig(),
+	})
+	if got := res.Summary["impl"]; got != ImplBuiltin {
+		t.Fatalf("summary impl=%#v", got)
+	}
+	var bbs TaskResult
+	for _, task := range res.Tasks {
+		if task.Key == "mihoyobbs" {
+			bbs = task
+		}
+	}
+	if bbs.ReasonCode != "captcha" {
+		t.Fatalf("bbs reason_code=%q", bbs.ReasonCode)
+	}
+}
+
+func TestCustomProfileDrivesBuiltinBBSExecution(t *testing.T) {
+	profile := mhyproto.DefaultProfile()
+	profile.BBSTasksURL = "https://profile.invalid/custom-missions"
+	profile.AppVersion = "9.9.9-test"
+	var gotURL, gotUA string
+	client := &Client{HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		gotURL = req.URL.String()
+		gotUA = req.Header.Get("User-Agent")
+		if req.URL.Path != "/custom-missions" {
+			t.Errorf("unexpected request path: %s", req.URL.String())
+		}
+		return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{"can_get_points":0,"already_received_points":20,"total_points":100,"states":[]}}`), nil
+	})}, RandSleep: false, Profile: &profile}
+	res := client.runBBS(Context{Enabled: true, CNCookie: "ltuid=1; cookie_token=fake;", TaskConfig: map[string]any{"enable": true, "checkin": false}}, profile)
+	if res.Failed || res.Partial || res.Captcha || res.CredentialExpired {
+		t.Fatalf("unexpected module result %#v", res)
+	}
+	if gotURL != "https://profile.invalid/custom-missions?point_sn=myb" {
+		t.Fatalf("profile-driven url %q", gotURL)
+	}
+	if gotUA == "" || !strings.HasSuffix(gotUA, "miHoYoBBS/9.9.9-test") {
+		t.Fatalf("profile-driven user agent %q", gotUA)
+	}
+}
+
+func TestPrepareSessionIsExplicitBeforeExecutePrepared(t *testing.T) {
+	exchangeCalls := 0
+	httpClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/account/ma-cn-session/app/exchange" {
+			t.Errorf("unexpected request: %s", req.URL.String())
+			return fakeJSONResponse(`{"retcode":999,"message":"unexpected","data":{}}`), nil
+		}
+		exchangeCalls++
+		var payload struct {
+			DstTokenType int `json:"dst_token_type"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+			t.Errorf("decode exchange body: %v", err)
+		}
+		token := fmt.Sprintf("exchange-token-%d", payload.DstTokenType)
+		return fakeJSONResponse(fmt.Sprintf(`{"retcode":0,"message":"OK","data":{"token":{"token":%q}}}`, token)), nil
+	})}
+	profile := mhyproto.DefaultProfile()
+	client := &Client{HTTP: httpClient, QR: &qrlogin.Client{HTTP: httpClient, Profile: &profile}, RandSleep: false, Profile: &profile}
+	ctx := Context{
+		Enabled:  true,
+		CNCookie: "ltuid=1;",
+		SToken:   "stoken-test-123456",
+		STUID:    "1",
+		MID:      "mid-test",
+		Device:   map[string]any{"id": "device-test"},
+		TaskConfig: map[string]any{
+			"mihoyobbs": map[string]any{"enable": false},
+			"games":     map[string]any{"cn": map[string]any{"enable": false}},
+		},
+	}
+	prepared := client.PrepareSession(ctx)
+	if exchangeCalls != 2 {
+		t.Fatalf("exchange calls after prepare=%d", exchangeCalls)
+	}
+	for _, want := range []string{"ltoken_v2=exchange-token-2", "cookie_token_v2=exchange-token-4"} {
+		if !strings.Contains(prepared.UpdatedCookie, want) {
+			t.Fatalf("updated cookie missing %q: %q", want, prepared.UpdatedCookie)
+		}
+	}
+	exchangeCalls = 0
+	_ = client.ExecutePrepared(PreparedSession{Context: ctx})
+	if exchangeCalls != 0 {
+		t.Fatalf("ExecutePrepared unexpectedly prepared session, exchange calls=%d", exchangeCalls)
+	}
+}
+
+func TestExecuteScopesTaskConfigToModuleSubtrees(t *testing.T) {
+	taskConfig := captchaVsGameSuccessTaskConfig()
+	taskConfig["enable"] = false
+	client := &Client{HTTP: &http.Client{Transport: bbsCaptchaGameSuccessTransport(t)}, RandSleep: false}
+	res := client.Execute(Context{
+		Enabled:    true,
+		CNCookie:   "ltuid=1; cookie_token=fake;",
+		TaskConfig: taskConfig,
+	})
+	if len(res.Tasks) != 2 {
+		t.Fatalf("module subtree scoping produced %d tasks: %#v", len(res.Tasks), res.Tasks)
+	}
+}
+
+func TestExecutePreservesBuiltinRequestOrder(t *testing.T) {
+	base := bbsCaptchaGameSuccessTransport(t)
+	paths := []string{}
+	client := &Client{HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		paths = append(paths, req.URL.Path)
+		return base.RoundTrip(req)
+	})}, RandSleep: false}
+	_ = client.Execute(Context{
+		Enabled:    true,
+		CNCookie:   "ltuid=1; cookie_token=fake;",
+		TaskConfig: captchaVsGameSuccessTaskConfig(),
+	})
+	want := []string{
+		"/apihub/wapi/getUserMissionsState",
+		"/apihub/app/api/signIn",
+		"/post/api/getForumPostList",
+		"/apihub/wapi/getUserMissionsState",
+		"/binding/api/getUserGameRolesByCookie",
+		"/event/luna/home",
+		"/event/luna/info",
+		"/event/luna/sign",
+	}
+	if strings.Join(paths, ",") != strings.Join(want, ",") {
+		t.Fatalf("request order\n got: %v\nwant: %v", paths, want)
 	}
 }

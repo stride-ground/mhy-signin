@@ -26,6 +26,8 @@ type Account struct {
 	CloudTokenKeys            string
 	DeviceJSON                string
 	TaskConfigJSON            string
+	CredentialSchema          string
+	ReauthRequired            bool
 	NotifyEmailEnabled        bool
 	NotifyEmail               string
 	NotifyOnFailure           bool
@@ -158,4 +160,30 @@ type AgentAnnouncement struct {
 	CreatedBy string `json:"created_by"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+}
+
+type PluginSelection struct {
+	ID        int64
+	Scope     string
+	Kind      string
+	AccountID int64
+	PluginID  string
+	Version   string
+	SHA256    string
+	Operator  string
+	CreatedAt string
+	UpdatedAt string
+}
+
+type RunPluginDebug struct {
+	ID             int64
+	RunID          int64
+	Kind           string
+	PluginID       string
+	Version        string
+	SHA256         string
+	Status         string
+	TranscriptJSON string
+	StderrSafe     string
+	CreatedAt      string
 }

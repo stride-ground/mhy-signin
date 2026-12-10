@@ -28,6 +28,7 @@ internal/store/          SQLite 连接、migration、repository
 internal/crypto/         Fernet 兼容实现、PBKDF2、脱敏/掩码
 internal/accounts/       账号模型、展示名唯一性、凭据写入语义
 internal/qrlogin/        App-BBS 扫码、V2 exchange、cookie 补齐
+internal/mhyproto/       米哈游协议 primitives 与编译进宿主的协议 profile
 internal/importer/       legacy YAML 解析、批量导入、覆盖保护
 internal/signin/         米游社社区签到 + 国服游戏签到 runtime
 internal/runner/         串行执行队列、run_records、凭据回写
@@ -71,9 +72,11 @@ UI/API plaintext input
   -> runner 单 worker 串行队列
   -> 读取账号并解密到内存
   -> 构造 per-account execution context（结构体显式传递，不写 YAML）
-  -> 执行米游社社区签到 + 国服游戏签到
+  -> runner 先执行会话准备（CompleteCookies 补齐/刷新），再进入模块执行
+  -> builtin bbs/game.cn 模块经内部 Module 接口串行执行；task_config 只传模块子树，协议材料来自 mhyproto.Profile
   -> 捕获刷新的凭据状态并重新加密入库
-  -> 写 run_records / accounts.last_status（summary_json 含 task_results 任务级结果）
+  -> 写 run_records / accounts.last_status（summary_json 含 impl=builtin、task_results 任务级结果与 task_issue_keys 分类元数据）
+  -> summary/message/用户安全明细在持久化或通知前统一脱敏；异常分类使用脱敏前文本
   -> 事件进入持久化通知队列
 ```
 
@@ -97,7 +100,7 @@ scheduler 后台循环
 
 ```text
 internal/guidance/registry.json（权威对照表，嵌入二进制）
-  -> runner 按 task_results 分类异常 issue key
+  -> runner 按脱敏前 task_results 分类异常 issue key，并把安全分类元数据写入 summary
   -> notifier 用同一渲染器生成用户/管理员邮件建议
   -> accounts API 结合 run trigger 与 schedule_jobs 计算当前场景
   -> latest_run.guidance 返回 title/tone/text
@@ -230,4 +233,6 @@ GET /api/agent/logs   首个消费者：使用说明迁入能力表，随发现�
 
 ## 签到插件化架构（已批准方向，D-0025）
 
-目标形态在单进程服务基础上演进：签到协议逻辑迁移为外部 Go 可执行插件（`plus/<kind>/<id>/<version>/`），宿主经 NDJSON stdin/stdout 与插件通信，`http_json` capability 由宿主代理并在发请求前注入秘密；插件调用严格发生在串行 runner 内。选择/回滚以数据库持久化 + hash 钉住 + fail closed 为信任链。契约权威 [PLUGIN_CONTRACT](PLUGIN_CONTRACT.md)；迁移分阶段进行，builtin 实现永久保留为回退。实施完成前，本文其他章节的现状描述仍然有效。
+目标形态在单进程服务基础上演进：签到协议逻辑迁移为外部 Go 可执行插件（`plus/<kind>/<id>/<version>/`），宿主经 NDJSON stdin/stdout 与插件通信，`http_json` capability 由宿主代理并在发请求前注入秘密；插件调用严格发生在串行 runner 内。选择/回滚以数据库持久化 + hash 钉住 + fail closed 为信任链。契约权威 [PLUGIN_CONTRACT](PLUGIN_CONTRACT.md)；迁移分阶段进行，builtin 实现永久保留为回退。
+
+当前实现状态：`pluginapi/` 是宿主与插件共享的 v1 消息/manifest ABI；`internal/pluginhost` 负责包扫描、manifest/hash 校验、插件进程隔离、NDJSON 循环、`http_json` policy/秘密注入/响应脱敏、result 校验与 runtime 错误归类；`plugins/bbs-mainline` 与 `plugins/game-cn-mainline` 是 reference 插件源码。SQLite schema v4 保存 `plugin_selections`、`run_plugin_debug`、`runtime_state`。启动时可用 `MHY_PLUGIN_BBS=<id>@<version>` / `MHY_PLUGIN_GAME_CN=<id>@<version>` 只在尚无对应全局选择时 bootstrap；执行时按数据库选择和 sha256 fail closed，不做自动回退。外部插件参与运行时 summary 的 `impl` 为按模块对象；纯 builtin 运行保持兼容值 `builtin`。Phase 3 已增加账号级覆盖解析（账号覆盖 > 全局选择 > builtin）、schema v5 非秘密 `credential_schema`/`reauth_required` 标记、三档凭据兼容预检、扫码重授权/手动清除/重新预检三条清除路径、reauth 专属指引与插件运行时指引。管理端插件页支持按 `bbs`/`game.cn` 列表、扫描问题、全局选择、账号 canary、预览、确认与回退 builtin；运行详情对管理员展示逐调用 transcript、stderr 与实现 hash，普通用户不接收 `plugin_debug`。Phase 4 增加 manifest `tasks` 元数据：宿主为 `/api/task-schema` 与账号响应生成按生效实现解析的任务 schema；账号表单的社区板块与国服游戏子项由该元数据渲染，保存时只覆写已声明/既有 UI 管理字段并保留未知键。
