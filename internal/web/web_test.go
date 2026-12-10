@@ -310,3 +310,57 @@ func TestDefaultTaskConfigAndLatestRunDetails(t *testing.T) {
 		t.Fatalf("guidance item=%#v", guidanceItem)
 	}
 }
+
+func TestWebUserArchiveReleasesUsernameAndInvalidatesSession(t *testing.T) {
+	ts, db := testServer(t)
+	defer ts.Close()
+	defer db.Close()
+	adminCookie, adminCSRF := loginCookieCSRF(t, ts.URL)
+	status, created := methodWithHeaders(t, "POST", ts.URL, "/api/admin/users", adminCookie, adminCSRF, map[string]any{"username": "archiveme", "password": "pass12345", "role": "user"})
+	if status != 201 {
+		t.Fatalf("create user status=%d out=%#v", status, created)
+	}
+	userID := int64(created["id"].(float64))
+	userLogin, err := http.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(`{"username":"archiveme","password":"pass12345"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var userCookie string
+	for _, c := range userLogin.Cookies() {
+		if c.Name == "session" {
+			userCookie = c.String()
+		}
+	}
+	userLogin.Body.Close()
+	if userCookie == "" {
+		t.Fatal("ordinary user login missing session")
+	}
+	status, archived := methodWithHeaders(t, "PATCH", ts.URL, "/api/admin/users/"+fmtInt(userID), adminCookie, adminCSRF, map[string]any{"archived": true})
+	if status != 200 || archived["archived"] != true {
+		t.Fatalf("archive status=%d out=%#v", status, archived)
+	}
+	archivedName, _ := archived["username"].(string)
+	if archivedName == "archiveme" || !strings.Contains(archivedName, "#archived-") {
+		t.Fatalf("archived username did not release original name: %#v", archived)
+	}
+	status, replacement := methodWithHeaders(t, "POST", ts.URL, "/api/admin/users", adminCookie, adminCSRF, map[string]any{"username": "archiveme", "password": "newpass123", "role": "user"})
+	if status != 201 {
+		t.Fatalf("released username was not reusable: status=%d out=%#v", status, replacement)
+	}
+	status, selfArchive := methodWithHeaders(t, "PATCH", ts.URL, "/api/admin/users/1", adminCookie, adminCSRF, map[string]any{"archived": true})
+	if status != 409 {
+		t.Fatalf("self archive status=%d out=%#v", status, selfArchive)
+	}
+	status, restore := methodWithHeaders(t, "PATCH", ts.URL, "/api/admin/users/"+fmtInt(userID), adminCookie, adminCSRF, map[string]any{"archived": false})
+	if status != 409 {
+		t.Fatalf("web restore status=%d out=%#v", status, restore)
+	}
+	status, _ = methodWithHeaders(t, "GET", ts.URL, "/api/accounts", userCookie, "", nil)
+	if status != 401 {
+		t.Fatalf("archived user session status=%d, want 401", status)
+	}
+	stored, err := db.GetUser(userID)
+	if err != nil || stored.ArchivedAt == "" || stored.Username != archivedName {
+		t.Fatalf("archived user not retained as audit row: %#v err=%v", stored, err)
+	}
+}

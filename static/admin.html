@@ -83,7 +83,7 @@
 
           <section class="card">
             <h2>登录用户管理</h2>
-            <p class="muted">管理员创建普通用户或额外管理员；不能禁用/降级最后一个启用的管理员。</p>
+            <p class="muted">管理员创建普通用户或额外管理员；归档删除是软删除：记录保留用于审计，用户名改名释放，归档用户不能登录，WebUI 不提供物理删除。</p>
             <form id="userForm" class="grid three compact">
               <label>用户名
                 <input id="newUsername" required maxlength="64" autocomplete="off">

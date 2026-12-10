@@ -247,3 +247,13 @@
 - 替代方案：宿主与插件永远绑定同一版本——会违背插件化“协议漂移不重发宿主”的目标，不采用；插件完全随宿主 full 包分发、不提供独立 release——无法支撑高频协议漂移，不采用；自动 tag 触发发布——当前缺少额外评审，不采用。
 - 影响：更新 RELEASE/VERSIONING/DEPLOYMENT/CI_CD；新增 `scripts/package_release.py`、`scripts/check_release_artifacts.py`、`scripts/check_plugin_versions.py`；CI 增加 artifact 构建复核和插件 version 提升检查。不改变 Web 上传/自动更新禁令、插件选择 hash 钉住、fail closed、签到串行或凭据保护边界。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
+
+### D-0027：Web 登录用户删除采用用户名释放的归档软删除
+
+- 状态：approved
+- 日期：2026-12-10
+- 批准证据：用户明确要求“用户创建之后不能删除……需要能在webui上删除已创建的用户。数据库你可以通过归档来实现软删除。但是不要真删掉。如果真要删除，不允许通过webui操作。而应该由dba去数据库操作”，并进一步明确“用户名删除以后就可以释放了，但是归档的时候用户名要加上uid之类的。防止多个相同用户名不能归档”。
+- 决策：管理员 WebUI 提供“归档删除”，语义为软删除：保留 `web_users` 行作为审计记录、写入 `archived_at`、把用户名改名为带用户 id 与唯一后缀的归档名，从而释放原用户名供后续重新创建；归档用户不能登录、不能通过 WebUI 修改或恢复，WebUI 不提供物理删除。物理删除只允许 DBA 直接操作数据库。禁止归档操作者本人或最后一个启用管理员。session 绑定用户 id，避免原用户名被重新创建后旧 session 继承新用户身份。
+- 替代方案：保留原用户名并永久占用——不能满足用户名释放要求，不采用；物理 DELETE——丢失审计且用户明确禁止，不采用；WebUI 恢复归档用户——当前不作为已批准能力，确需恢复时创建新用户或由 DBA 处理。
+- 影响：SQLite schema v6 为 `web_users` 增加 `archived_at`；登录/session 校验同时检查用户 id、enabled 与归档状态；管理员用户列表展示归档状态；归档操作写 `user.archive` 审计，detail 包含原用户名与归档用户名。不影响签到账号、插件、凭据加密或 release 边界。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。

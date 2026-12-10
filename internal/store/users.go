@@ -3,6 +3,8 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
+	"time"
 )
 
 var ErrNotFound = errors.New("not found")
@@ -11,13 +13,15 @@ func scanWebUser(row interface{ Scan(...any) error }) (WebUser, error) {
 	var u WebUser
 	var enabled int
 	var last sql.NullString
-	err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &enabled, &u.CreatedAt, &u.UpdatedAt, &last)
+	var archived sql.NullString
+	err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &enabled, &u.CreatedAt, &u.UpdatedAt, &last, &archived)
 	u.Enabled = enabled != 0
 	u.LastLoginAt = ns(last)
+	u.ArchivedAt = ns(archived)
 	return u, err
 }
 
-const webUserCols = "id, username, password_hash, role, enabled, created_at, updated_at, last_login_at"
+const webUserCols = "id, username, password_hash, role, enabled, created_at, updated_at, last_login_at, archived_at"
 
 func (db *DB) CreateUser(username, passwordHash, role string) (WebUser, error) {
 	now := Now()
@@ -90,4 +94,25 @@ func (db *DB) PatchUser(id int64, passwordHash, role string, enabled *bool) (Web
 func (db *DB) TouchUserLogin(id int64) error {
 	_, err := db.Exec("UPDATE web_users SET last_login_at=? WHERE id=?", Now(), id)
 	return err
+}
+
+func (db *DB) ArchiveUser(id int64) (WebUser, error) {
+	u, err := db.GetUser(id)
+	if err != nil {
+		return u, err
+	}
+	if u.ArchivedAt != "" {
+		return u, nil
+	}
+	archivedName := fmt.Sprintf("%s#archived-%d-%d", u.Username, u.ID, time.Now().UnixNano())
+	if _, err := db.Exec("UPDATE web_users SET username=?, archived_at=?, updated_at=? WHERE id=?", archivedName, Now(), Now(), id); err != nil {
+		return WebUser{}, err
+	}
+	return db.GetUser(id)
+}
+
+func (db *DB) CountActiveAdmins() (int, error) {
+	var n int
+	err := db.QueryRow("SELECT COUNT(*) FROM web_users WHERE role='admin' AND enabled=1 AND archived_at IS NULL").Scan(&n)
+	return n, err
 }

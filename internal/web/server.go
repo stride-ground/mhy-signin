@@ -86,12 +86,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, err := s.db.GetUserByUsername(in.Username)
-	if err != nil || !user.Enabled || !sec.VerifyPassword(in.Password, user.PasswordHash) {
+	if err != nil || !user.Enabled || user.ArchivedAt != "" || !sec.VerifyPassword(in.Password, user.PasswordHash) {
 		writeError(w, 401, "用户名或密码错误")
 		return
 	}
 	_ = s.db.TouchUserLogin(user.ID)
-	sess := s.auth.Create(user.Username, user.Role)
+	sess := s.auth.Create(user.Username, user.Role, user.ID)
 	auth.SetCookie(w, sess, r.TLS != nil)
 	writeJSON(w, 200, loginOut{OK: true, CSRFToken: sess.CSRF, Role: user.Role, Username: user.Username})
 }
@@ -117,6 +117,10 @@ func (s *Server) sessionState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, ok := s.session(r)
+	if ok && !s.activeSession(sess) {
+		s.auth.Delete(sess.Token)
+		ok = false
+	}
 	if !ok {
 		writeJSON(w, 200, loginOut{OK: false})
 		return

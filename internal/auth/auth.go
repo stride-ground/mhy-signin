@@ -13,6 +13,7 @@ import (
 
 type Session struct {
 	Token, Username, Role, CSRF string
+	UserID                      int64
 	ExpiresAt                   time.Time
 }
 
@@ -29,8 +30,8 @@ func randomToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func (m *Manager) Create(username, role string) Session {
-	s := Session{Token: randomToken(), Username: username, Role: role, CSRF: randomToken(), ExpiresAt: time.Now().Add(14 * 24 * time.Hour)}
+func (m *Manager) Create(username, role string, userID int64) Session {
+	s := Session{Token: randomToken(), Username: username, Role: role, CSRF: randomToken(), UserID: userID, ExpiresAt: time.Now().Add(14 * 24 * time.Hour)}
 	m.mu.Lock()
 	m.sessions[s.Token] = s
 	m.mu.Unlock()

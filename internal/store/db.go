@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
@@ -112,6 +112,9 @@ func migrateExisting(db *sql.DB) error {
 		{"accounts", []struct{ column, ddl string }{
 			{"credential_schema", "ALTER TABLE accounts ADD COLUMN credential_schema TEXT NOT NULL DEFAULT 'mhy.appbbs.v2'"},
 			{"reauth_required", "ALTER TABLE accounts ADD COLUMN reauth_required INTEGER NOT NULL DEFAULT 0"},
+		}},
+		{"web_users", []struct{ column, ddl string }{
+			{"archived_at", "ALTER TABLE web_users ADD COLUMN archived_at TEXT"},
 		}},
 	} {
 		if err := ensureColumns(db, table.name, table.columns); err != nil {
@@ -236,7 +239,8 @@ CREATE TABLE IF NOT EXISTS web_users (
  enabled INTEGER NOT NULL DEFAULT 1,
  created_at TEXT NOT NULL,
  updated_at TEXT NOT NULL,
- last_login_at TEXT
+ last_login_at TEXT,
+ archived_at TEXT
 );
 CREATE TABLE IF NOT EXISTS accounts (
  id INTEGER PRIMARY KEY AUTOINCREMENT,

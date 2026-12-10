@@ -1025,19 +1025,22 @@ function renderUsers(users) {
     tbody.innerHTML = '<tr><td colspan="5">还没有登录用户。</td></tr>';
     return;
   }
-  tbody.innerHTML = users.map((user) => `
-    <tr>
-      <td><strong>${escapeHtml(user.username)}</strong></td>
-      <td><span class="badge ${user.role === 'admin' ? 'warn' : 'off'}">${user.role === 'admin' ? '管理员' : '用户'}</span></td>
-      <td><span class="badge ${user.enabled ? 'ok' : 'err'}">${user.enabled ? '启用' : '停用'}</span></td>
-      <td><small>${escapeHtml(user.last_login_at ? formatUtc8(user.last_login_at) : '从未登录')}</small></td>
-      <td>
+  tbody.innerHTML = users.map((user) => {
+    const archived = Boolean(user.archived_at);
+    const status = archived ? '<span class="badge err">已归档</span>' : `<span class="badge ${user.enabled ? 'ok' : 'err'}">${user.enabled ? '启用' : '停用'}</span>`;
+    const actions = archived ? '<small>审计保留，不可通过 WebUI 修改/恢复</small>' : `
         <button class="small secondary" onclick="toggleUser(${user.id}, ${user.enabled ? 'false' : 'true'})">${user.enabled ? '停用' : '启用'}</button>
         <button class="small secondary" onclick="setUserRole(${user.id}, '${user.role === 'admin' ? 'user' : 'admin'}')">${user.role === 'admin' ? '降为用户' : '设为管理员'}</button>
         <button class="small secondary" onclick="resetUserPassword(${user.id})">重置密码</button>
-      </td>
-    </tr>`
-  ).join('');
+        <button class="small danger" onclick="archiveUser(${user.id})">归档删除</button>`;
+    return `<tr>
+      <td><strong>${escapeHtml(user.username)}</strong></td>
+      <td><span class="badge ${user.role === 'admin' ? 'warn' : 'off'}">${user.role === 'admin' ? '管理员' : '用户'}</span></td>
+      <td>${status}</td>
+      <td><small>${escapeHtml(user.last_login_at ? formatUtc8(user.last_login_at) : '从未登录')}</small></td>
+      <td>${actions}</td>
+    </tr>`;
+  }).join('');
 }
 
 async function loadUsers() {
@@ -1057,6 +1060,15 @@ window.setUserRole = async function setUserRole(id, role) {
   try {
     await api(`/api/admin/users/${id}`, {method: 'PATCH', body: JSON.stringify({role})});
     toast('用户角色已更新', 'success');
+    await loadUsers();
+  } catch (error) { toast(error.message, 'error'); }
+};
+
+window.archiveUser = async function archiveUser(id) {
+  if (!confirm('确定归档删除该用户吗？用户记录会保留为审计归档，用户名会改为带用户 id 的归档名并释放原用户名；归档后不能登录，也不能通过 WebUI 恢复或物理删除。')) return;
+  try {
+    await api(`/api/admin/users/${id}`, {method: 'PATCH', body: JSON.stringify({archived: true})});
+    toast('用户已归档删除，原用户名已释放', 'success');
     await loadUsers();
   } catch (error) { toast(error.message, 'error'); }
 };
