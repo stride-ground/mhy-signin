@@ -89,7 +89,7 @@ server {
 
 1. `data/mhy.db`；
 2. `.env` 中的密钥材料（按秘密单独保存，不与数据库同权限备份）；
-3. 上一版本二进制和 `static/`。
+3. 上一版本二进制、`static/` 与 `plus/` 插件目录。
 
 回滚时必须同时回滚二进制和数据库备份，避免 schema 版本不匹配。任何自动 migration 必须先验证备份可恢复。
 
@@ -103,6 +103,13 @@ server {
 - nginx HTTPS 下 session cookie 验证；
 - 备份与回滚演练。
 
-## 插件目录部署契约（D-0025，2026-12-10）
+## 插件目录部署契约（D-0025/D-0026，2026-12-10）
 
-新增 `plus/` 版本化插件目录：`<kind>/<plugin-id>/<semver>/` 每版本一个目录，包不可变、多版本并存用于回滚；目录对服务运行用户只读；artifact 经 CI 构建 + 校验和核对 + 管理员受信拷贝部署，禁止 Web 上传/自动更新。`plus/` 纳入备份与回滚范围。细节以 [PLUGIN_PLAN](PLUGIN_PLAN.md) 横切设计为准。
+新增 `plus/` 版本化插件目录：`<kind>/<plugin-id>/<semver>/` 每版本一个目录，包不可变、多版本并存用于回滚；目录对服务运行用户只读；artifact 经 CI 构建 + 校验和核对 + 管理员受信拷贝部署，禁止 Web 上传/自动更新。`plus/` 纳入备份与回滚范围。
+
+插件安装包有两种受信来源：
+
+1. `<plugin-id>-<version>-linux-amd64.tar.gz` 插件独立 release：解包后把其中的 `plus/` 合并到部署目录；
+2. `mhy-signin-vX.Y.Z-linux-amd64-full.tar.gz` full 包：解包后同时包含宿主与当前全部 reference 插件，适用于首次部署或明确指定的整体基线升级。
+
+普通宿主-only 包不包含 `plus/`；升级宿主-only 包时不得误删既有 `plus/`。无论使用哪种包，新插件放入后都不会自动生效，管理员必须在 WebUI 重新扫描、预检并显式选择/canary；旧版本目录应保留用于回滚。细节以 [PLUGIN_PLAN](PLUGIN_PLAN.md) 横切设计和 [RELEASE](RELEASE.md) 为准。

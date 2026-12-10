@@ -527,6 +527,8 @@ else:
 3. 所选插件包整体缺失/损坏/版本不存在时，宿主对该模块同样 fail closed：相关 job 记 `plugin_runtime` 失败并告警管理员；**任何情况下都不自动回退到 builtin 或其他版本**——执行哪个实现必须始终是管理员的显式决定（失效时的运营行为细节见 PLUGIN_PLAN）。
 4. 因此插件分发渠道（CI 构建产物 + 管理员受信拷贝）是本模型的安全前提；插件是高权限可信代码，宿主不提供针对恶意插件的沙箱（见 §11）。
 
+reference 插件的具体 tag/release、host-only 与 full bundle 分层属于项目发布治理，权威为 [RELEASE](RELEASE.md) 与 D-0026；这些发布规则不改变本节运行时信任链。
+
 ### 10.4 执行记录
 
 宿主在每次 run 的 summary 中记录各模块实际使用的 `plugin.id/version/sha256`（builtin 时记 `builtin`），保证事后可审计"哪个实现签了哪个账号"。
