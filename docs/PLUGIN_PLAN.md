@@ -68,6 +68,7 @@ plus/                      # 版本化插件包目录（服务用户只读、包
 - **builtin 永驻**：现有实现作为内置实现保留并始终可选，插件失效/未选择时管理员可一键回退。
 - **选择解析顺序**：账号级覆盖（canary）> 全局按 kind 选择 > builtin 默认；覆盖与全局选择走同一 hash 钉住/执行前复验信任链。
 - **串行不变**：插件调用发生在既有串行 runner 内，不引入任何并发签到。
+- **分发分层（D-0026）**：reference 插件版本/tag/release 独立于宿主；宿主 release 默认为不含 `plus/` 的 host-only 包，只有明确指定的里程碑可发布 `-full` 包。full 包必须从同一 release commit 重新构建全部 reference 插件，插件版本纪律与 artifact 校验由 CI 机器检查，详见 [RELEASE](RELEASE.md)。
 
 ---
 

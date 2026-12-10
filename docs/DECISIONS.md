@@ -232,3 +232,18 @@
 - 残余风险（显式接受）：①插件是可信代码而非沙箱内代码，与服务同用户运行，恶意插件理论上可读同用户文件——缓解为受信分发 + 选择时 hash 入库 + 执行前复验 + 最小环境 + 输出脱敏；②R1：秘密可被插件放进任意 header 发往任意白名单主机，`network_hosts` 是唯一出站约束；③R2：`reason_code` 推荐词表外自定义 code 仅获通用指引兜底。
 - 影响：部署形态在 D-0007 基础上演进（新增 `plus/` 插件目录，纳入备份/回滚）；凭据进程边界表述演进（秘密明文仍只在宿主进程，插件进程不含明文）；不放宽串行签到、captcha/凭据失效不重试、不打码、不代理密码登录等既有不变量；打码 provider 与新认证 flow 仍属单独评审范围。实施按 PLUGIN_PLAN Phase 0~5 推进，验收节点见 CR-0001。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
+
+### D-0026：reference 插件独立 release 与宿主 full bundle 分层发布
+
+- 状态：approved
+- 日期：2026-12-10
+- 批准证据：用户明确要求“1.插件独立tag/release 2.需要将只发布宿主 和发布完整携带全部插件的包区分开。 一般情况下只更新宿主 但是某些大版本是可以发布一个完整携带全部插件的版本。携带插件发布版本携带的插件必然是最新的。需要完善ci 本次需要发布一个携带全部插件的版本”。
+- 决策：
+  1. reference 签到插件采用独立于宿主的版本与 release 生命周期：插件版本权威为 `plugins/<plugin-id>/plugin.json` 的 `version`，插件 tag 固定为 `plugin/<plugin-id>/v<version>`；插件修复或协议适配不要求发布宿主 tag。
+  2. 宿主 release 产物分为默认 host-only 包与非默认 full 包。host-only 文件名保持 `mhy-signin-vX.Y.Z-linux-amd64.tar.gz` 且不得包含 `plus/`；full 文件名固定带 `-full` 后缀，只有在用户明确指定的里程碑/大版本发布。
+  3. full 包必须从目标 release commit 重新构建宿主与当前仓库全部 reference 插件，不复用陈旧 artifact；不得手工挑选导致漏包。`plus/REFERENCE_PLUGINS.json` 与 `release-manifest.json` 记录携带插件版本，作为“携带插件必然最新”的机器可审计证据。
+  4. 插件 artifact 不可变：`plugins/<plugin-id>/` 或共享 `pluginapi/` 变化必须提升受影响插件 version；同一 `(plugin-id, version)` 只允许发布一次，错误通过新版本修正。源码 manifest 中的 artifact hash 只保留零占位符，真实 hash 在打包时写入。
+  5. CI 只批准构建与复核 artifact，不批准自动 release/tag/CD。release/tag 仍需当次明确授权，并继续使用既定 Git/API 凭据边界。
+- 替代方案：宿主与插件永远绑定同一版本——会违背插件化“协议漂移不重发宿主”的目标，不采用；插件完全随宿主 full 包分发、不提供独立 release——无法支撑高频协议漂移，不采用；自动 tag 触发发布——当前缺少额外评审，不采用。
+- 影响：更新 RELEASE/VERSIONING/DEPLOYMENT/CI_CD；新增 `scripts/package_release.py`、`scripts/check_release_artifacts.py`、`scripts/check_plugin_versions.py`；CI 增加 artifact 构建复核和插件 version 提升检查。不改变 Web 上传/自动更新禁令、插件选择 hash 钉住、fail closed、签到串行或凭据保护边界。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。

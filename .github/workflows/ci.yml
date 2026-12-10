@@ -63,6 +63,9 @@ jobs:
           echo "Checking commit messages in $range"
           python scripts/check_commit_messages.py --git-range "$range" --repo . --allow-ai-attribution
 
+      - name: Check plugin immutable versions
+        run: python scripts/check_plugin_versions.py --base origin/main
+
       - name: Check AGENTS constraint mutations
         run: python scripts/check_agents_mutation.py --base main
 
@@ -77,6 +80,8 @@ jobs:
             GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin
             GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/bbs-mainline-plugin ./plugins/bbs-mainline
             GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/game-cn-mainline-plugin ./plugins/game-cn-mainline
+            python scripts/package_release.py --out "$RUNNER_TEMP/release-artifacts" --mode all
+            python scripts/check_release_artifacts.py "$RUNNER_TEMP/release-artifacts"
           else
             echo "go.mod not present; skipping Go checks"
           fi

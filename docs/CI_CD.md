@@ -23,7 +23,8 @@ Required check 名称：`validate`
 6. 决策/CR/测试编号生命周期一致性检查；
 7. commit message 规范检查；
 8. AGENTS 约束区 mutation 证据检查；
-9. Go 代码存在时执行 `gofmt`、`go test ./...`、`go vet ./...` 和 `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build`。
+9. reference 插件不可变版本纪律检查：插件目录或共享 `pluginapi/` 变化时要求对应插件 version 提升；
+10. Go 代码存在时执行 `gofmt`、`go test ./...`、`go vet ./...`、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build`，并实际生成/复核 host-only、full 与插件独立发布 artifact 的布局、hash、执行位和边界。
 
 commit message 检查的 git range 按触发方式计算：PR 和非 main 分支 push 使用 `origin/main..HEAD`；`main` push 使用 `github.event.before..HEAD`，确保 post-merge 检查的是本次推进引入的提交，而不是恒空的 `origin/main..HEAD`。
 
@@ -49,4 +50,4 @@ CI 不得保存或打印真实 Cookie、SToken、Token、SMTP 密码或 `MHY_SEC
 
 ## 发布/CD
 
-当前没有批准自动发布、release、tag 或部署流水线。任何 release/tag/服务器部署变更都需要当次明确授权，并先在 [VERSIONING](VERSIONING.md) 和 [DEPLOYMENT](DEPLOYMENT.md) 中更新流程。
+当前批准 CI 构建并复核发布 artifact（host-only、full、插件独立包），但**没有**批准自动发布、release、tag 或部署流水线。任何 release/tag/服务器部署变更都需要当次明确授权，并遵循 [RELEASE](RELEASE.md)、[VERSIONING](VERSIONING.md) 和 [DEPLOYMENT](DEPLOYMENT.md)。

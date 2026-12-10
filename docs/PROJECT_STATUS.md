@@ -2,11 +2,12 @@
 
 ## 当前快照
 
-- 阶段：Go 服务已在线上试运行，稳定性不做保障；`main` 已包含社区签到板块配置、验证码引导、统一异常操作指引批次和 v0.4.0 版本元数据。GitHub Release、CI 和实际部署状态以现场查询为准。
+- 阶段：Go 服务已在线上试运行，稳定性不做保障；`main` 已包含 Phase 1–4 签到插件化重构和 v0.5.0 版本元数据。GitHub Release、CI 和实际部署状态以现场查询为准。
 - 基线分支：`main`；后续所有工作必须新建短期分支。
 - 主干分支：`main`。
 - 本文件只记录仓库/人工控制状态和带时间戳的历史验证观察；CI、远端分支保护、open PR 等外部可变事实需要现场查询。
-- 已批准方向：签到实现插件化架构（D-0025，2026-12-10）：可信外部 Go 可执行插件+宿主能力契约，权威 PLUGIN_CONTRACT/PLUGIN_PLAN/CR-0001，Phase 1 无行为变化重构已按短期分支流程推进，是否成为主干现状以合并状态为准；
+- 已批准方向：签到实现插件化架构（D-0025，2026-12-10）：可信外部 Go 可执行插件+宿主能力契约，权威 PLUGIN_CONTRACT/PLUGIN_PLAN/CR-0001，Phase 1–4 已合入主干，细节以合并状态和验证快照为准；
+- 已批准方向：reference 插件独立 tag/release、宿主 host-only 默认发布、指定里程碑 full bundle 发布及 full 携带全部最新 reference 插件（D-0026，2026-12-10）；CI 只构建/复核 artifact，不自动 release/tag；
 - 已批准方向：Go 完整替代 Python 社区版；完整 Web YAML 导入；国际服/云游戏/网页活动延后；Go 独立演进；外部 `static/`；Linux/amd64 + systemd + nginx；语义兼容；只保留 App-BBS 扫码；并行开发采用专用根目录 linked worktrees（D-0020）。
 - 远端仓库 `stride-ground/mhy-signin` 已按用户批准创建并改为 public；`main` 平台保护已配置。首个治理 PR #1 已于 2026-12-06 14:33:09 UTC 合并，合并提交短 SHA `00fbc7e`。
 
@@ -23,6 +24,13 @@
 | 远端分支是否已同步 | `git ls-remote` / GitHub 页面 | push 后、同步本地前 |
 
 ## 验证快照
+
+分支 `feat/plugin-release-packaging` 验证观察（2026-12-10 19:15 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已实现 `scripts/package_release.py` 与 `scripts/check_release_artifacts.py`：自动发现全部 reference 插件；构建 Linux/amd64 宿主与插件；生成 host-only、full、两个插件独立 tar；插件 artifact 内 `plugin.json` 写入真实 SHA-256；host-only 不含 `plus/`，full 含全部 `plus/` 树和 `plus/REFERENCE_PLUGINS.json`；复核文件 hash、companion `.sha256`、执行位、artifact 数量和 `release-manifest.json` 分类。
+- 已实现 `scripts/check_plugin_versions.py`：插件目录变化或共享 `pluginapi/` 变化而插件 `version` 未按语义化版本提升时失败；隔离临时 git 仓库负/正例验证失败/通过行为符合预期。
+- CI policy 已更新为在 Linux runner 上执行插件 version 提升检查，并实际执行 `--mode all` 打包与 artifact 复核；文档已记录 host-only/full/插件独立 release 分层、插件独立 tag 格式、full 最新插件规则和“CI 不自动发布”的边界。
+- `go test ./...`、`go vet ./...`、宿主和两个插件 Linux/amd64 静态构建、`gofmt`、`node --check static/app.js`、`git diff --check` 通过；`python -m py_compile scripts/*.py`、秘密/链接/权威/状态/生命周期/Git 政策/AGENTS mutation/插件版本检查通过；本地 `--mode all` 打包与 artifact checker 通过（4 个 tar artifact）。本轮未改 UI，未重复浏览器 smoke；未连接真实米哈游服务器。
 
 分支 `feat/plugin-phase1` Phase 4 验证观察（2026-12-10 18:05 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 

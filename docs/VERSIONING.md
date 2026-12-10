@@ -10,16 +10,20 @@
 
 - 用户可见变化记录在 `CHANGELOG.md`。
 - release/tag 需要用户当次明确授权。
-- tag 名称预期为 `vX.Y.Z`，必须与 `VERSION` 一致。
+- 宿主 tag 名称预期为 `vX.Y.Z`，必须与 `VERSION` 一致。
 - 没有批准 release/tag 前，不得创建或推送 tag。
 - 预发布或内部构建必须明确标注 commit 或构建时间，避免误认为稳定 release。
 
+## 插件版本分层
+
+reference 签到插件版本独立于宿主版本：权威值是各 `plugins/<plugin-id>/plugin.json` 的 `version`，插件 tag 格式为 `plugin/<plugin-id>/v<version>`。宿主 `vX.Y.Z` 不隐含插件版本升级；full 包只是某一宿主 release commit 上全部 reference 插件最新版本的组合快照。插件 artifact 不可变，影响插件目录或共享 `pluginapi/` 的变更必须提升相应插件 version。详细发布流程、full 包规则和校验材料以 [RELEASE](RELEASE.md) 为准。
+
 ## 当前发布形态
 
-目标发布物：
+目标发布物分层：
 
-- Linux/amd64 静态 Go 二进制；
-- 外部 `static/` 目录；
-- `.env.example` 和部署文档。
+- 默认宿主-only 包：Linux/amd64 静态 Go 二进制、外部 `static/`、`.env.example` 和部署文档，不含 `plus/`；
+- 非默认 full 包：宿主-only 内容加当前仓库全部 reference 插件，仅在明确指定的里程碑发布；
+- 插件独立包：按插件版本独立 tag/release，用于不重发宿主的协议/插件更新。
 
 GitHub Release、压缩包和校验和流程见 [RELEASE](RELEASE.md)；自动发布流水线尚未批准。
