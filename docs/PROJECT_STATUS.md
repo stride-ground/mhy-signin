@@ -23,6 +23,12 @@
 
 ## 验证快照
 
+分支 `chore/inbox-ignore` 验证观察（2026-12-10 10:57 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 本分支只新增 `/inbox/` 与 `/.workbuddy` 忽略规则，并在 DEVELOPMENT 记录本地临时材料边界；未改代码、UI、签到运行逻辑或安全模型。
+- `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- `git diff --check` 通过；`git check-ignore -v inbox/example.md .workbuddy` 确认两条新增忽略规则命中。未运行 Go 测试或浏览器 smoke，因为本次不改 Go 代码和 UI。
+
 分支 `docs/release-status-v040` 验证观察（2026-12-09 18:15 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - 本分支只把 release 后状态表述从“v0.4.0 release 准备中”修正为“`main` 已包含 v0.4.0 版本元数据”，并把下一步改为部署后观察；未改代码、UI、签到运行逻辑或 release artifact。

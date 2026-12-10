@@ -11,6 +11,12 @@
 
 以下文档治理命令适用于当前仓库；Go 命令在 `go.mod` 存在时适用。实时阶段和验证快照以 [PROJECT_STATUS](PROJECT_STATUS.md) 为准。
 
+## 本地临时工作材料
+
+- `/inbox/` 是已忽略的临时文件目录，用于放置审计意见、临时研报和待整理笔记等本地材料；它不是权威文档来源。内容需要长期保留或作为决策/调研依据时，必须整理进 [INFORMATION_AUTHORITY](INFORMATION_AUTHORITY.md) 对应的权威文档。
+- `/.workbuddy` 是本地工具状态路径，同样已忽略；不要把其中内容当作项目文档或提交对象。
+- 即使这些路径不会进仓库，也不要放入真实 Cookie、SToken、Token、SMTP 密码、密钥、`.env` 内容或数据库明文；临时材料只保留脱敏事实和必要摘要。
+
 ## Worktree 并行开发命令
 
 布局、强制同步和冲突处理规则以 [WORKTREE](WORKTREE.md) 为权威。常用命令：
