@@ -24,7 +24,7 @@ func (m *Manager) ConfigurePlugins(root, hostVersion string) {
 	m.pluginHost = &pluginhost.Host{HostVersion: hostVersion}
 }
 
-func (m *Manager) ScanPlugins() error {
+func (m *Manager) ScanPluginInventory() ([]*pluginhost.Package, []string, error) {
 	pkgs, problems := pluginhost.Scan(m.pluginRoot)
 	entries := []map[string]any{}
 	for _, pkg := range pkgs {
@@ -36,14 +36,17 @@ func (m *Manager) ScanPlugins() error {
 	}
 	payload, err := json.Marshal(map[string]any{"root": m.pluginRoot, "packages": entries, "problems": problems})
 	if err != nil {
-		return err
+		return pkgs, problems, err
 	}
-	return m.managerlessSetRuntimeState(payload)
+	return pkgs, problems, m.db.SetRuntimeState("plugin_scan", string(payload))
 }
 
-func (m *Manager) managerlessSetRuntimeState(payload []byte) error {
-	return m.db.SetRuntimeState("plugin_scan", string(payload))
+func (m *Manager) ScanPlugins() error {
+	_, _, err := m.ScanPluginInventory()
+	return err
 }
+
+func (m *Manager) PluginRoot() string { return m.pluginRoot }
 
 func parseBootstrapSpec(spec string) (string, string, error) {
 	parts := strings.Split(strings.TrimSpace(spec), "@")
@@ -85,15 +88,40 @@ type pluginModule struct {
 	selection store.PluginSelection
 }
 
-func (m *Manager) pluginModule(kind string, runID int64, trigger string) signin.Module {
+func (m *Manager) effectivePluginSelection(accountID int64, kind string) (store.PluginSelection, error) {
+	selection, err := m.db.GetAccountPluginSelection(accountID, kind)
+	if err == nil {
+		return selection, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return selection, err
+	}
+	return m.db.GetGlobalPluginSelection(kind)
+}
+
+func (m *Manager) pluginModule(accountID int64, kind string, runID int64, trigger string) signin.Module {
 	if m.pluginRoot == "" {
 		return nil
 	}
-	selection, err := m.db.GetGlobalPluginSelection(kind)
+	selection, err := m.effectivePluginSelection(accountID, kind)
 	if err != nil {
 		return nil
 	}
 	return &pluginModule{manager: m, kind: kind, runID: runID, trigger: trigger, selection: selection}
+}
+
+type reauthModule struct{ kind string }
+
+func (m reauthModule) Kind() string { return m.kind }
+func (m reauthModule) Run(input signin.ModuleInput) signin.ModuleOutput {
+	return signin.ModuleOutput{
+		Status:    "reauth_required",
+		ErrorType: "reauth_required",
+		Tasks: []signin.TaskResult{{
+			Key: "mihoyobbs", Name: "米游社社区签到", Status: "reauth_required", Reason: "当前签到方案需要重新授权", ReasonCode: "reauth_required",
+		}},
+		Logs: []string{"当前签到方案需要重新授权；本次未执行社区签到"},
+	}
 }
 
 func (m *pluginModule) Kind() string { return m.kind }

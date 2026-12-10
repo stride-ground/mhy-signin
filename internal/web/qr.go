@@ -195,6 +195,7 @@ func (s *Server) upsertQRAccount(ls store.LoginSession, cookies map[string]strin
 	if a.ID != 0 {
 		updated, err := s.db.UpdateAccount(a)
 		if err == nil {
+			s.clearReauthIfSatisfied(updated)
 			return updated.ID
 		}
 		return 0
@@ -219,6 +220,7 @@ func (s *Server) bindQRAccount(ls store.LoginSession, cookies map[string]string,
 	if err != nil {
 		return 0, "凭据保存失败"
 	}
+	s.clearReauthIfSatisfied(updated)
 	return updated.ID, ""
 }
 func stringValue(v any) string { s, _ := v.(string); return s }

@@ -87,6 +87,8 @@ func buildRunGuidance(run store.RunRecord, tasks []signin.TaskResult, state stri
 		switch {
 		case run.ErrorType == "credential_expired":
 			keys = []string{"credential_expired"}
+		case run.ErrorType == "reauth_required":
+			keys = []string{"reauth_required"}
 		case run.ErrorType == "captcha" || run.Status == "captcha":
 			keys = []string{"captcha_generic"}
 		case run.Status == "failed" || run.Status == "partial":

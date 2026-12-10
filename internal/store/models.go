@@ -26,6 +26,8 @@ type Account struct {
 	CloudTokenKeys            string
 	DeviceJSON                string
 	TaskConfigJSON            string
+	CredentialSchema          string
+	ReauthRequired            bool
 	NotifyEmailEnabled        bool
 	NotifyEmail               string
 	NotifyOnFailure           bool
@@ -164,6 +166,7 @@ type PluginSelection struct {
 	ID        int64
 	Scope     string
 	Kind      string
+	AccountID int64
 	PluginID  string
 	Version   string
 	SHA256    string

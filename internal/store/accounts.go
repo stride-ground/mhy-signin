@@ -5,14 +5,15 @@ import (
 	"errors"
 )
 
-const accountCols = `id, display_name, created_by, enabled, uid, stuid, mid, cn_cookie_enc, stoken_enc, os_cookie_enc, cloud_tokens_enc_json, cloud_token_keys, device_json, task_config_json, notify_email_enabled, notify_email, notify_on_failure, notify_on_captcha, notify_on_credential_expired, notify_on_success, created_at, updated_at, last_login_at, last_run_at, last_status, last_error_type`
+const accountCols = `id, display_name, created_by, enabled, uid, stuid, mid, cn_cookie_enc, stoken_enc, os_cookie_enc, cloud_tokens_enc_json, cloud_token_keys, device_json, task_config_json, credential_schema, reauth_required, notify_email_enabled, notify_email, notify_on_failure, notify_on_captcha, notify_on_credential_expired, notify_on_success, created_at, updated_at, last_login_at, last_run_at, last_status, last_error_type`
 
 func scanAccount(row interface{ Scan(...any) error }) (Account, error) {
 	var a Account
-	var enabled, ne, nf, nc, nce, nsuccess int
+	var enabled, reauth, ne, nf, nc, nce, nsuccess int
 	var lastLogin, lastRun, lastStatus, lastErr sql.NullString
-	err := row.Scan(&a.ID, &a.DisplayName, &a.CreatedBy, &enabled, &a.UID, &a.STUID, &a.MID, &a.CNCookieEnc, &a.STokenEnc, &a.OSCookieEnc, &a.CloudTokensEncJSON, &a.CloudTokenKeys, &a.DeviceJSON, &a.TaskConfigJSON, &ne, &a.NotifyEmail, &nf, &nc, &nce, &nsuccess, &a.CreatedAt, &a.UpdatedAt, &lastLogin, &lastRun, &lastStatus, &lastErr)
+	err := row.Scan(&a.ID, &a.DisplayName, &a.CreatedBy, &enabled, &a.UID, &a.STUID, &a.MID, &a.CNCookieEnc, &a.STokenEnc, &a.OSCookieEnc, &a.CloudTokensEncJSON, &a.CloudTokenKeys, &a.DeviceJSON, &a.TaskConfigJSON, &a.CredentialSchema, &reauth, &ne, &a.NotifyEmail, &nf, &nc, &nce, &nsuccess, &a.CreatedAt, &a.UpdatedAt, &lastLogin, &lastRun, &lastStatus, &lastErr)
 	a.Enabled = enabled != 0
+	a.ReauthRequired = reauth != 0
 	a.NotifyEmailEnabled = ne != 0
 	a.NotifyOnFailure = nf != 0
 	a.NotifyOnCaptcha = nc != 0
@@ -32,12 +33,19 @@ func boolint(v bool) int {
 	return 0
 }
 
+func normalizeAccountSchema(a *Account) {
+	if a.CredentialSchema == "" {
+		a.CredentialSchema = "mhy.appbbs.v2"
+	}
+}
+
 func (db *DB) CreateAccount(a Account) (Account, error) {
+	normalizeAccountSchema(&a)
 	now := Now()
 	a.CreatedAt = now
 	a.UpdatedAt = now
-	res, err := db.Exec(`INSERT INTO accounts(display_name,created_by,enabled,uid,stuid,mid,cn_cookie_enc,stoken_enc,os_cookie_enc,cloud_tokens_enc_json,cloud_token_keys,device_json,task_config_json,notify_email_enabled,notify_email,notify_on_failure,notify_on_captcha,notify_on_credential_expired,notify_on_success,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		a.DisplayName, a.CreatedBy, boolint(a.Enabled), a.UID, a.STUID, a.MID, a.CNCookieEnc, a.STokenEnc, a.OSCookieEnc, a.CloudTokensEncJSON, a.CloudTokenKeys, a.DeviceJSON, a.TaskConfigJSON, boolint(a.NotifyEmailEnabled), a.NotifyEmail, boolint(a.NotifyOnFailure), boolint(a.NotifyOnCaptcha), boolint(a.NotifyOnCredentialExpired), boolint(a.NotifyOnSuccess), a.CreatedAt, a.UpdatedAt)
+	res, err := db.Exec(`INSERT INTO accounts(display_name,created_by,enabled,uid,stuid,mid,cn_cookie_enc,stoken_enc,os_cookie_enc,cloud_tokens_enc_json,cloud_token_keys,device_json,task_config_json,credential_schema,reauth_required,notify_email_enabled,notify_email,notify_on_failure,notify_on_captcha,notify_on_credential_expired,notify_on_success,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		a.DisplayName, a.CreatedBy, boolint(a.Enabled), a.UID, a.STUID, a.MID, a.CNCookieEnc, a.STokenEnc, a.OSCookieEnc, a.CloudTokensEncJSON, a.CloudTokenKeys, a.DeviceJSON, a.TaskConfigJSON, a.CredentialSchema, boolint(a.ReauthRequired), boolint(a.NotifyEmailEnabled), a.NotifyEmail, boolint(a.NotifyOnFailure), boolint(a.NotifyOnCaptcha), boolint(a.NotifyOnCredentialExpired), boolint(a.NotifyOnSuccess), a.CreatedAt, a.UpdatedAt)
 	if err != nil {
 		return a, err
 	}
@@ -84,9 +92,10 @@ func (db *DB) ListAccounts(enabledOnly bool) ([]Account, error) {
 }
 
 func (db *DB) UpdateAccount(a Account) (Account, error) {
+	normalizeAccountSchema(&a)
 	a.UpdatedAt = Now()
-	_, err := db.Exec(`UPDATE accounts SET display_name=?,created_by=?,enabled=?,uid=?,stuid=?,mid=?,cn_cookie_enc=?,stoken_enc=?,os_cookie_enc=?,cloud_tokens_enc_json=?,cloud_token_keys=?,device_json=?,task_config_json=?,notify_email_enabled=?,notify_email=?,notify_on_failure=?,notify_on_captcha=?,notify_on_credential_expired=?,notify_on_success=?,updated_at=?,last_login_at=?,last_run_at=?,last_status=?,last_error_type=? WHERE id=?`,
-		a.DisplayName, a.CreatedBy, boolint(a.Enabled), a.UID, a.STUID, a.MID, a.CNCookieEnc, a.STokenEnc, a.OSCookieEnc, a.CloudTokensEncJSON, a.CloudTokenKeys, a.DeviceJSON, a.TaskConfigJSON, boolint(a.NotifyEmailEnabled), a.NotifyEmail, boolint(a.NotifyOnFailure), boolint(a.NotifyOnCaptcha), boolint(a.NotifyOnCredentialExpired), boolint(a.NotifyOnSuccess), a.UpdatedAt, nullString(a.LastLoginAt), nullString(a.LastRunAt), nullString(a.LastStatus), nullString(a.LastErrorType), a.ID)
+	_, err := db.Exec(`UPDATE accounts SET display_name=?,created_by=?,enabled=?,uid=?,stuid=?,mid=?,cn_cookie_enc=?,stoken_enc=?,os_cookie_enc=?,cloud_tokens_enc_json=?,cloud_token_keys=?,device_json=?,task_config_json=?,credential_schema=?,reauth_required=?,notify_email_enabled=?,notify_email=?,notify_on_failure=?,notify_on_captcha=?,notify_on_credential_expired=?,notify_on_success=?,updated_at=?,last_login_at=?,last_run_at=?,last_status=?,last_error_type=? WHERE id=?`,
+		a.DisplayName, a.CreatedBy, boolint(a.Enabled), a.UID, a.STUID, a.MID, a.CNCookieEnc, a.STokenEnc, a.OSCookieEnc, a.CloudTokensEncJSON, a.CloudTokenKeys, a.DeviceJSON, a.TaskConfigJSON, a.CredentialSchema, boolint(a.ReauthRequired), boolint(a.NotifyEmailEnabled), a.NotifyEmail, boolint(a.NotifyOnFailure), boolint(a.NotifyOnCaptcha), boolint(a.NotifyOnCredentialExpired), boolint(a.NotifyOnSuccess), a.UpdatedAt, nullString(a.LastLoginAt), nullString(a.LastRunAt), nullString(a.LastStatus), nullString(a.LastErrorType), a.ID)
 	if err != nil {
 		return a, err
 	}

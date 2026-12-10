@@ -39,7 +39,13 @@ type Manifest struct {
 }
 
 type ManifestReauth struct {
-	CompatibleFrom []string `json:"compatible_from,omitempty"`
+	CompatibleFrom []string              `json:"compatible_from,omitempty"`
+	AutoMigrate    []ManifestAutoMigrate `json:"auto_migrate,omitempty"`
+}
+
+type ManifestAutoMigrate struct {
+	From   string `json:"from"`
+	Reason string `json:"reason"`
 }
 
 type Job struct {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/stride-ground/mhy-signin/internal/pluginhost"
 	"github.com/stride-ground/mhy-signin/internal/sec"
+	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
 	"github.com/stride-ground/mhy-signin/pluginapi"
 )
@@ -38,7 +39,7 @@ func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build reference plugin: %v\n%s", err, out)
 	}
-	for _, name := range []string{"manifest.json", "profile.json"} {
+	for _, name := range []string{"plugin.json", "profile.json"} {
 		data, err := os.ReadFile(filepath.Join(repo, "plugins", "bbs-mainline", name))
 		if err != nil {
 			t.Fatal(err)
@@ -52,7 +53,7 @@ func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(binary)
-	manifestPath := filepath.Join(dir, "manifest.json")
+	manifestPath := filepath.Join(dir, "plugin.json")
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
 		t.Fatal(err)
@@ -198,5 +199,126 @@ func TestPluginRuntimeFailureIsNotMisclassified(t *testing.T) {
 	}
 	if status != "plugin_runtime" {
 		t.Fatalf("debug status=%q", status)
+	}
+}
+
+func copyReferencePackageVersion(t *testing.T, root string, fromVersion, toVersion string) *pluginhost.Package {
+	t.Helper()
+	src := filepath.Join(root, "bbs", "bbs-mainline", fromVersion)
+	dst := filepath.Join(root, "bbs", "bbs-mainline", toVersion)
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(src, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entry.Name() == "plugin.json" {
+			var manifest pluginapi.Manifest
+			if err := json.Unmarshal(data, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			manifest.Version = toVersion
+			data, _ = json.Marshal(manifest)
+		}
+		mode := os.FileMode(0o644)
+		if strings.HasPrefix(entry.Name(), "plugin-") && !strings.HasSuffix(entry.Name(), ".json") {
+			mode = 0o755
+		}
+		if err := os.WriteFile(filepath.Join(dst, entry.Name()), data, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg, err := pluginhost.FindPackage(root, "bbs", "bbs-mainline", toVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
+
+func TestAccountOverrideWinsOverGlobalSelection(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	box, err := sec.NewSecretBox([]string{"Ig8SG6i3U4iTSFS5_UQ3Gk53eibMvFftqa_Fk1enNME="})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginRoot := t.TempDir()
+	globalPkg := buildReferencePackage(t, pluginRoot)
+	canaryPkg := copyReferencePackageVersion(t, pluginRoot, "1.0.0", "1.0.1")
+	manager := NewManager(db, box, "Asia/Shanghai", "")
+	defer manager.Close()
+	manager.ConfigurePlugins(pluginRoot, "test-host")
+	manager.pluginHost = &pluginhost.Host{HostVersion: "test-host", HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{"can_get_points":0,"already_received_points":120,"total_points":120}}`), nil
+	})}}
+	if err := db.UpsertGlobalPluginSelection("bbs", globalPkg.ID, globalPkg.Version, globalPkg.EntrySHA256, "test"); err != nil {
+		t.Fatal(err)
+	}
+	enc, _ := box.EncryptSecret("ltuid=1; cookie_token=x;")
+	taskConfig, _ := json.Marshal(map[string]any{"mihoyobbs": map[string]any{"enable": true}, "games": map[string]any{"cn": map[string]any{"enable": false}}})
+	account, err := db.CreateAccount(store.Account{DisplayName: "canary", Enabled: true, CNCookieEnc: enc, TaskConfigJSON: string(taskConfig)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertAccountPluginSelection(account.ID, "bbs", canaryPkg.ID, canaryPkg.Version, canaryPkg.EntrySHA256, "test"); err != nil {
+		t.Fatal(err)
+	}
+	run, _ := db.CreateRun(account.ID, "manual")
+	manager.execute(run.ID)
+	finished, err := db.GetRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(finished.SummaryJSON, `"version":"1.0.1"`) {
+		t.Fatalf("override version not used: %s", finished.SummaryJSON)
+	}
+}
+
+func TestReauthRequiredAccountDoesNotExecuteBBSOrNetwork(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	box, err := sec.NewSecretBox([]string{"Ig8SG6i3U4iTSFS5_UQ3Gk53eibMvFftqa_Fk1enNME="})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{}}`), nil
+	})
+	manager := NewManager(db, box, "Asia/Shanghai", "")
+	defer manager.Close()
+	manager.newClient = func() *signin.Client {
+		return &signin.Client{HTTP: &http.Client{Transport: transport}, RandSleep: false}
+	}
+	enc, _ := box.EncryptSecret("ltuid=1; cookie_token=x;")
+	taskConfig, _ := json.Marshal(map[string]any{"mihoyobbs": map[string]any{"enable": true}, "games": map[string]any{"cn": map[string]any{"enable": false}}})
+	account, err := db.CreateAccount(store.Account{DisplayName: "reauth", Enabled: true, CNCookieEnc: enc, TaskConfigJSON: string(taskConfig), ReauthRequired: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, _ := db.CreateRun(account.ID, "manual")
+	manager.execute(run.ID)
+	finished, err := db.GetRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished.ErrorType != "reauth_required" || !strings.Contains(finished.SummaryJSON, `"reauth_required"`) {
+		t.Fatalf("run error=%q summary=%s", finished.ErrorType, finished.SummaryJSON)
+	}
+	if calls != 0 {
+		t.Fatalf("reauth account generated network traffic calls=%d", calls)
 	}
 }

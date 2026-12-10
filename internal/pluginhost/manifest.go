@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -42,6 +43,12 @@ func sha256File(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+var pluginIDPattern = regexp.MustCompile(`^[a-z0-9._-]+$`)
+var semverPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
+var credentialNamePattern = regexp.MustCompile(`^(cn_cookie|stoken|os_cookie|mid|device|device_fp)$`)
+
+func validCapabilityName(name string) bool { return credentialNamePattern.MatchString(name) }
+
 func validHost(host string) bool {
 	if host == "" || strings.Contains(host, ":") || strings.ContainsAny(host, "/*?#@") || strings.Contains(host, "..") {
 		return false
@@ -62,6 +69,9 @@ func validateManifest(m pluginapi.Manifest, kind, id, version string) error {
 	if m.ID != id || m.Kind != kind || m.Version != version {
 		return fmt.Errorf("manifest id/kind/version does not match directory")
 	}
+	if !pluginIDPattern.MatchString(id) || !semverPattern.MatchString(version) {
+		return fmt.Errorf("invalid plugin id or semantic version")
+	}
 	if m.Kind != "bbs" && m.Kind != "game.cn" {
 		return fmt.Errorf("unsupported kind")
 	}
@@ -70,21 +80,31 @@ func validateManifest(m pluginapi.Manifest, kind, id, version string) error {
 	}
 	seen := map[string]bool{}
 	for _, item := range m.CredentialRequires {
+		if !validCapabilityName(item) {
+			return fmt.Errorf("unknown credential capability %q", item)
+		}
 		if seen[item] {
 			return fmt.Errorf("duplicate credential requirement")
 		}
 		seen[item] = true
 	}
 	for _, item := range m.CredentialOptional {
+		if !validCapabilityName(item) {
+			return fmt.Errorf("unknown credential capability %q", item)
+		}
 		if seen[item] {
 			return fmt.Errorf("credential requires/optional overlap")
 		}
 	}
 	hasHTTP := false
 	for _, capability := range m.Capabilities {
-		if capability == "http_json" {
-			hasHTTP = true
+		if capability == "direct_network" {
+			return fmt.Errorf("direct_network is reserved and unsupported")
 		}
+		if capability != "http_json" {
+			return fmt.Errorf("unknown capability %q", capability)
+		}
+		hasHTTP = true
 	}
 	if hasHTTP && len(m.NetworkHosts) == 0 {
 		return fmt.Errorf("http_json requires network_hosts")
@@ -96,7 +116,7 @@ func validateManifest(m pluginapi.Manifest, kind, id, version string) error {
 	}
 	key := platformKey()
 	entry := m.Entry[key]
-	if entry == "" || filepath.IsAbs(entry) || strings.Contains(entry, "..") {
+	if entry == "" || filepath.IsAbs(entry) || strings.Contains(entry, "..") || strings.ContainsAny(entry, `/\`) {
 		return fmt.Errorf("missing or unsafe entry for %s", key)
 	}
 	if len(m.SHA256) != len(m.Entry) {
@@ -111,7 +131,7 @@ func validateManifest(m pluginapi.Manifest, kind, id, version string) error {
 }
 
 func LoadPackage(dir, kind, id, version string) (*Package, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	data, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +144,16 @@ func LoadPackage(dir, kind, id, version string) (*Package, error) {
 	}
 	key := platformKey()
 	entryPath := filepath.Join(dir, filepath.FromSlash(manifest.Entry[key]))
+	info, err := os.Lstat(entryPath)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("entry is not a regular file")
+	}
+	if runtime.GOOS == "linux" && info.Mode().Perm()&0o111 == 0 {
+		return nil, fmt.Errorf("entry is not executable")
+	}
 	actual, err := sha256File(entryPath)
 	if err != nil {
 		return nil, err
@@ -143,6 +173,11 @@ func LoadPackage(dir, kind, id, version string) (*Package, error) {
 	return pkg, nil
 }
 
+func isSymlinkOrNonDir(path string) bool {
+	info, err := os.Lstat(path)
+	return err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0
+}
+
 func kindDirName(kind string) string {
 	if kind == "game.cn" {
 		return "games"
@@ -160,7 +195,7 @@ func Scan(root string) ([]*Package, []string) {
 			continue
 		}
 		for _, idEnt := range ids {
-			if !idEnt.IsDir() {
+			if !idEnt.IsDir() || isSymlinkOrNonDir(filepath.Join(kindRoot, idEnt.Name())) {
 				continue
 			}
 			versions, err := os.ReadDir(filepath.Join(kindRoot, idEnt.Name()))
@@ -168,7 +203,7 @@ func Scan(root string) ([]*Package, []string) {
 				continue
 			}
 			for _, verEnt := range versions {
-				if !verEnt.IsDir() {
+				if !verEnt.IsDir() || isSymlinkOrNonDir(filepath.Join(kindRoot, idEnt.Name(), verEnt.Name())) {
 					continue
 				}
 				dir := filepath.Join(kindRoot, idEnt.Name(), verEnt.Name())

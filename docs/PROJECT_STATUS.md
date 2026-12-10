@@ -24,6 +24,14 @@
 
 ## 验证快照
 
+分支 `feat/plugin-phase1` Phase 3 验证观察（2026-12-10 16:45 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已实现 schema v5 账号 `credential_schema`/`reauth_required` 与账号级插件覆盖；运行时解析顺序为账号覆盖 > 全局选择 > builtin，覆盖同样按 hash 钉住并执行前复验。
+- 已实现三档凭据兼容预检、选择/撤销后的重新预检、扫码重授权满足后清除、管理员手动清除+审计、reauth 通知复用凭据失效族队列；reauth 账号执行前直接结束模块且不产生签到流量/不自动重试。
+- 管理端插件页支持扫描列表/错误与 degraded 提示、全局选择、账号 canary、三档预览、确认、撤销覆盖/回退 builtin；管理员运行详情显示插件 id/version/hash、capability transcript 与 stderr，普通用户 API 不接收 `plugin_debug`。
+- `go test ./...` 通过；受控浏览器 smoke（假密钥、独立 SQLite、临时插件包、headless Chrome、无真实米哈游流量）8/8 通过：管理员登录、无秘密假账号、插件列表、canary 三档预览、覆盖确认、管理员调试时间线、撤销覆盖回退 builtin、DOM 无秘密形状值。
+- 未连接真实米哈游服务器，未做真实扫码或真实 SMTP 投递；插件二进制 smoke 包是本地伪 artifact，仅用于 UI/选择链路，不代表真实签到协议可用。
+
 分支 `feat/plugin-phase1` Phase 2 验证观察（2026-12-10 14:56 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - 已实现 `pluginapi` v1、宿主插件扫描/hash 校验、隔离进程 NDJSON runtime、`http_json` capability 代理、reference `bbs-mainline` 插件、schema v4 三表、启动 bootstrap、run debug 落库和 summary 按模块 `impl` 记录。

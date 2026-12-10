@@ -118,6 +118,53 @@
           </section>
         </div>
 
+
+        <section class="card">
+          <div class="section-title">
+            <h2>签到插件与灰度选择</h2>
+            <button type="button" id="refreshPlugins" class="secondary">重新扫描/刷新</button>
+          </div>
+          <p class="muted">插件包由管理员通过受信渠道放入 plus/，界面不能上传或自动更新。选择时会把 artifact hash 钉入数据库；账号覆盖优先于全局选择，撤销覆盖后回到全局选择或 builtin。</p>
+          <div class="grid two compact">
+            <section>
+              <h3>全局 BBS 实现</h3>
+              <label>实现版本
+                <select id="pluginGlobalSelect"></select>
+              </label>
+              <div class="actions">
+                <button type="button" id="previewGlobalPlugin" class="secondary">预览影响</button>
+                <button type="button" id="applyGlobalPlugin">确认全局切换</button>
+              </div>
+            </section>
+            <section>
+              <h3>账号覆盖（canary）</h3>
+              <label>测试账号
+                <select id="pluginAccountSelect"></select>
+              </label>
+              <label>覆盖版本
+                <select id="pluginAccountVersionSelect"></select>
+              </label>
+              <div class="actions">
+                <button type="button" id="previewAccountPlugin" class="secondary">预览覆盖</button>
+                <button type="button" id="applyAccountPlugin">确认覆盖</button>
+                <button type="button" id="deleteAccountPlugin" class="secondary">撤销覆盖</button>
+              </div>
+            </section>
+          </div>
+          <div id="pluginPreviewBox" class="plugin-preview hidden"></div>
+          <div class="grid two">
+            <div>
+              <h3>扫描到的插件包</h3>
+              <div class="table-wrap"><table><thead><tr><th>类别</th><th>ID</th><th>版本</th><th>名称</th><th>状态</th></tr></thead><tbody id="pluginPackageRows"></tbody></table></div>
+              <div id="pluginProblems" class="muted"></div>
+            </div>
+            <div>
+              <h3>当前选择</h3>
+              <div class="table-wrap"><table><thead><tr><th>范围</th><th>账号</th><th>实现</th><th>操作人</th><th>操作</th></tr></thead><tbody id="pluginSelectionRows"></tbody></table></div>
+            </div>
+          </div>
+        </section>
+
         <section class="card">
           <div class="section-title">
             <h2>日志访问令牌</h2>

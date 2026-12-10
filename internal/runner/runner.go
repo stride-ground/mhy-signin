@@ -136,7 +136,12 @@ func (m *Manager) execute(runID int64) {
 	client := m.newClient()
 	execCtx := signin.Context{AccountID: account.ID, DisplayName: account.DisplayName, Enabled: account.Enabled, CNCookie: cookie, SToken: stoken, OSCookie: osCookie, UID: account.UID, STUID: account.STUID, MID: account.MID, Device: device, TaskConfig: task}
 	prepared := client.PrepareSession(execCtx)
-	bbsModule := m.pluginModule(signin.ModuleKindBBS, runID, run.TriggerType)
+	var bbsModule signin.Module
+	if account.ReauthRequired {
+		bbsModule = reauthModule{kind: signin.ModuleKindBBS}
+	} else {
+		bbsModule = m.pluginModule(account.ID, signin.ModuleKindBBS, runID, run.TriggerType)
+	}
 	result := client.ExecutePreparedWithModules(prepared, bbsModule, nil)
 	if result.UpdatedCookie != "" && result.UpdatedCookie != cookie {
 		if enc, err := m.box.EncryptSecret(result.UpdatedCookie); err == nil {
@@ -189,14 +194,14 @@ func (m *Manager) execute(runID int64) {
 }
 
 func actionableTaskStatus(status string) bool {
-	return status == "failed" || status == "partial" || status == "captcha" || status == "credential_expired"
+	return status == "failed" || status == "partial" || status == "captcha" || status == "credential_expired" || status == "reauth_required"
 }
 
 func taskIssueKeys(tasks []signin.TaskResult) map[string]string {
 	out := map[string]string{}
 	for _, task := range tasks {
 		if actionableTaskStatus(task.Status) && task.Key != "" {
-			out[task.Key] = guidance.ClassifyTask(task.Key, task.Status, task.Reason)
+			out[task.Key] = guidance.ClassifyTaskWithCode(task.Key, task.Status, task.Reason, task.ReasonCode)
 		}
 	}
 	return out

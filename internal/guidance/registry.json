@@ -190,6 +190,32 @@
       "final_action": "请确认该账号确实存在对应游戏角色、国服 Cookie 权限完整；若多账号同时失败，请管理员检查米哈游角色列表接口是否维护或变更。"
     },
     {
+      "key": "reauth_required",
+      "title": "签到方案需要重新授权",
+      "tone": "err",
+      "retryable": false,
+      "match": {
+        "statuses": [
+          "reauth_required"
+        ]
+      },
+      "action": "当前生效的签到方案与账号凭据不再兼容，系统不会通过重试恢复。请在账号上点击“编辑”，使用“扫码重新授权”重新登录同一米哈游账号；重新授权成功后再观察下一次签到。"
+    },
+    {
+      "key": "plugin_runtime",
+      "title": "签到方案运行环境异常",
+      "tone": "warn",
+      "retryable": true,
+      "match": {
+        "reason_codes": [
+          "plugin_runtime"
+        ]
+      },
+      "process_action": "插件运行环境异常通常与插件包、版本或服务器环境有关；第一轮失败可以先等待自动重试。",
+      "manual_action": "可以稍后再手动执行一次；如果连续失败，请联系管理员检查插件选择、插件包完整性和运行诊断。",
+      "final_action": "请管理员检查插件包是否存在、hash 是否匹配、插件版本是否兼容以及管理员专属调试记录；恢复后可手动执行一次验证。"
+    },
+    {
       "key": "generic_failure",
       "title": "签到异常",
       "tone": "warn",

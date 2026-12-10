@@ -72,3 +72,98 @@ func TestMigrateExistingLoginSessionsAddsBindColumn(t *testing.T) {
 		t.Fatalf("pre-existing row corrupted: ticket=%q bind=%d", ls.Ticket, ls.BindAccountID)
 	}
 }
+
+func TestMigratePluginSelectionsV4AndAccountColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v4.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := []string{
+		`CREATE TABLE accounts (
+		 id INTEGER PRIMARY KEY AUTOINCREMENT,
+		 display_name TEXT NOT NULL,
+		 created_by TEXT NOT NULL DEFAULT '',
+		 enabled INTEGER NOT NULL DEFAULT 1,
+		 uid TEXT NOT NULL DEFAULT '',
+		 stuid TEXT NOT NULL DEFAULT '',
+		 mid TEXT NOT NULL DEFAULT '',
+		 cn_cookie_enc TEXT NOT NULL DEFAULT '',
+		 stoken_enc TEXT NOT NULL DEFAULT '',
+		 os_cookie_enc TEXT NOT NULL DEFAULT '',
+		 cloud_tokens_enc_json TEXT NOT NULL DEFAULT '',
+		 cloud_token_keys TEXT NOT NULL DEFAULT '',
+		 device_json TEXT NOT NULL DEFAULT '{}',
+		 task_config_json TEXT NOT NULL DEFAULT '{}',
+		 notify_email_enabled INTEGER NOT NULL DEFAULT 0,
+		 notify_email TEXT NOT NULL DEFAULT '',
+		 notify_on_failure INTEGER NOT NULL DEFAULT 1,
+		 notify_on_captcha INTEGER NOT NULL DEFAULT 1,
+		 notify_on_credential_expired INTEGER NOT NULL DEFAULT 1,
+		 notify_on_success INTEGER NOT NULL DEFAULT 0,
+			 created_at TEXT NOT NULL,
+			 updated_at TEXT NOT NULL,
+			 last_login_at TEXT,
+			 last_run_at TEXT,
+			 last_status TEXT,
+			 last_error_type TEXT
+		)`,
+		`INSERT INTO accounts(display_name,created_at,updated_at) VALUES('旧账号','2026-01-01','2026-01-01')`,
+		`CREATE TABLE plugin_selections (
+		 id INTEGER PRIMARY KEY AUTOINCREMENT,
+		 scope TEXT NOT NULL CHECK(scope IN ('global')),
+		 kind TEXT NOT NULL,
+		 plugin_id TEXT NOT NULL,
+		 version TEXT NOT NULL,
+		 sha256 TEXT NOT NULL,
+		 operator TEXT NOT NULL,
+		 created_at TEXT NOT NULL,
+		 updated_at TEXT NOT NULL,
+		 UNIQUE(scope, kind)
+		)`,
+		`INSERT INTO plugin_selections(scope,kind,plugin_id,version,sha256,operator,created_at,updated_at) VALUES('global','bbs','bbs-mainline','1.0.0','abc','system:bootstrap','2026-01-01','2026-01-01')`,
+	}
+	for _, stmt := range stmts {
+		if _, err := raw.Exec(stmt); err != nil {
+			raw.Close()
+			t.Fatal(err)
+		}
+	}
+	raw.Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	selection, err := db.GetGlobalPluginSelection("bbs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selection.PluginID != "bbs-mainline" || selection.AccountID != 0 {
+		t.Fatalf("selection migration corrupted: %+v", selection)
+	}
+	account, err := db.GetAccount(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if account.CredentialSchema != "mhy.appbbs.v2" || account.ReauthRequired {
+		t.Fatalf("account migration defaults wrong: schema=%q reauth=%v", account.CredentialSchema, account.ReauthRequired)
+	}
+	if err := db.UpsertAccountPluginSelection(1, "bbs", "bbs-mainline", "1.0.1", "def", "test"); err != nil {
+		t.Fatal(err)
+	}
+	override, err := db.GetAccountPluginSelection(1, "bbs")
+	if err != nil || override.AccountID != 1 || override.Version != "1.0.1" {
+		t.Fatalf("override=%+v err=%v", override, err)
+	}
+	db.Close()
+	db2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db2.Close()
+	if _, err := db2.GetGlobalPluginSelection("bbs"); err != nil {
+		t.Fatalf("migration not repeatable: %v", err)
+	}
+}

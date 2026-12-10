@@ -289,7 +289,7 @@ func (s *Scheduler) launchDueJobs(now time.Time) {
 }
 
 func isRetryable(status, errorType string) bool {
-	return (status == "failed" || status == "partial") && errorType != "credential_expired" && errorType != "captcha" && status != "captcha"
+	return (status == "failed" || status == "partial") && errorType != "credential_expired" && errorType != "reauth_required" && errorType != "captcha" && status != "captcha"
 }
 
 func (s *Scheduler) reconcileFinishedJobs(now time.Time) {

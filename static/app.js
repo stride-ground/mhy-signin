@@ -87,7 +87,7 @@ async function loadCurrentView() {
   const tasks = [];
   if (hasSigninUi()) tasks.push(loadAccounts());
   if (hasAdminUi() && isAdminPage && currentRole === 'admin') {
-    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements());
+    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
   }
   await Promise.all(tasks);
 }
@@ -127,13 +127,14 @@ function taskStatusText(status) {
     failed: '失败',
     captcha: '需要验证码',
     credential_expired: '登录状态失效',
+    reauth_required: '需要重新授权',
     skipped: '未执行',
     running: '执行中',
   }[status] || '状态未知';
 }
 
 function statusClass(status) {
-  return status === 'success' ? 'ok' : status === 'captcha' ? 'warn' : ['failed', 'credential_expired'].includes(status) ? 'err' : status === 'partial' ? 'warn' : 'off';
+  return status === 'success' ? 'ok' : status === 'captcha' ? 'warn' : ['failed', 'credential_expired', 'reauth_required'].includes(status) ? 'err' : status === 'partial' ? 'warn' : 'off';
 }
 
 function statusBadge(account) {
@@ -168,6 +169,34 @@ function operationGuidance(account) {
   return entries.map((entry) => `<div class="guidance-box ${escapeHtml(entry.tone || 'warn')}"><strong>${escapeHtml(entry.title || '处理')}提示：</strong>${escapeHtml(entry.text || '')}</div>`).join('');
 }
 
+
+function pluginImplementationText(impl) {
+  if (!impl) return '';
+  if (impl === 'builtin') return 'builtin';
+  const parts = [];
+  for (const [kind, value] of Object.entries(impl)) {
+    if (value && typeof value === 'object') parts.push(`${kind}: ${value.id || '?'}@${value.version || '?'}`);
+    else if (value) parts.push(`${kind}: ${value}`);
+  }
+  return parts.join(' · ');
+}
+
+function renderPluginDebug(runDetail) {
+  if (currentRole !== 'admin' || !runDetail || !Array.isArray(runDetail.plugin_debug) || !runDetail.plugin_debug.length) return '';
+  return `<div class="plugin-debug"><h4>插件调试（管理员可见）</h4>${runDetail.plugin_debug.map((debug) => {
+    const entries = debug.transcript && Array.isArray(debug.transcript.entries) ? debug.transcript.entries : [];
+    const rows = entries.map((entry) => {
+      let line = entry.type || 'event';
+      if (entry.request) line += ` ${entry.request.method || ''} ${entry.request.url || ''}`;
+      if (entry.response) line += ` → HTTP ${entry.response.status}`;
+      if (entry.status) line += ` → ${entry.status}`;
+      return `<li><code>${escapeHtml(line)}</code><details><summary>详情</summary><pre>${escapeHtml(JSON.stringify(entry, null, 2).slice(0, 6000))}</pre></details></li>`;
+    }).join('');
+    const stderr = debug.stderr_safe ? `<details><summary>stderr 摘录</summary><pre>${escapeHtml(debug.stderr_safe)}</pre></details>` : '';
+    return `<div class="plugin-debug-block"><strong>${escapeHtml(debug.kind)}</strong> ${escapeHtml(debug.plugin_id)}@${escapeHtml(debug.version)} · <span class="badge off">${escapeHtml(debug.status)}</span><ul>${rows}</ul>${stderr}</div>`;
+  }).join('')}</div>`;
+}
+
 function renderAccountDetails(account) {
   const run = account.latest_run || {};
   const tasks = Array.isArray(run.task_results) ? run.task_results : [];
@@ -177,7 +206,9 @@ function renderAccountDetails(account) {
     <div class="run-detail-panel">
       <div class="run-detail-meta">运行记录 #${escapeHtml(run.id || '')} · ${trigger} · 完成时间：${finished}</div>
       ${renderTaskDetailItems(tasks, run.status === 'running')}
+      ${run.impl ? `<div class="muted">执行实现：${escapeHtml(pluginImplementationText(run.impl))}</div>` : ''}
       ${operationGuidance(account)}
+      ${renderPluginDebug(account._runDetail)}
     </div>
   </td></tr>`;
 }
@@ -211,6 +242,13 @@ window.toggleAccountDetails = function toggleAccountDetails(id) {
   if (expandedAccountIds.has(id)) expandedAccountIds.delete(id);
   else expandedAccountIds.add(id);
   renderAccounts();
+  const account = accounts.find((item) => item.id === id);
+  if (expandedAccountIds.has(id) && currentRole === 'admin' && account && account.latest_run && !account._runDetail) {
+    api(`/api/runs/${account.latest_run.id}`).then((detail) => {
+      account._runDetail = detail;
+      if (expandedAccountIds.has(id)) renderAccounts();
+    }).catch(() => {});
+  }
 };
 
 async function loadAccounts() {
@@ -983,6 +1021,101 @@ async function pollQr(id) {
   } catch (error) { clearInterval(qrTimer); qrTimer = null; toast(error.message, 'error'); }
 }
 
+
+let pluginInventory = null;
+
+function pluginPackageOptions(includeBuiltin) {
+  const packages = pluginInventory && Array.isArray(pluginInventory.packages) ? pluginInventory.packages.filter((pkg) => pkg.kind === 'bbs') : [];
+  const options = packages.map((pkg) => `<option value="${escapeHtml(pkg.id)}@${escapeHtml(pkg.version)}">${escapeHtml(pkg.name || pkg.id)} ${escapeHtml(pkg.version)}</option>`);
+  if (includeBuiltin) options.unshift('<option value="builtin">builtin（内置回退实现）</option>');
+  return options.join('');
+}
+
+function renderPluginInventory() {
+  if (!hasAdminUi() || !pluginInventory) return;
+  const packages = pluginInventory.packages || [];
+  $('pluginPackageRows').innerHTML = packages.length ? packages.map((pkg) => `<tr><td>${escapeHtml(pkg.kind)}</td><td>${escapeHtml(pkg.id)}</td><td>${escapeHtml(pkg.version)}</td><td>${escapeHtml(pkg.name || '')}</td><td>${pkg.warning ? '<span class="badge err">hash 告警</span>' : '<span class="badge ok">可用</span>'}</td></tr>`).join('') : '<tr><td colspan="5">未发现可用插件包；builtin 始终可用。</td></tr>';
+  const degraded = pluginInventory.degraded || [];
+  $('pluginProblems').textContent = [(pluginInventory.problems || []).join('；'), degraded.map((item) => `degraded：${item.scope === 'global' ? '全局' : '账号 ' + item.account_id} ${item.plugin_id}@${item.version} ${item.reason}`).join('；')].filter(Boolean).join('；');
+  $('pluginGlobalSelect').innerHTML = pluginPackageOptions(true);
+  $('pluginAccountVersionSelect').innerHTML = pluginPackageOptions(false) || '<option value="">无可用插件包</option>';
+  const accountsInInventory = pluginInventory.accounts || [];
+  $('pluginAccountSelect').innerHTML = accountsInInventory.map((account) => `<option value="${account.id}">${escapeHtml(account.display_name)}${account.reauth_required ? '（需重授权）' : ''}</option>`).join('');
+  const accountNames = Object.fromEntries(accountsInInventory.map((account) => [account.id, account.display_name]));
+  const selections = pluginInventory.selections || [];
+  $('pluginSelectionRows').innerHTML = selections.length ? selections.map((sel) => {
+    const scope = sel.scope === 'global' ? '全局' : `账号：${escapeHtml(accountNames[sel.account_id] || sel.account_id)}`;
+    const action = sel.scope === 'global'
+      ? '<button class="small secondary" onclick="deletePluginSelection(\'global\',0)">回退 builtin</button>'
+      : `<button class="small secondary" onclick="deletePluginSelection('account',${sel.account_id})">撤销覆盖</button>`;
+    return `<tr><td>${scope}</td><td>${sel.scope === 'account' ? escapeHtml(sel.account_id) : '-'}</td><td>${escapeHtml(sel.plugin_id)}@${escapeHtml(sel.version)}</td><td>${escapeHtml(sel.operator)}</td><td>${action}</td></tr>`;
+  }).join('') : '<tr><td colspan="5">当前使用 builtin；没有全局插件选择或账号覆盖。</td></tr>';
+  const global = selections.find((sel) => sel.scope === 'global' && sel.kind === 'bbs');
+  if (global) $('pluginGlobalSelect').value = `${global.plugin_id}@${global.version}`;
+}
+
+async function loadPlugins() {
+  if (!hasAdminUi() || currentRole !== 'admin') return;
+  pluginInventory = await api('/api/admin/plugins');
+  renderPluginInventory();
+}
+
+function selectedPluginPayload(scope) {
+  const accountID = Number($('pluginAccountSelect').value || 0);
+  const raw = scope === 'global' ? $('pluginGlobalSelect').value : $('pluginAccountVersionSelect').value;
+  const payload = {scope, kind: 'bbs', account_id: accountID};
+  if (raw !== 'builtin') {
+    const [pluginID, version] = raw.split('@');
+    payload.plugin_id = pluginID;
+    payload.version = version;
+  }
+  payload.builtin = raw === 'builtin';
+  return payload;
+}
+
+function renderPluginPreview(data) {
+  const box = $('pluginPreviewBox');
+  if (!box) return;
+  const counts = data.counts || {};
+  const rows = data.accounts || [];
+  box.classList.remove('hidden');
+  box.innerHTML = `<strong>预检影响：</strong>无感 ${counts.seamless || 0} · 自动迁移 ${counts.auto_migrate || 0} · 需要重新授权 ${counts.reauth_required || 0}` +
+    (rows.length ? `<ul>${rows.map((row) => `<li>${escapeHtml(row.display_name)}：${escapeHtml(row.tier)}${row.missing && row.missing.length ? '（缺少 ' + escapeHtml(row.missing.join(',')) + '）' : ''} · ${escapeHtml(row.effective_plugin)}</li>`).join('')}</ul>` : '<p class="muted">没有受影响账号。</p>');
+}
+
+async function previewPluginSelection(scope) {
+  const payload = selectedPluginPayload(scope);
+  if (payload.builtin) { toast('builtin 表示撤销选择/覆盖，直接点击对应撤销按钮即可', 'error'); return; }
+  delete payload.builtin;
+  try {
+    const data = await api('/api/admin/plugins/preview', {method: 'POST', body: JSON.stringify(payload)});
+    renderPluginPreview(data);
+  } catch (error) { toast(error.message, 'error'); }
+}
+
+async function applyPluginSelection(scope) {
+  const payload = selectedPluginPayload(scope);
+  if (payload.builtin) {
+    await deletePluginSelection(scope, payload.account_id);
+    return;
+  }
+  delete payload.builtin;
+  try {
+    const data = await api('/api/admin/plugins/selections', {method: 'POST', body: JSON.stringify(payload)});
+    renderPluginPreview(data);
+    toast(scope === 'global' ? '全局插件选择已保存' : '账号覆盖已保存', 'success');
+    await loadPlugins();
+  } catch (error) { toast(error.message, 'error'); }
+}
+
+window.deletePluginSelection = async function deletePluginSelection(scope, accountID) {
+  try {
+    await api('/api/admin/plugins/selections/delete', {method: 'POST', body: JSON.stringify({scope, kind: 'bbs', account_id: accountID || 0})});
+    toast(scope === 'global' ? '已回退到 builtin' : '账号覆盖已撤销', 'success');
+    await loadPlugins();
+  } catch (error) { toast(error.message, 'error'); }
+};
+
 document.addEventListener('DOMContentLoaded', async () => {
   $('loginForm').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1206,6 +1339,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       await loadLogTokens();
     } catch (error) { toast(error.message, 'error'); }
   });
+
+  if ($('refreshPlugins')) $('refreshPlugins').addEventListener('click', async () => {
+    try { pluginInventory = await api('/api/admin/plugins/rescan', {method: 'POST', body: '{}'}); renderPluginInventory(); toast('插件目录已重新扫描', 'success'); } catch (error) { toast(error.message, 'error'); }
+  });
+  if ($('previewGlobalPlugin')) $('previewGlobalPlugin').addEventListener('click', () => previewPluginSelection('global'));
+  if ($('applyGlobalPlugin')) $('applyGlobalPlugin').addEventListener('click', () => applyPluginSelection('global'));
+  if ($('previewAccountPlugin')) $('previewAccountPlugin').addEventListener('click', () => previewPluginSelection('account'));
+  if ($('applyAccountPlugin')) $('applyAccountPlugin').addEventListener('click', () => applyPluginSelection('account'));
+  if ($('deleteAccountPlugin')) $('deleteAccountPlugin').addEventListener('click', () => deletePluginSelection('account', Number($('pluginAccountSelect').value || 0)));
+
   resetLogTokenFormState();
 
   if ($('sendDigestEmail')) $('sendDigestEmail').addEventListener('click', async () => {

@@ -76,7 +76,7 @@ func accountOut(box *sec.SecretBox, a store.Account) map[string]any {
 			keys[k] = true
 		}
 	}
-	return map[string]any{"id": a.ID, "display_name": a.DisplayName, "created_by": a.CreatedBy, "enabled": a.Enabled, "uid_masked": sec.MaskIdentifier(a.UID, 4), "stuid_masked": sec.MaskIdentifier(a.STUID, 4), "mid_masked": sec.MaskIdentifier(a.MID, 4), "has_cn_cookie": a.CNCookieEnc != "", "has_stoken": a.STokenEnc != "", "has_os_cookie": a.OSCookieEnc != "", "cloud_token_status": map[string]bool{"cn_genshin": keys["cn_genshin"], "cn_zzz": keys["cn_zzz"], "os_genshin": keys["os_genshin"]}, "device": jsonMap(a.DeviceJSON, DefaultDevice()), "task_config": jsonMap(a.TaskConfigJSON, DefaultTaskConfig()), "notify_email_enabled": a.NotifyEmailEnabled, "notify_email": a.NotifyEmail, "notify_on_failure": a.NotifyOnFailure, "notify_on_captcha": a.NotifyOnCaptcha, "notify_on_credential_expired": a.NotifyOnCredentialExpired, "notify_on_success": a.NotifyOnSuccess, "created_at": a.CreatedAt, "updated_at": a.UpdatedAt, "last_run_at": nullable(a.LastRunAt), "last_status": nullable(a.LastStatus), "last_error_type": nullable(a.LastErrorType)}
+	return map[string]any{"id": a.ID, "display_name": a.DisplayName, "created_by": a.CreatedBy, "enabled": a.Enabled, "uid_masked": sec.MaskIdentifier(a.UID, 4), "stuid_masked": sec.MaskIdentifier(a.STUID, 4), "mid_masked": sec.MaskIdentifier(a.MID, 4), "has_cn_cookie": a.CNCookieEnc != "", "has_stoken": a.STokenEnc != "", "has_os_cookie": a.OSCookieEnc != "", "credential_schema": a.CredentialSchema, "reauth_required": a.ReauthRequired, "cloud_token_status": map[string]bool{"cn_genshin": keys["cn_genshin"], "cn_zzz": keys["cn_zzz"], "os_genshin": keys["os_genshin"]}, "device": jsonMap(a.DeviceJSON, DefaultDevice()), "task_config": jsonMap(a.TaskConfigJSON, DefaultTaskConfig()), "notify_email_enabled": a.NotifyEmailEnabled, "notify_email": a.NotifyEmail, "notify_on_failure": a.NotifyOnFailure, "notify_on_captcha": a.NotifyOnCaptcha, "notify_on_credential_expired": a.NotifyOnCredentialExpired, "notify_on_success": a.NotifyOnSuccess, "created_at": a.CreatedAt, "updated_at": a.UpdatedAt, "last_run_at": nullable(a.LastRunAt), "last_status": nullable(a.LastStatus), "last_error_type": nullable(a.LastErrorType)}
 }
 func nullable(v string) any {
 	if v == "" {
@@ -154,7 +154,7 @@ func taskResultsWithIssues(tasks []signin.TaskResult, issueKeys map[string]strin
 	out := make([]taskResultWithIssue, 0, len(tasks))
 	for _, task := range tasks {
 		item := taskResultWithIssue{TaskResult: task}
-		if task.Status == "failed" || task.Status == "partial" || task.Status == "captcha" || task.Status == "credential_expired" {
+		if task.Status == "failed" || task.Status == "partial" || task.Status == "captcha" || task.Status == "credential_expired" || task.Status == "reauth_required" {
 			item.IssueKey = issueKeys[task.Key]
 		}
 		out = append(out, item)
@@ -186,6 +186,7 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 			if run, err := s.db.LatestRunForAccount(a.ID); err == nil {
 				tasks := signin.TaskResultsFromSummaryJSON(run.SummaryJSON)
 				latest := map[string]any{"id": run.ID, "status": run.Status, "error_type": nullable(run.ErrorType), "finished_at": nullable(run.FinishedAt), "duration_ms": run.DurationMS, "trigger_type": run.TriggerType, "task_results": taskResultsWithIssues(tasks, runner.TaskIssueKeysFromSummaryJSON(run.SummaryJSON, tasks))}
+				latest["impl"] = jsonMap(run.SummaryJSON, map[string]any{})["impl"]
 				var job store.ScheduleJob
 				hasJob := false
 				var retry store.ScheduleJob
@@ -248,6 +249,8 @@ func (s *Server) accountSubroutes(w http.ResponseWriter, r *http.Request) {
 		s.runAccount(w, r, id)
 	case strings.HasSuffix(path, "/runs"):
 		s.accountRuns(w, r, id)
+	case strings.HasSuffix(path, "/clear-reauth"):
+		s.adminClearReauth(w, r, id)
 	default:
 		s.accountByID(w, r, id)
 	}
@@ -492,7 +495,8 @@ func (s *Server) runByID(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 405, "method not allowed")
 		return
 	}
-	if _, ok := s.requireAuth(w, r); !ok {
+	sess, ok := s.requireAuth(w, r)
+	if !ok {
 		return
 	}
 	id := idAt(r.URL.Path, "/api/runs/")
@@ -501,7 +505,11 @@ func (s *Server) runByID(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "运行记录不存在")
 		return
 	}
-	writeJSON(w, 200, runOut(run))
+	out := runOut(run)
+	if sess.Role == "admin" {
+		out["plugin_debug"] = pluginDebugRows(s.db, run.ID)
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) importLegacy(w http.ResponseWriter, r *http.Request) {
