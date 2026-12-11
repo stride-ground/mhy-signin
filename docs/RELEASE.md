@@ -59,7 +59,7 @@ full 包不是简单复用历史 artifact。打包时必须：
 1. 功能/修复先经短期分支 PR 合入 `main`。
 2. 新建 release 准备分支：更新 `VERSION`、`internal/buildinfo.Version`、`CHANGELOG.md`、必要部署/升级说明。
 3. 通过 PR，确认 required check `validate` 成功后合入 `main`。
-4. 同步本地 `main`，确认工作区干净、HEAD 与 `origin/main` 一致。
+4. 同步本地 `main`，确认工作区干净、HEAD 与 `origin/main` 一致；同时按 [GIT_GOVERNANCE](GIT_GOVERNANCE.md)「API 写入的编码核对」机器核对本次所有 squash merge commit message 中文正确——tag 指向后乱码将永久固化，不可修复。
 5. 经用户当次明确授权后创建 annotated tag：`vX.Y.Z`。
 6. 普通宿主 release 构建：
    `python scripts/package_release.py --mode host --out <empty-dir>`。
