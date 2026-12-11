@@ -1,11 +1,24 @@
 # Changelog
 
-## Unreleased
+## v0.8.0 - 2026-12-11
+
+插件传输协议纠错与契约 v2 里程碑；面向线上试运行环境发布，稳定性不做保障。**本次为 full 里程碑发布**：同时提供宿主-only 包与 full 包，full 包携带 `bbs-mainline` 1.0.2 和 `game-cn-mainline` 1.0.1。
+
+### Breaking
+
+- 插件契约提升为 v2，新宿主明确拒绝执行 v1 插件 artifact（D-0028）。升级宿主必须同时部署 v2 插件包，并在 WebUI 重新扫描、显式选择；仍指向 v1 插件的选择会 fail closed，不会静默回退 builtin。首次部署或插件基线整体升级建议使用 full 包，避免漏装。
+- 插件传输/运行资源上限从写死的协议常量改为宿主部署配置：`MHY_PLUGIN_MAX_MESSAGE_BYTES`、`MHY_PLUGIN_STDOUT_BYTES`、`MHY_PLUGIN_HTTP_RESPONSE_BYTES`、`MHY_PLUGIN_MAX_CAPABILITY_CALLS`、`MHY_PLUGIN_MAX_LOG_BYTES`、`MHY_PLUGIN_RUN_SECONDS_CAP`。默认值与原保护量级相当，无自定义需求时不需要修改 `.env`；宿主启动会校验配置一致性，无效配置拒绝启动。
 
 ### Fixed
 
-- 修复较大上游 JSON 响应经 `http_json` 返回时因 `body_text`/`body_json` 重复编码超过固定 NDJSON 上限，宿主误报 `write capability response: message too large` 并把 `bbs-mainline` 判为 `plugin_runtime` 的问题。插件契约提升为 v2：移除重复传输的 `body_json`，单帧/stdout/上游响应/capability 调用/日志/执行时长上限改为宿主部署配置，配置范围内的上游响应必须完整穿过内部协议，不再靠截断适配帧大小；旧 v1 artifact 会被明确拒绝。
+- 修复较大上游 JSON 响应经 `http_json` 返回时因 `body_text`/`body_json` 重复编码超过固定 NDJSON 上限，宿主误报 `write capability response: message too large` 并把 `bbs-mainline` 判为 `plugin_runtime` 的问题。插件契约 v2 移除重复传输的 `body_json`，配置范围内的上游响应必须完整穿过内部协议，不再靠截断适配帧大小。
 - `bbs-mainline` 帖子列表只请求实际需要的 5 条而不是固定 20 条，降低不必要响应体积；插件版本提升为 1.0.2。`game-cn-mainline` 因共享 `pluginapi` ABI 变化提升为 1.0.1。该修复只解决插件运行时可靠性，不声称改变米游社风控/验证码结果。
+
+### Known limitations
+
+- 未做真实米哈游签到、真实扫码或真实 SMTP 投递验证；线上试运行不代表稳定性或生产可用性承诺。
+- 本次不发布插件独立包；使用宿主-only 包升级时需要手动放置 v2 插件或改用 full 包。
+- 自动 tag/release/CD 流水线仍未批准。
 
 ## v0.7.0 - 2026-12-10
 
