@@ -155,7 +155,7 @@ func TestPluginDebugOnlyAdminInRunDetail(t *testing.T) {
 	if err := db.FinishRun(run.ID, "success", `{"impl":{"bbs":"builtin"},"task_results":[]}`, "", "", "", 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.InsertRunPluginDebug(store.RunPluginDebug{RunID: run.ID, Kind: "bbs", PluginID: "testplug", Version: "1.0.0", SHA256: strings.Repeat("a", 64), Status: "success", TranscriptJSON: `{"entries":[]}`, StderrSafe: ""}); err != nil {
+	if err := db.InsertRunPluginDebug(store.RunPluginDebug{RunID: run.ID, Kind: "bbs", PluginID: "testplug", Version: "1.0.0", SHA256: strings.Repeat("a", 64), Status: "plugin_runtime", RuntimeError: "start plugin: fork/exec: no such file or directory", TranscriptJSON: `{"entries":[]}`, StderrSafe: ""}); err != nil {
 		t.Fatal(err)
 	}
 	cookie, csrf := loginCookieCSRF(t, ts.URL)
@@ -166,6 +166,10 @@ func TestPluginDebugOnlyAdminInRunDetail(t *testing.T) {
 	debug, ok := out["plugin_debug"].([]any)
 	if !ok || len(debug) != 1 {
 		t.Fatalf("admin plugin_debug missing: %#v", out)
+	}
+	row0, _ := debug[0].(map[string]any)
+	if row0["runtime_error"] != "start plugin: fork/exec: no such file or directory" {
+		t.Fatalf("admin plugin_debug runtime_error missing: %#v", row0)
 	}
 	if summary, ok := out["summary"].(map[string]any); !ok || summary["impl"] == nil {
 		t.Fatalf("admin run summary missing actual impl: %#v", out)

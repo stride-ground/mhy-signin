@@ -184,6 +184,7 @@ type RunPluginDebug struct {
 	Version        string
 	SHA256         string
 	Status         string
+	RuntimeError   string
 	TranscriptJSON string
 	StderrSafe     string
 	CreatedAt      string

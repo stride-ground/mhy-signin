@@ -440,7 +440,7 @@ func pluginDebugOut(row store.RunPluginDebug) map[string]any {
 	if json.Unmarshal([]byte(row.TranscriptJSON), &transcript) != nil {
 		transcript = map[string]any{}
 	}
-	return map[string]any{"kind": row.Kind, "plugin_id": row.PluginID, "version": row.Version, "sha256": row.SHA256, "status": row.Status, "transcript": transcript, "stderr_safe": row.StderrSafe, "created_at": row.CreatedAt}
+	return map[string]any{"kind": row.Kind, "plugin_id": row.PluginID, "version": row.Version, "sha256": row.SHA256, "status": row.Status, "runtime_error": row.RuntimeError, "transcript": transcript, "stderr_safe": row.StderrSafe, "created_at": row.CreatedAt}
 }
 
 func pluginDebugRows(db *store.DB, runID int64) []map[string]any {

@@ -150,6 +150,7 @@ internal/guidance/registry.json（权威对照表，嵌入二进制）
 | `notification_events` | 通知投递记录 | `created_at` | 不输出邮件 subject/body |
 | `schedule_jobs` | 调度任务记录 | `scheduled_at` | 只输出调度状态和结果元数据 |
 | `login_sessions` | 扫码会话状态 | `created_at` | 不输出 ticket、二维码 URL、设备 ID、凭据密文/明文 |
+| `plugin_diagnostics` | 插件运行诊断 | `created_at` | 只输出 status/runtime_error/stderr_safe 摘录（写入前已按账号秘密脱敏）；transcript 及上游响应 body 不进入 agent 通道，仅限管理员 WebUI |
 
 接口契约要点：
 
@@ -164,7 +165,7 @@ Authorization: Bearer <token>
 - token 无对应类型或日期授权时返回 403；token 缺失、过期、撤销或次数用尽返回 401。
 - 查询成功前先原子消耗次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。审计只记录 token 前缀、类型、日期和 limit，不记录完整 token。
 
-该功能不提供服务器 stdout/systemd journal 访问；这些进程日志没有进入 SQLite，不在当前数据流内。
+该功能不提供服务器 stdout/systemd journal 访问；这些进程日志没有进入 SQLite，不在当前数据流内。例外桥接：插件运行失败时宿主会写一行脱敏日志到 stdout（`插件运行失败 run=<id> kind=<kind> plugin=<id>@<version> runtime_error=<原因>`），使 journalctl 等进程日志层能直接定位失败原因，明细仍需经 SQLite 诊断行或管理员 WebUI 查询。
 
 ### agent 服务发现文档与公告
 
@@ -249,4 +250,4 @@ GET /api/agent/logs   首个消费者：使用说明迁入能力表，随发现�
 
 目标形态在单进程服务基础上演进：签到协议逻辑迁移为外部 Go 可执行插件（`plus/<kind>/<id>/<version>/`），宿主经 NDJSON stdin/stdout 与插件通信，`http_json` capability 由宿主代理并在发请求前注入秘密；插件调用严格发生在串行 runner 内。选择/回滚以数据库持久化 + hash 钉住 + fail closed 为信任链。契约权威 [PLUGIN_CONTRACT](PLUGIN_CONTRACT.md)；迁移分阶段进行，builtin 实现永久保留为回退。
 
-当前实现状态：`pluginapi/` 是宿主与插件共享的 v2 消息/manifest ABI；`internal/pluginhost` 负责包扫描、manifest/hash 校验、插件进程隔离、NDJSON 循环、`http_json` policy/秘密注入/响应脱敏、按部署配置执行传输/上游响应资源上限、result 校验与 runtime 错误归类；v2 已移除重复传输的 `body_json`，配置范围内的上游响应必须完整穿过内部协议，不靠截断适配帧大小；`plugins/bbs-mainline` 与 `plugins/game-cn-mainline` 是 reference 插件源码。SQLite schema v6 在 schema v5 基础上为 `web_users` 增加 `archived_at`；插件相关表自 schema v4 起保存 `plugin_selections`、`run_plugin_debug`、`runtime_state`。启动时可用 `MHY_PLUGIN_BBS=<id>@<version>` / `MHY_PLUGIN_GAME_CN=<id>@<version>` 只在尚无对应全局选择时 bootstrap；执行时按数据库选择和 sha256 fail closed，不做自动回退。外部插件参与运行时 summary 的 `impl` 为按模块对象；纯 builtin 运行保持兼容值 `builtin`。Phase 3 已增加账号级覆盖解析（账号覆盖 > 全局选择 > builtin）、schema v5 非秘密 `credential_schema`/`reauth_required` 标记、三档凭据兼容预检、扫码重授权/手动清除/重新预检三条清除路径、reauth 专属指引与插件运行时指引。管理端插件页支持按 `bbs`/`game.cn` 列表、扫描问题、全局选择、账号 canary、预览、确认与回退 builtin；运行详情对管理员展示逐调用 transcript、stderr 与实现 hash，普通用户不接收 `plugin_debug`。Phase 4 增加 manifest `tasks` 元数据：宿主为 `/api/task-schema` 与账号响应生成按生效实现解析的任务 schema；账号表单的社区板块与国服游戏子项由该元数据渲染，保存时只覆写已声明/既有 UI 管理字段并保留未知键。
+当前实现状态：`pluginapi/` 是宿主与插件共享的 v2 消息/manifest ABI；`internal/pluginhost` 负责包扫描、manifest/hash 校验、插件进程隔离、NDJSON 循环、`http_json` policy/秘密注入/响应脱敏、按部署配置执行传输/上游响应资源上限、result 校验与 runtime 错误归类；v2 已移除重复传输的 `body_json`，配置范围内的上游响应必须完整穿过内部协议，不靠截断适配帧大小；`plugins/bbs-mainline` 与 `plugins/game-cn-mainline` 是 reference 插件源码。SQLite schema v6 在 schema v5 基础上为 `web_users` 增加 `archived_at`；插件相关表自 schema v4 起保存 `plugin_selections`、`run_plugin_debug`、`runtime_state`；schema v7 起 `run_plugin_debug` 增加 `runtime_error` 列，持久化宿主侧失败直接原因（启动失败/协议违反/超时/无结果退出等），写入前与 stderr 一样按账号秘密脱敏，写入失败不再静默吞掉。启动时可用 `MHY_PLUGIN_BBS=<id>@<version>` / `MHY_PLUGIN_GAME_CN=<id>@<version>` 只在尚无对应全局选择时 bootstrap；执行时按数据库选择和 sha256 fail closed，不做自动回退。外部插件参与运行时 summary 的 `impl` 为按模块对象；纯 builtin 运行保持兼容值 `builtin`。Phase 3 已增加账号级覆盖解析（账号覆盖 > 全局选择 > builtin）、schema v5 非秘密 `credential_schema`/`reauth_required` 标记、三档凭据兼容预检、扫码重授权/手动清除/重新预检三条清除路径、reauth 专属指引与插件运行时指引。管理端插件页支持按 `bbs`/`game.cn` 列表、扫描问题、全局选择、账号 canary、预览、确认与回退 builtin；运行详情对管理员展示逐调用 transcript、stderr 与实现 hash，普通用户不接收 `plugin_debug`。Phase 4 增加 manifest `tasks` 元数据：宿主为 `/api/task-schema` 与账号响应生成按生效实现解析的任务 schema；账号表单的社区板块与国服游戏子项由该元数据渲染，保存时只覆写已声明/既有 UI 管理字段并保留未知键。

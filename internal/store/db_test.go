@@ -167,3 +167,87 @@ func TestMigratePluginSelectionsV4AndAccountColumns(t *testing.T) {
 		t.Fatalf("migration not repeatable: %v", err)
 	}
 }
+
+func TestMigrateRunPluginDebugAddsRuntimeError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`CREATE TABLE run_plugin_debug (
+	 id INTEGER PRIMARY KEY AUTOINCREMENT,
+	 run_id INTEGER NOT NULL,
+	 kind TEXT NOT NULL,
+	 plugin_id TEXT NOT NULL DEFAULT '',
+	 version TEXT NOT NULL DEFAULT '',
+	 sha256 TEXT NOT NULL DEFAULT '',
+	 status TEXT NOT NULL,
+	 transcript_json TEXT NOT NULL DEFAULT '{}',
+	 stderr_safe TEXT NOT NULL DEFAULT '',
+	 created_at TEXT NOT NULL,
+	 UNIQUE(run_id, kind)
+	)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec("INSERT INTO run_plugin_debug(run_id,kind,status,created_at) VALUES(1,'bbs','plugin_runtime','2026-01-01')"); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cols := map[string]bool{}
+	rows, err := db.Query("PRAGMA table_info(run_plugin_debug)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull int
+		var dflt any
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		cols[name] = true
+	}
+	rows.Close()
+	if !cols["runtime_error"] {
+		t.Fatal("migration did not add runtime_error to existing run_plugin_debug")
+	}
+	// 迁移前已存在的行可读，runtime_error 为空
+	row, err := db.GetRunPluginDebug(1, "bbs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.RuntimeError != "" {
+		t.Fatalf("pre-existing row runtime_error=%q, want empty", row.RuntimeError)
+	}
+	// 写入-读取 roundtrip
+	if err := db.InsertRunPluginDebug(RunPluginDebug{RunID: 2, Kind: "bbs", PluginID: "p", Version: "1.0.0", Status: "plugin_runtime", RuntimeError: "start plugin: fork/exec: no such file"}); err != nil {
+		t.Fatal(err)
+	}
+	row, err = db.GetRunPluginDebug(2, "bbs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.RuntimeError != "start plugin: fork/exec: no such file" {
+		t.Fatalf("roundtrip runtime_error=%q", row.RuntimeError)
+	}
+	rows2, err := db.ListRunPluginDebugRange(10, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows2) != 2 {
+		t.Fatalf("range query count=%d, want 2", len(rows2))
+	}
+	if rows2[0].RunID != 2 {
+		t.Fatalf("range order wrong, first run_id=%d", rows2[0].RunID)
+	}
+}

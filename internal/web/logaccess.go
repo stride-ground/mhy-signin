@@ -291,6 +291,13 @@ func loginSessionLogOut(row store.LoginSession) map[string]any {
 	return map[string]any{"id": row.ID, "flow": row.Flow, "status": row.Status, "display_name": row.DisplayName, "created_by": row.CreatedBy, "bind_account_id": nullableInt64(row.BindAccountID), "result_account_id": nullableInt64(row.ResultAccountID), "error_message_safe": nullable(row.ErrorMessageSafe), "created_at": row.CreatedAt, "expires_at": nullable(row.ExpiresAt)}
 }
 
+// pluginDiagnosticLogOut 只暴露脱敏诊断子集：runtime_error 与 stderr 摘录
+// 在写入前已对账号秘密脱敏；transcript（含上游响应 body）不进入 agent 通道，
+// 仍仅限管理员 WebUI。
+func pluginDiagnosticLogOut(row store.RunPluginDebug) map[string]any {
+	return map[string]any{"id": row.ID, "run_id": row.RunID, "kind": row.Kind, "plugin_id": row.PluginID, "version": row.Version, "sha256": row.SHA256, "status": row.Status, "runtime_error": nullable(row.RuntimeError), "stderr_safe": nullable(row.StderrSafe), "created_at": row.CreatedAt}
+}
+
 func (s *Server) queryAuthorizedLogs(token store.LogAccessToken, types []string, fromUTC, toUTC string, limit int) (map[string]any, error) {
 	results := map[string]any{}
 	names := s.accountDisplayNames()
@@ -336,6 +343,14 @@ func (s *Server) queryAuthorizedLogs(token store.LogAccessToken, types []string,
 			}
 			for _, row := range rows {
 				items = append(items, loginSessionLogOut(row))
+			}
+		case "plugin_diagnostics":
+			rows, err := s.db.ListRunPluginDebugRange(limit, fromUTC, toUTC)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				items = append(items, pluginDiagnosticLogOut(row))
 			}
 		}
 		results[logType] = map[string]any{"count": len(items), "items": items}
@@ -416,12 +431,12 @@ func (s *Server) logsQueryCapability() agentCapability {
 	return agentCapability{
 		ID:      "logs.query",
 		Name:    "只读日志查询",
-		Summary: "在 token 授权范围内只读查询结构化运营日志：签到运行记录、用户行为审计、通知发送记录、调度任务记录、脱敏扫码会话状态。",
+		Summary: "在 token 授权范围内只读查询结构化运营日志：签到运行记录、用户行为审计、通知发送记录、调度任务记录、脱敏扫码会话状态、插件运行诊断。",
 		Method:  http.MethodGet,
 		Path:    "/api/agent/logs",
 		Auth:    "bearer_token",
 		Params: []agentParamDoc{
-			{Name: "types", Required: false, Default: "该 token 授权的全部类型", Description: "逗号分隔的日志类型列表；all 与省略等价。可选值：run_records、audit_logs、notification_events、schedule_jobs、login_sessions。包含未知类型或超出 token 授权范围的类型时整个请求返回 403，不消耗使用次数。"},
+			{Name: "types", Required: false, Default: "该 token 授权的全部类型", Description: "逗号分隔的日志类型列表；all 与省略等价。可选值：run_records、audit_logs、notification_events、schedule_jobs、login_sessions、plugin_diagnostics。包含未知类型或超出 token 授权范围的类型时整个请求返回 403，不消耗使用次数。"},
 			{Name: "date_from / date_to", Required: false, Default: "token 自身的日期范围；token 允许全部日期时不过滤", Description: "必须同时提供或同时省略，格式 YYYY-MM-DD，起止日期均为闭区间，按服务调度时区解释。请求范围超出 token 授权日期范围返回 403，不消耗使用次数。"},
 			{Name: "limit", Required: false, Default: "100", Description: "每种日志类型最多返回的条数，必须介于 1-500；超出范围返回 422，不消耗使用次数。"},
 		},
@@ -441,6 +456,8 @@ func (s *Server) logsQueryCapability() agentCapability {
 			"一次性 token（usage_limit=1）只能成功查询一次；建议省略 types 一次拿全授权范围，避免浪费次数。",
 			"响应只包含脱敏后的结构化记录；凭据明文/密文、通知邮件正文、扫码 ticket/二维码、设备 ID 不会出现在响应中，不要尝试索取。",
 			"该接口只覆盖 SQLite 中的结构化运营记录，不包含服务器 stdout/systemd journal。",
+			"plugin_diagnostics 按运行暴露插件诊断子集：status、runtime_error（宿主侧失败直接原因，如 start plugin/plugin exited without result/write capability response 等）、stderr_safe 摘录；均已在写入前脱敏。transcript 中的上游响应 body 不进入 agent 通道，仅限管理员 WebUI。排查插件失败时应优先用 run_records 定位失败 run，再用 plugin_diagnostics 按时间范围取对应诊断。",
+			"插件运行失败同时会写一行脱敏日志到服务 stdout（journalctl 可见），格式：插件运行失败 run=<id> kind=<kind> plugin=<id>@<version> runtime_error=<原因>。",
 		},
 		handler: s.agentLogs,
 	}
