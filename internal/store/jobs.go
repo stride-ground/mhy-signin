@@ -12,6 +12,21 @@ func (db *DB) CreateNotificationEvent(e NotificationEvent) (int64, error) {
 	}
 	return res.LastInsertId()
 }
+
+func scanNotificationEvent(row interface{ Scan(...any) error }) (NotificationEvent, error) {
+	var e NotificationEvent
+	var aid sql.NullInt64
+	var em, nb, pa sql.NullString
+	err := row.Scan(&e.ID, &aid, &e.EventType, &e.Recipient, &e.Status, &em, &e.Subject, &e.Body, &nb, &pa, &e.CreatedAt)
+	if aid.Valid {
+		e.AccountID = aid.Int64
+	}
+	e.ErrorMessageSafe = ns(em)
+	e.NotBefore = ns(nb)
+	e.ProcessedAt = ns(pa)
+	return e, err
+}
+
 func (db *DB) ListNotificationEvents(limit int) ([]NotificationEvent, error) {
 	if limit <= 0 {
 		limit = 100
@@ -23,18 +38,10 @@ func (db *DB) ListNotificationEvents(limit int) ([]NotificationEvent, error) {
 	defer rows.Close()
 	out := []NotificationEvent{}
 	for rows.Next() {
-		var e NotificationEvent
-		var aid sql.NullInt64
-		var em, nb, pa sql.NullString
-		if err := rows.Scan(&e.ID, &aid, &e.EventType, &e.Recipient, &e.Status, &em, &e.Subject, &e.Body, &nb, &pa, &e.CreatedAt); err != nil {
+		e, err := scanNotificationEvent(rows)
+		if err != nil {
 			return nil, err
 		}
-		if aid.Valid {
-			e.AccountID = aid.Int64
-		}
-		e.ErrorMessageSafe = ns(em)
-		e.NotBefore = ns(nb)
-		e.ProcessedAt = ns(pa)
 		out = append(out, e)
 	}
 	return out, rows.Err()

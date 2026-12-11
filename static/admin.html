@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>管理员设置 - 米游社签到管理</title>
-  <link rel="stylesheet" href="/static/styles.css?v=signin-action-1">
+  <link rel="stylesheet" href="/static/styles.css?v=admin-ui-polish-1">
 </head>
 <body>
   <main class="shell">
@@ -38,8 +38,18 @@
 
     <section id="appPanel" class="hidden">
       <div id="adminView" class="hidden">
+        <nav class="admin-anchor-nav" aria-label="管理页面导航">
+          <a href="#adminNotificationsCard">通知设置</a>
+          <a href="#adminUsersCard">登录用户</a>
+          <a href="#adminPluginsCard">签到插件</a>
+          <a href="#adminLogTokensCard">日志令牌</a>
+          <a href="#adminAnnouncementsCard">agent 公告</a>
+          <a href="#adminSchedulerCard">调度状态</a>
+          <a href="#adminAuditCard">行为审计</a>
+          <a href="#adminNotificationEventsCard">通知记录</a>
+        </nav>
         <div class="grid two">
-          <section class="card">
+          <section class="card" id="adminNotificationsCard">
             <h2>SMTP 与管理员通知</h2>
             <p class="muted">仅管理员可见和修改；普通用户只能配置自己账号的通知邮箱。</p>
             <form id="notificationForm" class="grid two compact">
@@ -70,7 +80,7 @@
               <label class="checkline"><input id="adminNotifyCaptcha" type="checkbox" checked> 验证码同步</label>
               <label class="checkline"><input id="adminNotifyCredential" type="checkbox" checked> 凭据失效同步</label>
               <label class="checkline"><input id="adminNotifyDigest" type="checkbox"> 每日摘要</label>
-              <label>测试收件人
+              <label>测试/摘要收件人
                 <input id="testRecipient" type="email">
               </label>
               <div class="actions span-all">
@@ -81,9 +91,9 @@
             </form>
           </section>
 
-          <section class="card">
+          <section class="card" id="adminUsersCard">
             <h2>登录用户管理</h2>
-            <p class="muted">管理员创建普通用户或额外管理员；归档删除是软删除：记录保留用于审计，用户名改名释放，归档用户不能登录，WebUI 不提供物理删除。</p>
+            <p class="muted">管理员创建普通用户或额外管理员；归档删除是软删除：记录保留用于审计，用户名改名释放，归档用户不能登录，WebUI 不提供物理删除。日常列表只显示未归档用户。</p>
             <form id="userForm" class="grid three compact">
               <label>用户名
                 <input id="newUsername" required maxlength="64" autocomplete="off">
@@ -115,11 +125,27 @@
                 <tbody id="userRows"></tbody>
               </table>
             </div>
+            <details id="archivedUsersPanel" class="archived-users-panel">
+              <summary>查看已归档用户（<span id="archivedUserCount">0</span>）</summary>
+              <div class="table-wrap archived-users-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>归档用户名</th>
+                      <th>原角色</th>
+                      <th>归档时间</th>
+                      <th>最近登录</th>
+                    </tr>
+                  </thead>
+                  <tbody id="archivedUserRows"></tbody>
+                </table>
+              </div>
+            </details>
           </section>
         </div>
 
 
-        <section class="card">
+        <section class="card" id="adminPluginsCard">
           <div class="section-title">
             <h2>签到插件与灰度选择</h2>
             <button type="button" id="refreshPlugins" class="secondary">重新扫描/刷新</button>
@@ -168,7 +194,7 @@
           </div>
         </section>
 
-        <section class="card">
+        <section class="card" id="adminLogTokensCard">
           <div class="section-title">
             <h2>日志访问令牌</h2>
             <button type="button" id="refreshLogTokens" class="secondary">刷新</button>
@@ -244,7 +270,7 @@
           </div>
         </section>
 
-        <section class="card">
+        <section class="card" id="adminAnnouncementsCard">
           <div class="section-title">
             <h2>agent 公告（公开）</h2>
             <button type="button" id="refreshAnnouncements" class="secondary">刷新</button>
@@ -270,7 +296,7 @@
           </div>
         </section>
 
-        <section class="card">
+        <section class="card" id="adminSchedulerCard">
           <div class="section-title">
             <h2>自动调度状态</h2>
             <button type="button" id="refreshSchedulerStatus" class="secondary">刷新</button>
@@ -286,26 +312,90 @@
           </div>
         </section>
 
-        <section class="card">
+        <section class="card" id="adminAuditCard">
           <div class="section-title">
             <h2>用户行为审计</h2>
-            <div><label class="checkline"><input id="showReadAudit" type="checkbox"> 显示查询/登录</label><button type="button" id="refreshAuditLogs" class="secondary">刷新</button></div>
+            <button type="button" id="refreshAuditLogs" class="secondary">刷新</button>
           </div>
-          <p class="muted">重点展示账号和登录用户的增删改操作；查询/登录也会记录，但默认折叠。</p>
+          <p class="muted">默认只展示当天记录；查询/登录默认折叠。点击“查看全部历史”后才取消日期限制并分页浏览全部记录。</p>
+          <form id="auditFilterForm" class="log-filter-form">
+            <label>日期
+              <input id="auditDate" type="date">
+            </label>
+            <label>操作者
+              <input id="auditActor" placeholder="包含，例如 admin">
+            </label>
+            <label>操作
+              <input id="auditAction" placeholder="包含，例如 user.">
+            </label>
+            <label class="checkline log-filter-check"><input id="showReadAudit" type="checkbox"> 显示查询/登录</label>
+            <div class="log-filter-actions">
+              <button type="submit">应用筛选</button>
+              <button type="button" id="resetAuditFilters" class="secondary">重置</button>
+              <button type="button" id="toggleAuditHistory" class="secondary">查看全部历史</button>
+            </div>
+          </form>
+          <div class="log-table-meta" id="auditMeta">加载中…</div>
           <div class="table-wrap"><table><thead><tr><th>时间</th><th>用户</th><th>操作</th><th>对象</th><th>IP</th><th>摘要</th></tr></thead><tbody id="auditRows"></tbody></table></div>
+          <div class="pagination-controls">
+            <button type="button" id="auditPrevPage" class="small secondary">上一页</button>
+            <span id="auditPageInfo">第 1 页</span>
+            <button type="button" id="auditNextPage" class="small secondary">下一页</button>
+          </div>
         </section>
 
-        <section class="card">
+        <section class="card" id="adminNotificationEventsCard">
           <div class="section-title">
             <h2>通知发送记录</h2>
             <button type="button" id="refreshNotificationEvents" class="secondary">刷新</button>
           </div>
-          <p class="muted">展示最近的失败、验证码、凭据失效和测试/系统通知投递结果。</p>
+          <p class="muted">默认只展示当天记录；点击“查看全部历史”后才取消日期限制并分页浏览全部记录。测试邮件和手动日报也会记录在这里。</p>
+          <form id="notificationFilterForm" class="log-filter-form">
+            <label>日期
+              <input id="notificationDate" type="date">
+            </label>
+            <label>签到账号
+              <select id="notificationAccountFilter">
+                <option value="" selected>全部账号</option>
+                <option value="0">系统/管理员</option>
+              </select>
+            </label>
+            <label>事件类型
+              <select id="notificationEventTypeFilter">
+                <option value="" selected>全部事件</option>
+                <option value="failure">失败</option>
+                <option value="captcha">验证码</option>
+                <option value="credential_expired">凭据失效/重新授权</option>
+                <option value="success">成功</option>
+                <option value="test">测试邮件</option>
+                <option value="digest">手动日报</option>
+              </select>
+            </label>
+            <label>状态
+              <select id="notificationStatusFilter">
+                <option value="" selected>全部状态</option>
+                <option value="pending">待投递</option>
+                <option value="sent">已发送</option>
+                <option value="failed">失败</option>
+              </select>
+            </label>
+            <div class="log-filter-actions">
+              <button type="submit">应用筛选</button>
+              <button type="button" id="resetNotificationFilters" class="secondary">重置</button>
+              <button type="button" id="toggleNotificationHistory" class="secondary">查看全部历史</button>
+            </div>
+          </form>
+          <div class="log-table-meta" id="notificationMeta">加载中…</div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>时间</th><th>账号</th><th>事件</th><th>收件人</th><th>状态</th><th>错误</th></tr></thead>
               <tbody id="notificationEventRows"></tbody>
             </table>
+          </div>
+          <div class="pagination-controls">
+            <button type="button" id="notificationPrevPage" class="small secondary">上一页</button>
+            <span id="notificationPageInfo">第 1 页</span>
+            <button type="button" id="notificationNextPage" class="small secondary">下一页</button>
           </div>
         </section>
       </div>
@@ -313,6 +403,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </main>
-  <script src="/static/app.js?v=signin-action-1" defer></script>
+  <script src="/static/app.js?v=admin-ui-polish-1" defer></script>
 </body>
 </html>

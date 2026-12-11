@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/stride-ground/mhy-signin/internal/notifier"
 	"github.com/stride-ground/mhy-signin/internal/sec"
@@ -19,6 +20,47 @@ func (s *Server) adminScheduler(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, s.scheduler.Status())
 }
+func adminLogDateRange(r *http.Request) (string, string, string) {
+	from := strings.TrimSpace(r.URL.Query().Get("date_from"))
+	to := strings.TrimSpace(r.URL.Query().Get("date_to"))
+	if (from == "") != (to == "") {
+		return "", "", "date_from 和 date_to 必须同时提供，或同时留空表示全部日期"
+	}
+	if from == "" {
+		return "", "", ""
+	}
+	if !validLogDate(from) || !validLogDate(to) || from > to {
+		return "", "", "日期范围必须是 YYYY-MM-DD 且 date_from 不晚于 date_to"
+	}
+	return from, to, ""
+}
+
+func adminLogPage(r *http.Request) (int, int, string) {
+	limit := 100
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 500 {
+			return 0, 0, "limit 必须在 1-500 之间"
+		}
+		limit = parsed
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			return 0, 0, "offset 必须是非负整数"
+		}
+		offset = parsed
+	}
+	return limit, offset, ""
+}
+
+func writeAdminLogPageHeaders(w http.ResponseWriter, total, limit, offset int) {
+	w.Header().Set("X-Total-Count", strconv.Itoa(total))
+	w.Header().Set("X-Limit", strconv.Itoa(limit))
+	w.Header().Set("X-Offset", strconv.Itoa(offset))
+}
+
 func (s *Server) adminNotificationEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, 405, "method not allowed")
@@ -27,24 +69,45 @@ func (s *Server) adminNotificationEvents(w http.ResponseWriter, r *http.Request)
 	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
-	status := r.URL.Query().Get("status")
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	events, err := s.db.ListNotificationEvents(limit)
+	from, to, dateErr := adminLogDateRange(r)
+	if dateErr != "" {
+		writeError(w, 422, dateErr)
+		return
+	}
+	limit, offset, pageErr := adminLogPage(r)
+	if pageErr != "" {
+		writeError(w, 422, pageErr)
+		return
+	}
+	filter := store.NotificationEventFilter{
+		EventType: strings.TrimSpace(r.URL.Query().Get("event_type")),
+		Status:    strings.TrimSpace(r.URL.Query().Get("status")),
+		Limit:     limit,
+		Offset:    offset,
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("account_id")); raw != "" {
+		accountID, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || accountID < 0 {
+			writeError(w, 422, "account_id 必须是非负整数；0 表示无关联账号的系统通知")
+			return
+		}
+		filter.AccountSet = true
+		filter.AccountID = accountID
+	}
+	filter.FromUTC, filter.ToUTC = s.logDatesUTC(from, to)
+	events, total, err := s.db.ListNotificationEventsFiltered(filter)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
-	if status != "" {
-		filtered := []store.NotificationEvent{}
-		for _, e := range events {
-			if e.Status == status {
-				filtered = append(filtered, e)
-			}
-		}
-		events = filtered
+	names := s.accountDisplayNames()
+	for i := range events {
+		events[i].AccountDisplayName = names[events[i].AccountID]
 	}
+	writeAdminLogPageHeaders(w, total, limit, offset)
 	writeJSON(w, 200, events)
 }
+
 func (s *Server) adminAuditLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, 405, "method not allowed")
@@ -53,12 +116,39 @@ func (s *Server) adminAuditLogs(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	logs, err := s.db.ListAuditLogs(limit)
+	from, to, dateErr := adminLogDateRange(r)
+	if dateErr != "" {
+		writeError(w, 422, dateErr)
+		return
+	}
+	limit, offset, pageErr := adminLogPage(r)
+	if pageErr != "" {
+		writeError(w, 422, pageErr)
+		return
+	}
+	includeRead := true
+	if raw := strings.TrimSpace(r.URL.Query().Get("include_read")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, 422, "include_read 必须是布尔值")
+			return
+		}
+		includeRead = parsed
+	}
+	filter := store.AuditLogFilter{
+		Actor:       strings.TrimSpace(r.URL.Query().Get("actor")),
+		Action:      strings.TrimSpace(r.URL.Query().Get("action")),
+		ExcludeRead: !includeRead,
+		Limit:       limit,
+		Offset:      offset,
+	}
+	filter.FromUTC, filter.ToUTC = s.logDatesUTC(from, to)
+	logs, total, err := s.db.ListAuditLogsFiltered(filter)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
+	writeAdminLogPageHeaders(w, total, limit, offset)
 	writeJSON(w, 200, logs)
 }
 
@@ -332,6 +422,20 @@ type digestTestIn struct {
 	Recipient string `json:"recipient"`
 }
 
+func (s *Server) recordDirectNotification(eventType, recipient, subject, body string, sendErr error) {
+	status := "sent"
+	errorMessage := ""
+	if sendErr != nil {
+		status = "failed"
+		errorMessage = strings.TrimSpace(sendErr.Error())
+	}
+	id, err := s.db.CreateNotificationEvent(store.NotificationEvent{EventType: eventType, Recipient: recipient, Status: status, Subject: subject, Body: body})
+	if err != nil {
+		return
+	}
+	_ = s.db.MarkNotificationEvent(id, status, errorMessage)
+}
+
 func (s *Server) notificationDigest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, 405, "method not allowed")
@@ -350,6 +454,7 @@ func (s *Server) notificationDigest(w http.ResponseWriter, r *http.Request) {
 	v, _ := s.db.GetNotificationSettings()
 	subject, body := "自动签到日报（手动触发）", "这是手动触发的管理员日报测试。详细逐账号日报将在完整联调阶段对齐。"
 	err := notifier.SendEmail(v, decryptBox(s.box, v.SMTPPasswordEnc), in.Recipient, subject, body)
+	s.recordDirectNotification("digest", in.Recipient, subject, body, err)
 	if err != nil {
 		writeError(w, 502, "邮件发送失败")
 		return
@@ -372,7 +477,9 @@ func (s *Server) notificationTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, _ := s.db.GetNotificationSettings()
-	err := notifier.SendEmail(v, decryptBox(s.box, v.SMTPPasswordEnc), in.Recipient, "mhy-signin 通知测试", "这是一封通知配置测试邮件。")
+	subject, body := "mhy-signin 通知测试", "这是一封通知配置测试邮件。"
+	err := notifier.SendEmail(v, decryptBox(s.box, v.SMTPPasswordEnc), in.Recipient, subject, body)
+	s.recordDirectNotification("test", in.Recipient, subject, body, err)
 	if err != nil {
 		writeError(w, 502, "邮件发送失败")
 		return
