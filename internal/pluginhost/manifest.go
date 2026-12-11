@@ -179,6 +179,14 @@ func validateManifest(m pluginapi.Manifest, kind, id, version string) error {
 }
 
 func LoadPackage(dir, kind, id, version string) (*Package, error) {
+	// dir 可能是相对路径（例如默认 MHY_PLUGIN_ROOT=./plus）。os/exec 会用
+	// 子进程 cwd（cmd.Dir，宿主把它设为临时目录）解析相对可执行路径，
+	// 因此 EntryPath 必须在这里就绝对化，否则扫描正常但 spawn 必败。
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	dir = absDir
 	data, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
 	if err != nil {
 		return nil, err
