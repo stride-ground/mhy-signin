@@ -31,6 +31,15 @@ worktree 根目录布局、命名、任务边界、push 前同步 `origin/main`�
 | GitHub PR/API/branch protection/release 操作 | HTTPS REST API | Windows Credential Manager 目标 `github-yjp` | token 属于 `stride-ground`；禁止使用 `gh` CLI；不得输出、复制、入库或写入 remote URL |
 | GitHub Actions checkout | HTTPS | GitHub Actions 临时凭据 | CI runner 内部例外，不作为本地/手工操作先例 |
 
+## API 写入的编码核对
+
+2026-12-09/11 事故教训：Windows PowerShell 5.1 的 `Invoke-RestMethod` 对不带 charset 的 string body 按 ASCII 编码，导致两个 squash 合并 commit message 在 `main` 历史中永久乱码（`main` 禁止改写，不可修复）；`.ps1` 脚本文件无 BOM 时 PS 5.1 按 ANSI 误读非 ASCII 内容也会导致解析错误。因此：
+
+1. GitHub API 写操作（merge、PR/release 创建或编辑）的 body 必须以 UTF-8 字节数组发送，不得依赖 PS 5.1 默认 string 编码；`.ps1` 脚本文件必须带 BOM 保存。
+2. 规范实现为仓库内 `scripts/gh-api.ps1`（JSON API）与 `scripts/gh-upload.ps1`（二进制 asset 上传）；token 只在运行时从 Windows Credential Manager 内存读取，脚本本身不含秘密。修改 API 调用方式时优先改这两个脚本，不要临时重写遗漏编码处理。
+3. 任何包含非 ASCII 内容的 API 写操作完成后，必须立即回读对象并机器核对关键中文内容存在且无 `?` 替换痕迹，然后才能继续后续步骤。
+4. squash merge 的核对必须先于 tag 创建：merge commit 一旦进入 `main` 历史即不可修复，tag 指向后更是永久固化；发现乱码时只能在 tag 创建前通过修复 PR 正文/release 正文等可编辑对象补救，并向用户披露。
+
 `gh` CLI 当前登录账号不是凭据权威；即使它能认证，也不得用于创建/合并 PR、查询或修改 branch protection、release、issue 或其他 GitHub API 操作。此类操作必须直接使用 HTTPS REST API，并在内存中读取 Windows Credential Manager 目标 `github-yjp` 的 token；可先调用 `/user` 验证返回 login 为 `stride-ground`。若不是 `stride-ground`，停止并询问用户；不得静默切换账号或搜用其他 token。私钥和 token 内容永远不得打印、提交或写入 issue/PR/log。
 
 ## 远端配置核对
@@ -50,6 +59,7 @@ worktree 根目录布局、命名、任务边界、push 前同步 `origin/main`�
 |---|---|---|
 | 2026-12-06 | 初始记录 | 用户批准 main 保护、SSH/PR/CI 治理、AI 署名保留和作者身份 |
 | 2026-12-06 | 公开仓库并配置 main 保护 | D-0012 |
+| 2026-12-11 | 增加 API 写入编码核对小节，登记 `scripts/gh-api.ps1`/`gh-upload.ps1` 为规范实现 | v0.8.0 squash commit 乱码事故；用户批准写入 |
 | 2026-12-06 | 明确 merge/squash、分支清理、issue/PR/CI/merge 与凭据权威 | D-0013、D-0016 |
 | 2026-12-06 | 明确禁止用 `gh` 执行 GitHub API/PR 操作；必须使用 Windows Credential Manager token + HTTPS REST API | D-0017 |
 | 2026-12-09 | 作者身份与 Git SSH alias 修正为按机器区分，登记 notebook 取值 | D-0019；notebook 实测与原文档不符 |
