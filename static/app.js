@@ -840,6 +840,7 @@ const LOG_TYPE_LABELS = {
   notification_events: '通知记录',
   schedule_jobs: '调度任务',
   login_sessions: '扫码会话',
+  plugin_diagnostics: '插件诊断',
 };
 
 function selectedLogTypes() {
