@@ -2,19 +2,19 @@ package pluginapi
 
 import "encoding/json"
 
-const APIVersion = 1
+const APIVersion = 2
 
 const (
-	MaxMessageBytes       = 256 * 1024
-	MaxStdoutBytes        = 4 * 1024 * 1024
-	MaxHTTPResponseBytes  = 1024 * 1024
-	MaxCapabilityCalls    = 200
-	MaxLogBytes           = 64 * 1024
-	MaxTasks              = 64
-	MaxDeviceUpdateBytes  = 4 * 1024
-	DefaultRunSeconds     = 300
-	HostRunSecondsCap     = 600
-	HostRunSecondsHardCap = 900
+	DefaultMaxMessageBytes      = 4 * 1024 * 1024
+	DefaultMaxStdoutBytes       = 4 * 1024 * 1024
+	DefaultMaxHTTPResponseBytes = 1024 * 1024
+	DefaultMaxCapabilityCalls   = 200
+	DefaultMaxLogBytes          = 64 * 1024
+	MaxTasks                    = 64
+	MaxDeviceUpdateBytes        = 4 * 1024
+	DefaultRunSeconds           = 300
+	DefaultRunSecondsCap        = 600
+	HostRunSecondsHardCap       = 900
 )
 
 type ManifestTasks struct {
@@ -85,9 +85,12 @@ type Account struct {
 }
 
 type Limits struct {
-	DeadlineUnix       int64 `json:"deadline_unix"`
-	MaxCapabilityCalls int   `json:"max_capability_calls"`
-	MaxLogBytes        int   `json:"max_log_bytes"`
+	DeadlineUnix         int64 `json:"deadline_unix"`
+	MaxCapabilityCalls   int   `json:"max_capability_calls"`
+	MaxLogBytes          int   `json:"max_log_bytes"`
+	MaxMessageBytes      int   `json:"max_message_bytes"`
+	MaxStdoutBytes       int   `json:"max_stdout_bytes"`
+	MaxHTTPResponseBytes int   `json:"max_http_response_bytes"`
 }
 
 type Meta struct {
@@ -141,7 +144,6 @@ type HTTPJSONResult struct {
 	Status    int                 `json:"status"`
 	Headers   map[string][]string `json:"headers"`
 	BodyText  string              `json:"body_text"`
-	BodyJSON  json.RawMessage     `json:"body_json,omitempty"`
 	Truncated bool                `json:"truncated"`
 }
 

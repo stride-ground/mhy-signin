@@ -41,8 +41,7 @@ func (h *FakeHost) DoJSON(params HTTPJSONParams) (*HTTPJSONResult, *CapabilityEr
 	if status == 0 {
 		status = 200
 	}
-	raw := json.RawMessage(body)
-	return &HTTPJSONResult{Status: status, Headers: map[string][]string{}, BodyText: body, BodyJSON: raw}, nil, nil
+	return &HTTPJSONResult{Status: status, Headers: map[string][]string{}, BodyText: body}, nil, nil
 }
 
 func (h *FakeHost) CallCount() int { return h.calls }
@@ -52,12 +51,6 @@ func DecodeBody(result *HTTPJSONResult) (map[string]any, error) {
 		return nil, fmt.Errorf("missing result")
 	}
 	out := map[string]any{}
-	if len(result.BodyJSON) > 0 {
-		if err := json.Unmarshal(result.BodyJSON, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	}
 	if err := json.Unmarshal([]byte(result.BodyText), &out); err != nil {
 		return nil, err
 	}

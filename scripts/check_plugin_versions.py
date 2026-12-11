@@ -14,7 +14,7 @@ import sys
 
 
 def run_git(repo, args, check=True):
-    proc = subprocess.run(["git", "-C", str(repo)] + args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    proc = subprocess.run(["git", "-C", str(repo)] + args, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if check and proc.returncode != 0:
         raise SystemExit(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
     return proc.stdout
@@ -33,7 +33,7 @@ def current_manifest(path):
 
 
 def base_manifest(repo, base, rel):
-    proc = subprocess.run(["git", "-C", str(repo), "show", f"{base}:{rel}"], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    proc = subprocess.run(["git", "-C", str(repo), "show", f"{base}:{rel}"], text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if proc.returncode != 0:
         return None
     return manifest_from_text(proc.stdout, f"{base}:{rel}")

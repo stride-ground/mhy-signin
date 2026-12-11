@@ -349,7 +349,7 @@ func (r *runner) runBBS() (res moduleResult) {
 }
 
 func (r *runner) getPosts(forumID string, count int) [][2]string {
-	q := url.Values{"forum_id": {forumID}, "is_good": {"false"}, "is_hot": {"false"}, "page_size": {"20"}, "sort_type": {"1"}}
+	q := url.Values{"forum_id": {forumID}, "is_good": {"false"}, "is_hot": {"false"}, "page_size": {fmt.Sprint(count)}, "sort_type": {"1"}}
 	j, _, _, err := r.doJSON("GET", r.p.BBSPostListURL+"?"+q.Encode(), r.bbsHeaders(false), "")
 	if err != nil {
 		return nil

@@ -15,10 +15,18 @@ import (
 	"github.com/stride-ground/mhy-signin/internal/sec"
 	"github.com/stride-ground/mhy-signin/internal/store"
 	"github.com/stride-ground/mhy-signin/internal/web"
+	"github.com/stride-ground/mhy-signin/pluginapi"
 )
 
 func main() {
 	cfg := config.Load()
+	if err := config.ValidatePositiveIntEnv(pluginapi.EnvMaxMessageBytes, pluginapi.EnvMaxStdoutBytes, pluginapi.EnvMaxHTTPResponseBytes, pluginapi.EnvMaxCapabilityCalls, pluginapi.EnvMaxLogBytes, pluginapi.EnvRunSecondsCap); err != nil {
+		log.Fatalf("插件传输配置无效: %v", err)
+	}
+	pluginLimits := pluginapi.RuntimeLimits{MaxMessageBytes: cfg.PluginMaxMessageBytes, MaxStdoutBytes: cfg.PluginMaxStdoutBytes, MaxHTTPResponseBytes: cfg.PluginHTTPResponseBytes, MaxCapabilityCalls: cfg.PluginMaxCapabilityCalls, MaxLogBytes: cfg.PluginMaxLogBytes, RunSecondsCap: cfg.PluginRunSecondsCap}
+	if err := pluginapi.ValidateRuntimeLimits(pluginLimits); err != nil {
+		log.Fatalf("插件传输配置无效: %v", err)
+	}
 	if len(cfg.SecretKeyRing) == 0 {
 		log.Fatal("MHY_SECRET_KEY 未配置；请生成 Fernet key 后启动")
 	}
@@ -36,7 +44,7 @@ func main() {
 	}
 	authm := auth.NewManager()
 	rm := runner.NewManager(db, box, cfg.ScheduleTimezone, cfg.SMTPPassword)
-	rm.ConfigurePlugins(cfg.PluginRoot, buildinfo.Version)
+	rm.ConfigurePlugins(cfg.PluginRoot, buildinfo.Version, pluginLimits)
 	if err := rm.ScanPlugins(); err != nil {
 		log.Printf("插件扫描状态写入失败: %v", err)
 	}

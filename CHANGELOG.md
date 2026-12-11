@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- 暂无。
+### Fixed
+
+- 修复较大上游 JSON 响应经 `http_json` 返回时因 `body_text`/`body_json` 重复编码超过固定 NDJSON 上限，宿主误报 `write capability response: message too large` 并把 `bbs-mainline` 判为 `plugin_runtime` 的问题。插件契约提升为 v2：移除重复传输的 `body_json`，单帧/stdout/上游响应/capability 调用/日志/执行时长上限改为宿主部署配置，配置范围内的上游响应必须完整穿过内部协议，不再靠截断适配帧大小；旧 v1 artifact 会被明确拒绝。
+- `bbs-mainline` 帖子列表只请求实际需要的 5 条而不是固定 20 条，降低不必要响应体积；插件版本提升为 1.0.2。`game-cn-mainline` 因共享 `pluginapi` ABI 变化提升为 1.0.1。该修复只解决插件运行时可靠性，不声称改变米游社风控/验证码结果。
 
 ## v0.7.0 - 2026-12-10
 

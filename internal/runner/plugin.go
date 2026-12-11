@@ -16,12 +16,16 @@ import (
 
 func fmtInt64(v int64) string { return strconv.FormatInt(v, 10) }
 
-func (m *Manager) ConfigurePlugins(root, hostVersion string) {
+func (m *Manager) ConfigurePlugins(root, hostVersion string, limits ...pluginapi.RuntimeLimits) {
 	if root == "" {
 		root = "plus"
 	}
+	effectiveLimits := pluginapi.DefaultRuntimeLimits()
+	if len(limits) > 0 {
+		effectiveLimits = pluginapi.NormalizeRuntimeLimits(limits[0])
+	}
 	m.pluginRoot = root
-	m.pluginHost = &pluginhost.Host{HostVersion: hostVersion}
+	m.pluginHost = &pluginhost.Host{HostVersion: hostVersion, Limits: effectiveLimits}
 }
 
 func (m *Manager) ScanPluginInventory() ([]*pluginhost.Package, []string, error) {

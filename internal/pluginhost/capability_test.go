@@ -72,3 +72,55 @@ func TestExecuteHTTPPolicyErrorsDoNotTouchNetwork(t *testing.T) {
 		t.Fatal("policy-violating request reached transport")
 	}
 }
+
+func TestCapabilityResponseFitsConfiguredFrameWithoutDuplication(t *testing.T) {
+	body := `{"retcode":0,"data":{"pad":"` + strings.Repeat("x", 900*1024) + `"}}`
+	result := &pluginapi.HTTPJSONResult{Status: 200, Headers: map[string][]string{"content-type": {"application/json"}}, BodyText: body}
+	limits := pluginapi.DefaultRuntimeLimits()
+	if err := pluginapi.ValidateRuntimeLimits(limits); err != nil {
+		t.Fatal(err)
+	}
+	if capabilityResponseFrameSize(1, result) > limits.MaxMessageBytes {
+		t.Fatal("900KiB in-policy response should fit configured frame")
+	}
+	if len(result.BodyText) != len(body) {
+		t.Fatalf("response body was changed: got %d want %d", len(result.BodyText), len(body))
+	}
+}
+
+func TestValidateRuntimeLimitsRejectsInconsistentConfig(t *testing.T) {
+	limits := pluginapi.RuntimeLimits{MaxMessageBytes: 1024 * 1024, MaxStdoutBytes: 1024 * 1024, MaxHTTPResponseBytes: 1024 * 1024}
+	if err := pluginapi.ValidateRuntimeLimits(limits); err == nil {
+		t.Fatal("inconsistent transport limits should be rejected")
+	}
+}
+
+func TestExecuteHTTPUsesConfiguredResponseLimit(t *testing.T) {
+	body := strings.Repeat("x", 2048)
+	host := &Host{HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(body), nil
+	})}, Limits: pluginapi.RuntimeLimits{MaxMessageBytes: 1024 * 1024, MaxStdoutBytes: 1024 * 1024, MaxHTTPResponseBytes: 1024}}
+	input := ExecInput{}
+	req := pluginapi.CapabilityRequest{ID: 1, Capability: "http_json", Params: pluginapi.HTTPJSONParams{Method: "GET", URL: "https://example.com/api"}}
+	resp, _ := host.executeHTTP(testPackage(), input, req, testDeadline())
+	if !resp.OK || resp.Result == nil {
+		t.Fatalf("response=%+v", resp)
+	}
+	if !resp.Result.Truncated || len(resp.Result.BodyText) != 1024 {
+		t.Fatalf("configured response limit not applied: truncated=%v len=%d", resp.Result.Truncated, len(resp.Result.BodyText))
+	}
+}
+
+func TestPluginEnvironmentCarriesOnlyNonSecretRuntimeLimits(t *testing.T) {
+	limits := pluginapi.RuntimeLimits{MaxMessageBytes: 4096, MaxStdoutBytes: 8192, MaxHTTPResponseBytes: 1024, MaxCapabilityCalls: 7, MaxLogBytes: 2048, RunSecondsCap: 600}
+	env := pluginEnvironment(limits)
+	joined := strings.Join(env, " ")
+	for _, want := range []string{"MHY_PLUGIN_MAX_MESSAGE_BYTES=4096", "MHY_PLUGIN_STDOUT_BYTES=8192", "MHY_PLUGIN_HTTP_RESPONSE_BYTES=1024", "MHY_PLUGIN_MAX_CAPABILITY_CALLS=7", "MHY_PLUGIN_MAX_LOG_BYTES=2048", "MHY_PLUGIN_RUN_SECONDS_CAP=600"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("plugin env missing %q: %v", want, env)
+		}
+	}
+	if strings.Contains(joined, "SECRET") || strings.Contains(joined, "PASSWORD") || strings.Contains(joined, "TOKEN") {
+		t.Fatalf("plugin env contains sensitive key names: %v", env)
+	}
+}

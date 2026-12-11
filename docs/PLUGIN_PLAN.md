@@ -189,7 +189,7 @@ plus/                      # 版本化插件包目录（服务用户只读、包
 
 1. **采集**（Phase 2，宿主运行时内建，始终开启）：每个插件 job 生成一份结构化 transcript，包含——
    - spawn 元数据：plugin id/version/sha256、启动与退出时间、退出码、是否超时强杀；
-   - 逐条 capability 调用记录：seq、method、url、**注入前**的 headers（秘密保持 `{{$secret:<name>}}` 标记形态，构造上不含明文）、request body（截断 1 KiB）、response status、response headers（`set-cookie` 已在 capability 层剔除）、response body_text（截断 1 KiB）、从 body_json 解析出的 retcode、耗时；
+   - 逐条 capability 调用记录：seq、method、url、**注入前**的 headers（秘密保持 `{{$secret:<name>}}` 标记形态，构造上不含明文）、request body（截断 1 KiB）、response status、response headers（`set-cookie` 已在 capability 层剔除）、response body_text（截断 1 KiB）、从 body_text 解析出的 retcode、耗时；
    - 全部流式/结果日志与 stderr 摘录（各自截断）；
    - 最终 `result` 原文；
    - 单 job transcript 硬上限 256 KiB，超出截断并标记。
@@ -341,7 +341,7 @@ plus/                      # 版本化插件包目录（服务用户只读、包
 
 次要建议：E1 manifest_version 演进规则、E2 manifest 交叉校验、E3 扫描拒符号链接/非普通文件、E4 stdin 写入与 stdout 读取必须并发（不采纳 32KiB 任意上限）、E5 tasks ≤64、E6 扫描期 hash 比对告警（非阻断）、E7 协议违例枚举（乱序/重复 id/未知 type）——均已落入契约修订版。
 
-**审计后不改变的事项**：§2 决策点 P-1~P-7、§11 第一轮全部处置、阶段划分骨架不变；契约仍是 `plugin_api=1` 草案（契约从未生效，修正属自我纠错，不提升版本）。
+**审计后不改变的事项**：§2 决策点 P-1~P-7、§11 第一轮全部处置、阶段划分骨架不变。本文此处关于 `plugin_api=1` 草案的表述是历史记录；2026-12-11 传输纠错后当前契约已提升为 `plugin_api=2`，权威以 PLUGIN_CONTRACT 与 D-0028 为准。
 
 ### 第二轮复审处置（2026-12-10）
 
