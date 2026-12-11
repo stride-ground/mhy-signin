@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.10.0 - 2026-12-11
 
-管理端可观测性与文档定位修正；无数据库 schema 变化。
+管理端可观测性与文档定位修正；面向线上试运行环境发布，稳定性不做保障。本次只发布宿主-only 包，不重新发布插件或 full 包；插件 artifact 与 v0.9.1 相同（`bbs-mainline` 1.0.2、`game-cn-mainline` 1.0.1），已部署 v0.9.x 的管理员只需替换宿主（含 `static/`）。无数据库 schema 变化。
 
 ### Added
 
@@ -21,6 +21,11 @@
 - 管理端通知发送记录现在由后端填充 `account_display_name`，账号列不再长期为空。
 - 修复手动日报按钮未提交 recipient、导致无法触发后端发送/记录路径的问题；测试邮件和手动日报失败后会刷新通知记录。
 - 修复 `styles.css` 使用但未定义的 `--line` CSS 变量，并更新静态资源 cache-buster，避免浏览器继续使用旧 JS/CSS。
+
+### Known limitations
+
+- 未做真实米哈游签到、真实扫码或真实外部 SMTP 投递验证；测试邮件/手动日报的成功路径使用本机 fake SMTP server 验证发送和入册链路，不代表真实外部邮箱最终送达。
+- 自动 tag/release/CD 流水线仍未批准。
 
 ## v0.9.1 - 2026-12-11
 
