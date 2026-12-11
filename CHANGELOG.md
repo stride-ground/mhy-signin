@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- 修复 v0.9.0 遗漏：管理员设置页日志令牌表单的类型复选框为硬编码 HTML，未包含 `plugin_diagnostics`，导致管理员无法勾选授权该类型（后端 scope 强制正确，旧令牌按设计不溯及）；同时补齐类型中文标签，并将「smoke 必须枚举功能涉及的全部 UI 表面、表单类功能须真实提交并走通下游」写入 DEVELOPMENT 规则。
+
 ## v0.9.0 - 2026-12-11
 
 插件诊断链结构化修复；面向线上试运行环境发布，稳定性不做保障。本次提供宿主-only 包与 full 包；插件 artifact 与 v0.8.1 相同（`bbs-mainline` 1.0.2、`game-cn-mainline` 1.0.1），已部署 v0.8.x 的管理员只需替换宿主。数据库自动迁移至 schema v7。
