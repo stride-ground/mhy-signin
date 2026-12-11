@@ -25,13 +25,14 @@
 
 ## 验证快照
 
-分支 `feat/admin-ui-polish` 验证观察（2026-12-11 22:36 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+分支 `feat/admin-ui-polish` 验证观察（2026-12-11 23:20 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - 已实现 D-0030：管理端审计/通知查询 API 的服务端筛选、分页和总数响应头；通知记录账号展示名填充；测试邮件/手动日报成功或失败尝试写入 `notification_events`；README 项目定位重写；管理页用户操作菜单、归档用户折叠只读入口、锚点导航、审计/通知默认当天与全部历史分页 UI；`--line` 与静态资源 cache-buster 修正。无数据库 schema 变化。
 - `go test ./...`、`go vet ./...`、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin`、`node --check static/app.js`、`git diff --check` 通过。
 - `python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main` 均通过；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
-- 受控浏览器 smoke（headless Edge CDP、假 Fernet key、独立 SQLite、假账号/假邮箱、无真实米哈游或 SMTP 流量）35/35 通过：审计和通知默认当天、筛选、三/两页分页、全部历史、日期禁用；测试邮件和手动日报失败尝试出现在当天通知记录且可按事件类型筛选；通知管理 API 不输出 subject/body；创建登录用户、单行操作菜单展开四个动作、归档后日常列表隐藏、折叠面板只读可见；锚点导航、`--line`、无未捕获 JS 异常/console.error。
-- 未连接真实米哈游服务器，未做真实扫码/签到或真实 SMTP 投递；测试邮件和手动日报验证的是不完整 SMTP 配置下的失败记录路径，不代表真实投递成功。
+- 受控浏览器 smoke（headless Edge CDP、假 Fernet key、独立 SQLite、假账号/假邮箱、无真实米哈游流量）35/35 通过：审计和通知默认当天、筛选、三/两页分页、全部历史、日期禁用；测试邮件和手动日报失败尝试出现在当天通知记录且可按事件类型筛选；通知管理 API 不输出 subject/body；创建登录用户、单行操作菜单展开四个动作、归档后日常列表隐藏、折叠面板只读可见；锚点导航、`--line`、无未捕获 JS 异常/console.error。
+- 补充端到端 smoke 25/25 通过：无查询参数的审计/通知管理 API 在浏览器中仍返回数组并带分页头；用户操作菜单逐项真实执行停用、启用、设为管理员、降为用户、重置密码和归档删除，重置后新密码可登录/旧密码不可登录，归档后用户隐藏、计数和只读面板正确且不能登录；本地假 SMTP 服务真实接收测试邮件和手动日报两封邮件，UI/API 均显示 `sent`，可按事件类型/状态筛选，管理 API 仍不输出邮件 subject/body，无未捕获 JS 异常/console.error。
+- 未连接真实米哈游服务器，未做真实扫码/签到；SMTP 验证使用本机 fake SMTP server 验证发送和入册链路，不代表真实外部邮箱投递成功。
 
 分支 `chore/release-v0.8.0` release 准备观察（2026-12-11 14:29 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：按用户当次明确授权执行 v0.8.0 full 里程碑发布流程。修复分支 PR #41 已 squash 合并进 main（e2bfe6d，两个 validate 均 success）。本分支将 `VERSION` 与 `internal/buildinfo.Version` 同步提升为 0.8.0，CHANGELOG Unreleased 收敛为 v0.8.0（Breaking/Fixed/Known limitations），明确本次同时发布宿主-only 与 full 包、full 携带 `bbs-mainline` 1.0.2 与 `game-cn-mainline` 1.0.1、不发布插件独立包。合并后计划：同步 main → annotated tag v0.8.0 → 从 tag commit `python scripts/package_release.py --mode all` 构建 → artifact checker → 创建标记为 prerelease 的 GitHub Release 并上传 host-only tar、full tar 与校验材料 → 下载复核 SHA256。
 
