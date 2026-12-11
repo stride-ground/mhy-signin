@@ -32,13 +32,13 @@ function toast(message, type = '') {
   toast.timer = setTimeout(() => el.classList.add('hidden'), 4500);
 }
 
-async function api(path, options = {}) {
+async function apiResponse(path, options = {}) {
   const headers = {'Content-Type': 'application/json', ...(options.headers || {})};
   if (!['GET', 'HEAD', 'OPTIONS'].includes((options.method || 'GET').toUpperCase())) {
     headers['X-CSRF-Token'] = csrfToken;
   }
   const response = await fetch(path, {...options, headers});
-  if (response.status === 204) return null;
+  if (response.status === 204) return {data: null, response};
   const text = await response.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
@@ -47,7 +47,11 @@ async function api(path, options = {}) {
     const detail = data && data.detail ? data.detail : `HTTP ${response.status}`;
     throw new Error(detail);
   }
-  return data;
+  return {data, response};
+}
+
+async function api(path, options = {}) {
+  return (await apiResponse(path, options)).data;
 }
 
 function showLogin() {
@@ -90,7 +94,7 @@ async function loadCurrentView() {
     tasks.push(loadAccounts());
   }
   if (hasAdminUi() && isAdminPage && currentRole === 'admin') {
-    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
+    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationAccountOptions(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
   }
   await Promise.all(tasks);
 }
@@ -773,16 +777,109 @@ async function loadNotificationSettings() {
 }
 
 
+const ADMIN_LOG_PAGE_SIZE = 10;
+const auditLogState = {page: 1, allHistory: false, total: 0};
+const notificationEventState = {page: 1, allHistory: false, total: 0};
+
+function utc8TodayInput() {
+  const shifted = new Date(Date.now() + 8 * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`;
+}
+
+function truncateText(value, maxLength) {
+  const text = String(value ?? '');
+  return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
+}
+
+function collapsibleText(value, maxLength = 100) {
+  const text = String(value ?? '').trim();
+  if (!text) return '<small>—</small>';
+  if (text.length <= maxLength) return `<small>${escapeHtml(text)}</small>`;
+  return `<details class="json-details"><summary><small>${escapeHtml(truncateText(text, maxLength))}</small></summary><pre>${escapeHtml(text)}</pre></details>`;
+}
+
+function parseDetailJson(value) {
+  if (typeof value !== 'string') return value || {};
+  try { return JSON.parse(value); } catch { return value; }
+}
+
+function auditDetailCell(value) {
+  const parsed = parseDetailJson(value);
+  const compact = JSON.stringify(parsed ?? {});
+  if (!compact || compact === '{}' || compact === '""') return '<small>—</small>';
+  return `<details class="json-details"><summary><small>${escapeHtml(truncateText(compact, 90))}</small></summary><pre>${escapeHtml(JSON.stringify(parsed, null, 2))}</pre></details>`;
+}
+
+function adminLogPages(total) {
+  return Math.max(1, Math.ceil(total / ADMIN_LOG_PAGE_SIZE));
+}
+
+function renderAdminLogPagination(prefix, state) {
+  const pages = adminLogPages(state.total);
+  $(`${prefix}PageInfo`).textContent = `第 ${state.page} / ${pages} 页`;
+  $(`${prefix}PrevPage`).disabled = state.page <= 1;
+  $(`${prefix}NextPage`).disabled = state.page >= pages;
+}
+
+function syncAuditLogControls() {
+  $('auditDate').disabled = auditLogState.allHistory;
+  $('toggleAuditHistory').textContent = auditLogState.allHistory ? '返回按日查看' : '查看全部历史';
+}
+
+function syncNotificationLogControls() {
+  $('notificationDate').disabled = notificationEventState.allHistory;
+  $('toggleNotificationHistory').textContent = notificationEventState.allHistory ? '返回按日查看' : '查看全部历史';
+}
+
+function appendAdminLogDate(params, state, inputId) {
+  if (state.allHistory) return '';
+  const date = $(inputId).value || utc8TodayInput();
+  $(inputId).value = date;
+  params.set('date_from', date);
+  params.set('date_to', date);
+  return date;
+}
+
+function paginatedTotal(response, rows) {
+  const header = response.headers.get('X-Total-Count');
+  if (header === null) return rows.length;
+  const raw = Number(header);
+  return Number.isFinite(raw) && raw >= 0 ? raw : rows.length;
+}
+
 async function loadAuditLogs() {
-  const rows = await api('/api/admin/audit-logs');
-  const showRead = $('showReadAudit') && $('showReadAudit').checked;
-  const visible = rows.filter((row) => showRead || !['auth.login','auth.login_failed','account.list','account.view'].includes(row.action));
+  if (!$('auditRows')) return;
+  syncAuditLogControls();
+  const params = new URLSearchParams();
+  params.set('limit', String(ADMIN_LOG_PAGE_SIZE));
+  params.set('offset', String((auditLogState.page - 1) * ADMIN_LOG_PAGE_SIZE));
+  params.set('include_read', $('showReadAudit').checked ? 'true' : 'false');
+  const actor = $('auditActor').value.trim();
+  const action = $('auditAction').value.trim();
+  if (actor) params.set('actor', actor);
+  if (action) params.set('action', action);
+  const date = appendAdminLogDate(params, auditLogState, 'auditDate');
+  const {data: rows, response} = await apiResponse(`/api/admin/audit-logs?${params.toString()}`);
+  auditLogState.total = paginatedTotal(response, rows);
+  const pages = adminLogPages(auditLogState.total);
+  if (auditLogState.page > pages) {
+    auditLogState.page = pages;
+    return loadAuditLogs();
+  }
+  const scope = auditLogState.allHistory ? '全部历史' : `${date} 当天`;
+  const readScope = $('showReadAudit').checked ? '包含查询/登录' : '不含查询/登录';
+  $('auditMeta').textContent = `${scope}共 ${auditLogState.total} 条 · ${readScope}`;
   const tbody = $('auditRows');
-  if (!visible.length) { tbody.innerHTML = '<tr><td colspan="6">暂无重点审计记录。</td></tr>'; return; }
-  tbody.innerHTML = visible.map((row) => `<tr>
-    <td><small>${escapeHtml(formatUtc8(row.created_at))}</small></td><td>${escapeHtml(row.actor)}</td><td>${escapeHtml(row.action)}</td>
-    <td>${escapeHtml(row.target_label || row.target_type)}</td><td>${escapeHtml(row.ip)}</td><td><small>${escapeHtml(JSON.stringify(row.detail || {}))}</small></td>
-  </tr>`).join('');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="6">当前筛选条件下暂无审计记录。</td></tr>';
+  } else {
+    tbody.innerHTML = rows.map((row) => `<tr>
+      <td><small>${escapeHtml(formatUtc8(row.created_at))}</small></td><td>${escapeHtml(row.actor)}</td><td>${escapeHtml(row.action)}</td>
+      <td>${escapeHtml(row.target_label || row.target_type || '—')}</td><td>${escapeHtml(row.ip || '—')}</td><td>${auditDetailCell(row.detail)}</td>
+    </tr>`).join('');
+  }
+  renderAdminLogPagination('audit', auditLogState);
 }
 
 async function loadSchedulerStatus() {
@@ -820,18 +917,131 @@ async function loadSchedulerStatus() {
   }).join('');
 }
 
+const NOTIFICATION_EVENT_LABELS = {
+  failure: '失败',
+  captcha: '验证码',
+  credential_expired: '凭据失效/重新授权',
+  success: '成功',
+  test: '测试邮件',
+  digest: '手动日报',
+};
+const NOTIFICATION_STATUS_LABELS = {
+  pending: '待投递',
+  sent: '已发送',
+  failed: '失败',
+};
+
+async function loadNotificationAccountOptions() {
+  const select = $('notificationAccountFilter');
+  if (!select) return;
+  const previous = select.value;
+  const rows = await api('/api/accounts');
+  select.innerHTML = '<option value="">全部账号</option><option value="0">系统/管理员</option>' + rows.map((account) =>
+    `<option value="${account.id}">${escapeHtml(account.display_name)}</option>`).join('');
+  if (previous && Array.from(select.options).some((option) => option.value === previous)) select.value = previous;
+}
+
 async function loadNotificationEvents() {
-  const rows = await api('/api/admin/notification-events');
+  if (!$('notificationEventRows')) return;
+  syncNotificationLogControls();
+  const params = new URLSearchParams();
+  params.set('limit', String(ADMIN_LOG_PAGE_SIZE));
+  params.set('offset', String((notificationEventState.page - 1) * ADMIN_LOG_PAGE_SIZE));
+  const accountID = $('notificationAccountFilter').value;
+  const eventType = $('notificationEventTypeFilter').value;
+  const status = $('notificationStatusFilter').value;
+  if (accountID !== '') params.set('account_id', accountID);
+  if (eventType) params.set('event_type', eventType);
+  if (status) params.set('status', status);
+  const date = appendAdminLogDate(params, notificationEventState, 'notificationDate');
+  const {data: rows, response} = await apiResponse(`/api/admin/notification-events?${params.toString()}`);
+  notificationEventState.total = paginatedTotal(response, rows);
+  const pages = adminLogPages(notificationEventState.total);
+  if (notificationEventState.page > pages) {
+    notificationEventState.page = pages;
+    return loadNotificationEvents();
+  }
+  const scope = notificationEventState.allHistory ? '全部历史' : `${date} 当天`;
+  $('notificationMeta').textContent = `${scope}共 ${notificationEventState.total} 条`;
   const tbody = $('notificationEventRows');
-  if (!rows.length) { tbody.innerHTML = '<tr><td colspan="6">暂无通知记录。</td></tr>'; return; }
-  tbody.innerHTML = rows.map((row) => `<tr>
-    <td><small>${escapeHtml(formatUtc8(row.created_at))}</small></td>
-    <td>${escapeHtml(row.account_display_name)}</td>
-    <td>${escapeHtml(row.event_type)}</td>
-    <td>${escapeHtml(row.recipient)}</td>
-    <td><span class="badge ${row.status === 'sent' ? 'ok' : row.status === 'failed' ? 'err' : 'off'}">${escapeHtml(row.status)}</span></td>
-    <td><small>${escapeHtml(row.error_message_safe || '')}</small></td>
-  </tr>`).join('');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="6">当前筛选条件下暂无通知记录。</td></tr>';
+  } else {
+    tbody.innerHTML = rows.map((row) => {
+      const accountText = row.account_display_name || (row.account_id ? `账号 #${row.account_id}` : '系统/管理员');
+      const eventText = NOTIFICATION_EVENT_LABELS[row.event_type] || row.event_type;
+      const statusText = NOTIFICATION_STATUS_LABELS[row.status] || row.status;
+      return `<tr>
+        <td><small>${escapeHtml(formatUtc8(row.created_at))}</small></td>
+        <td>${escapeHtml(accountText)}</td>
+        <td>${escapeHtml(eventText)}</td>
+        <td>${escapeHtml(row.recipient)}</td>
+        <td><span class="badge ${row.status === 'sent' ? 'ok' : row.status === 'failed' ? 'err' : 'off'}">${escapeHtml(statusText)}</span></td>
+        <td>${collapsibleText(row.error_message_safe || '', 90)}</td>
+      </tr>`;
+    }).join('');
+  }
+  renderAdminLogPagination('notification', notificationEventState);
+}
+
+async function loadAuditLogsSafely() {
+  try { await loadAuditLogs(); } catch (error) { toast(error.message, 'error'); }
+}
+
+async function loadNotificationEventsSafely() {
+  try { await loadNotificationEvents(); } catch (error) { toast(error.message, 'error'); }
+}
+
+async function applyAuditLogFilters() {
+  auditLogState.page = 1;
+  await loadAuditLogsSafely();
+}
+
+async function resetAuditLogFilters() {
+  auditLogState.page = 1;
+  auditLogState.allHistory = false;
+  $('auditDate').value = utc8TodayInput();
+  $('auditActor').value = '';
+  $('auditAction').value = '';
+  $('showReadAudit').checked = false;
+  await loadAuditLogsSafely();
+}
+
+async function toggleAuditLogHistory() {
+  auditLogState.allHistory = !auditLogState.allHistory;
+  auditLogState.page = 1;
+  await loadAuditLogsSafely();
+}
+
+async function changeAuditLogPage(delta) {
+  auditLogState.page = Math.max(1, auditLogState.page + delta);
+  await loadAuditLogsSafely();
+}
+
+async function applyNotificationLogFilters() {
+  notificationEventState.page = 1;
+  await loadNotificationEventsSafely();
+}
+
+async function resetNotificationLogFilters() {
+  notificationEventState.page = 1;
+  notificationEventState.allHistory = false;
+  $('notificationDate').value = utc8TodayInput();
+  $('notificationAccountFilter').value = '';
+  $('notificationEventTypeFilter').value = '';
+  $('notificationStatusFilter').value = '';
+  await loadNotificationEventsSafely();
+}
+
+async function toggleNotificationLogHistory() {
+  notificationEventState.allHistory = !notificationEventState.allHistory;
+  notificationEventState.page = 1;
+  await loadNotificationEventsSafely();
+}
+
+async function changeNotificationLogPage(delta) {
+  notificationEventState.page = Math.max(1, notificationEventState.page + delta);
+  await loadNotificationEventsSafely();
 }
 
 const LOG_TYPE_LABELS = {
@@ -1023,26 +1233,43 @@ window.deleteAgentAnnouncement = async function deleteAgentAnnouncement(id) {
 
 function renderUsers(users) {
   const tbody = $('userRows');
-  if (!users.length) {
-    tbody.innerHTML = '<tr><td colspan="5">还没有登录用户。</td></tr>';
+  const archivedTbody = $('archivedUserRows');
+  const activeUsers = users.filter((user) => !user.archived_at);
+  const archivedUsers = users.filter((user) => Boolean(user.archived_at));
+  if (!activeUsers.length) {
+    tbody.innerHTML = '<tr><td colspan="5">还没有未归档的登录用户。</td></tr>';
+  } else {
+    tbody.innerHTML = activeUsers.map((user) => {
+      const status = `<span class="badge ${user.enabled ? 'ok' : 'err'}">${user.enabled ? '启用' : '停用'}</span>`;
+      const actions = `<details class="row-actions-menu">
+          <summary>操作</summary>
+          <div class="row-actions-items">
+            <button class="small secondary" onclick="toggleUser(${user.id}, ${user.enabled ? 'false' : 'true'})">${user.enabled ? '停用' : '启用'}</button>
+            <button class="small secondary" onclick="setUserRole(${user.id}, '${user.role === 'admin' ? 'user' : 'admin'}')">${user.role === 'admin' ? '降为用户' : '设为管理员'}</button>
+            <button class="small secondary" onclick="resetUserPassword(${user.id})">重置密码</button>
+            <button class="small danger" onclick="archiveUser(${user.id})">归档删除</button>
+          </div>
+        </details>`;
+      return `<tr>
+        <td><strong>${escapeHtml(user.username)}</strong></td>
+        <td><span class="badge ${user.role === 'admin' ? 'warn' : 'off'}">${user.role === 'admin' ? '管理员' : '用户'}</span></td>
+        <td>${status}</td>
+        <td><small>${escapeHtml(user.last_login_at ? formatUtc8(user.last_login_at) : '从未登录')}</small></td>
+        <td>${actions}</td>
+      </tr>`;
+    }).join('');
+  }
+  $('archivedUserCount').textContent = String(archivedUsers.length);
+  if (!archivedUsers.length) {
+    archivedTbody.innerHTML = '<tr><td colspan="4">没有已归档用户。</td></tr>';
     return;
   }
-  tbody.innerHTML = users.map((user) => {
-    const archived = Boolean(user.archived_at);
-    const status = archived ? '<span class="badge err">已归档</span>' : `<span class="badge ${user.enabled ? 'ok' : 'err'}">${user.enabled ? '启用' : '停用'}</span>`;
-    const actions = archived ? '<small>审计保留，不可通过 WebUI 修改/恢复</small>' : `
-        <button class="small secondary" onclick="toggleUser(${user.id}, ${user.enabled ? 'false' : 'true'})">${user.enabled ? '停用' : '启用'}</button>
-        <button class="small secondary" onclick="setUserRole(${user.id}, '${user.role === 'admin' ? 'user' : 'admin'}')">${user.role === 'admin' ? '降为用户' : '设为管理员'}</button>
-        <button class="small secondary" onclick="resetUserPassword(${user.id})">重置密码</button>
-        <button class="small danger" onclick="archiveUser(${user.id})">归档删除</button>`;
-    return `<tr>
-      <td><strong>${escapeHtml(user.username)}</strong></td>
-      <td><span class="badge ${user.role === 'admin' ? 'warn' : 'off'}">${user.role === 'admin' ? '管理员' : '用户'}</span></td>
-      <td>${status}</td>
-      <td><small>${escapeHtml(user.last_login_at ? formatUtc8(user.last_login_at) : '从未登录')}</small></td>
-      <td>${actions}</td>
-    </tr>`;
-  }).join('');
+  archivedTbody.innerHTML = archivedUsers.map((user) => `<tr>
+    <td><strong>${escapeHtml(user.username)}</strong></td>
+    <td><span class="badge ${user.role === 'admin' ? 'warn' : 'off'}">${user.role === 'admin' ? '管理员' : '用户'}</span></td>
+    <td><small>${escapeHtml(formatUtc8(user.archived_at))}</small></td>
+    <td><small>${escapeHtml(user.last_login_at ? formatUtc8(user.last_login_at) : '从未登录')}</small></td>
+  </tr>`).join('');
 }
 
 async function loadUsers() {
@@ -1396,10 +1623,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (error) { toast(error.message, 'error'); }
   });
 
-  if ($('refreshNotificationEvents')) $('refreshNotificationEvents').addEventListener('click', loadNotificationEvents);
+  if ($('refreshNotificationEvents')) $('refreshNotificationEvents').addEventListener('click', loadNotificationEventsSafely);
   if ($('refreshSchedulerStatus')) $('refreshSchedulerStatus').addEventListener('click', loadSchedulerStatus);
-  if ($('refreshAuditLogs')) $('refreshAuditLogs').addEventListener('click', loadAuditLogs);
-  if ($('showReadAudit')) $('showReadAudit').addEventListener('change', loadAuditLogs);
+  if ($('refreshAuditLogs')) $('refreshAuditLogs').addEventListener('click', loadAuditLogsSafely);
+  if ($('auditFilterForm')) $('auditFilterForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    await applyAuditLogFilters();
+  });
+  if ($('resetAuditFilters')) $('resetAuditFilters').addEventListener('click', resetAuditLogFilters);
+  if ($('toggleAuditHistory')) $('toggleAuditHistory').addEventListener('click', toggleAuditLogHistory);
+  if ($('auditPrevPage')) $('auditPrevPage').addEventListener('click', () => changeAuditLogPage(-1));
+  if ($('auditNextPage')) $('auditNextPage').addEventListener('click', () => changeAuditLogPage(1));
+  if ($('showReadAudit')) $('showReadAudit').addEventListener('change', applyAuditLogFilters);
+  if ($('notificationFilterForm')) $('notificationFilterForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    await applyNotificationLogFilters();
+  });
+  if ($('resetNotificationFilters')) $('resetNotificationFilters').addEventListener('click', resetNotificationLogFilters);
+  if ($('toggleNotificationHistory')) $('toggleNotificationHistory').addEventListener('click', toggleNotificationLogHistory);
+  if ($('notificationPrevPage')) $('notificationPrevPage').addEventListener('click', () => changeNotificationLogPage(-1));
+  if ($('notificationNextPage')) $('notificationNextPage').addEventListener('click', () => changeNotificationLogPage(1));
 
   if ($('logTokenExpirePreset')) $('logTokenExpirePreset').addEventListener('change', updateLogTokenControls);
   if ($('logTokenDateMode')) $('logTokenDateMode').addEventListener('change', updateLogTokenControls);
@@ -1472,21 +1715,23 @@ document.addEventListener('DOMContentLoaded', async () => {
   resetLogTokenFormState();
 
   if ($('sendDigestEmail')) $('sendDigestEmail').addEventListener('click', async () => {
+    const recipient = $('testRecipient').value.trim();
+    if (!recipient) { toast('请先填写测试/摘要收件人', 'error'); return; }
     try {
-      const result = await api('/api/settings/notifications/digest', {method: 'POST', body: '{}'});
-      toast(`每日摘要状态：${result.status}`, result.status === 'sent' ? 'success' : 'error');
-      await loadNotificationEvents();
+      await api('/api/settings/notifications/digest', {method: 'POST', body: JSON.stringify({recipient})});
+      toast('每日摘要邮件已发送', 'success');
     } catch (error) { toast(error.message, 'error'); }
+    await loadNotificationEventsSafely();
   });
 
   if ($('sendTestEmail')) $('sendTestEmail').addEventListener('click', async () => {
     const recipient = $('testRecipient').value.trim();
-    if (!recipient) { toast('请先填写测试收件人', 'error'); return; }
+    if (!recipient) { toast('请先填写测试/摘要收件人', 'error'); return; }
     try {
       await api('/api/settings/notifications/test', {method: 'POST', body: JSON.stringify({recipient})});
       toast('测试邮件已发送', 'success');
-      await loadNotificationEvents();
     } catch (error) { toast(error.message, 'error'); }
+    await loadNotificationEventsSafely();
   });
 
   if ($('accountForm')) resetAccountForm();

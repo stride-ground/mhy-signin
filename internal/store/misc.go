@@ -13,6 +13,12 @@ func (db *DB) Audit(actor, action, targetType, targetID, ip, detailJSON string) 
 	return err
 }
 
+func scanAuditLog(row interface{ Scan(...any) error }) (AuditLog, error) {
+	var a AuditLog
+	err := row.Scan(&a.ID, &a.Actor, &a.Action, &a.TargetType, &a.TargetID, &a.IP, &a.CreatedAt, &a.DetailJSONSafe)
+	return a, err
+}
+
 func (db *DB) ListAuditLogs(limit int) ([]AuditLog, error) {
 	if limit <= 0 {
 		limit = 100
@@ -24,8 +30,8 @@ func (db *DB) ListAuditLogs(limit int) ([]AuditLog, error) {
 	defer rows.Close()
 	out := []AuditLog{}
 	for rows.Next() {
-		var a AuditLog
-		if err := rows.Scan(&a.ID, &a.Actor, &a.Action, &a.TargetType, &a.TargetID, &a.IP, &a.CreatedAt, &a.DetailJSONSafe); err != nil {
+		a, err := scanAuditLog(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, a)
