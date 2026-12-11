@@ -114,15 +114,15 @@ func (db *DB) InsertRunPluginDebug(row RunPluginDebug) error {
 	if row.TranscriptJSON == "" {
 		row.TranscriptJSON = "{}"
 	}
-	_, err := db.Exec(`INSERT INTO run_plugin_debug(run_id,kind,plugin_id,version,sha256,status,transcript_json,stderr_safe,created_at)
-VALUES(?,?,?,?,?,?,?,?,?)
-ON CONFLICT(run_id,kind) DO UPDATE SET plugin_id=excluded.plugin_id,version=excluded.version,sha256=excluded.sha256,status=excluded.status,transcript_json=excluded.transcript_json,stderr_safe=excluded.stderr_safe`, row.RunID, row.Kind, row.PluginID, row.Version, row.SHA256, row.Status, row.TranscriptJSON, row.StderrSafe, Now())
+	_, err := db.Exec(`INSERT INTO run_plugin_debug(run_id,kind,plugin_id,version,sha256,status,runtime_error,transcript_json,stderr_safe,created_at)
+VALUES(?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(run_id,kind) DO UPDATE SET plugin_id=excluded.plugin_id,version=excluded.version,sha256=excluded.sha256,status=excluded.status,runtime_error=excluded.runtime_error,transcript_json=excluded.transcript_json,stderr_safe=excluded.stderr_safe`, row.RunID, row.Kind, row.PluginID, row.Version, row.SHA256, row.Status, row.RuntimeError, row.TranscriptJSON, row.StderrSafe, Now())
 	return err
 }
 
 func (db *DB) GetRunPluginDebug(runID int64, kind string) (RunPluginDebug, error) {
 	var out RunPluginDebug
-	err := db.QueryRow("SELECT id,run_id,kind,plugin_id,version,sha256,status,transcript_json,stderr_safe,created_at FROM run_plugin_debug WHERE run_id=? AND kind=?", runID, kind).Scan(&out.ID, &out.RunID, &out.Kind, &out.PluginID, &out.Version, &out.SHA256, &out.Status, &out.TranscriptJSON, &out.StderrSafe, &out.CreatedAt)
+	err := db.QueryRow("SELECT id,run_id,kind,plugin_id,version,sha256,status,runtime_error,transcript_json,stderr_safe,created_at FROM run_plugin_debug WHERE run_id=? AND kind=?", runID, kind).Scan(&out.ID, &out.RunID, &out.Kind, &out.PluginID, &out.Version, &out.SHA256, &out.Status, &out.RuntimeError, &out.TranscriptJSON, &out.StderrSafe, &out.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -130,7 +130,7 @@ func (db *DB) GetRunPluginDebug(runID int64, kind string) (RunPluginDebug, error
 }
 
 func (db *DB) ListRunPluginDebug(runID int64) ([]RunPluginDebug, error) {
-	rows, err := db.Query("SELECT id,run_id,kind,plugin_id,version,sha256,status,transcript_json,stderr_safe,created_at FROM run_plugin_debug WHERE run_id=? ORDER BY kind", runID)
+	rows, err := db.Query("SELECT id,run_id,kind,plugin_id,version,sha256,status,runtime_error,transcript_json,stderr_safe,created_at FROM run_plugin_debug WHERE run_id=? ORDER BY kind", runID)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (db *DB) ListRunPluginDebug(runID int64) ([]RunPluginDebug, error) {
 	out := []RunPluginDebug{}
 	for rows.Next() {
 		var row RunPluginDebug
-		if err := rows.Scan(&row.ID, &row.RunID, &row.Kind, &row.PluginID, &row.Version, &row.SHA256, &row.Status, &row.TranscriptJSON, &row.StderrSafe, &row.CreatedAt); err != nil {
+		if err := rows.Scan(&row.ID, &row.RunID, &row.Kind, &row.PluginID, &row.Version, &row.SHA256, &row.Status, &row.RuntimeError, &row.TranscriptJSON, &row.StderrSafe, &row.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, row)

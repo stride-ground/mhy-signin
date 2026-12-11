@@ -138,6 +138,17 @@ code { background: #f1f5f9; border-radius: 5px; padding: 1px 4px; font-family: u
   padding-top: 10px;
   border-top: 1px dashed var(--line);
 }
+.plugin-runtime-error {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid #d93025;
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: #fdecea;
+}
+.plugin-runtime-error code {
+  word-break: break-all;
+}
 .plugin-debug pre {
   max-height: 260px;
   overflow: auto;

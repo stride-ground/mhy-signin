@@ -196,7 +196,8 @@ function renderPluginDebug(runDetail) {
       return `<li><code>${escapeHtml(line)}</code><details><summary>详情</summary><pre>${escapeHtml(JSON.stringify(entry, null, 2).slice(0, 6000))}</pre></details></li>`;
     }).join('');
     const stderr = debug.stderr_safe ? `<details><summary>stderr 摘录</summary><pre>${escapeHtml(debug.stderr_safe)}</pre></details>` : '';
-    return `<div class="plugin-debug-block"><strong>${escapeHtml(debug.kind)}</strong> ${escapeHtml(debug.plugin_id)}@${escapeHtml(debug.version)} · <span class="badge off">${escapeHtml(debug.status)}</span><ul>${rows}</ul>${stderr}</div>`;
+    const runtimeError = debug.runtime_error ? `<div class="plugin-runtime-error"><strong>失败原因：</strong><code>${escapeHtml(debug.runtime_error)}</code></div>` : '';
+    return `<div class="plugin-debug-block"><strong>${escapeHtml(debug.kind)}</strong> ${escapeHtml(debug.plugin_id)}@${escapeHtml(debug.version)} · <span class="badge off">${escapeHtml(debug.status)}</span>${runtimeError}<ul>${rows}</ul>${stderr}</div>`;
   }).join('')}</div>`;
 }
 

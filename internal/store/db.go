@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 6
+const SchemaVersion = 7
 
 const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
@@ -115,6 +115,9 @@ func migrateExisting(db *sql.DB) error {
 		}},
 		{"web_users", []struct{ column, ddl string }{
 			{"archived_at", "ALTER TABLE web_users ADD COLUMN archived_at TEXT"},
+		}},
+		{"run_plugin_debug", []struct{ column, ddl string }{
+			{"runtime_error", "ALTER TABLE run_plugin_debug ADD COLUMN runtime_error TEXT NOT NULL DEFAULT ''"},
 		}},
 	} {
 		if err := ensureColumns(db, table.name, table.columns); err != nil {
@@ -413,6 +416,7 @@ CREATE TABLE IF NOT EXISTS run_plugin_debug (
  version TEXT NOT NULL DEFAULT '',
  sha256 TEXT NOT NULL DEFAULT '',
  status TEXT NOT NULL,
+ runtime_error TEXT NOT NULL DEFAULT '',
  transcript_json TEXT NOT NULL DEFAULT '{}',
  stderr_safe TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL,

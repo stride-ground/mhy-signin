@@ -263,3 +263,79 @@ func TestAgentLogTypesOmittedDefaultsToAuthorizedTypes(t *testing.T) {
 		t.Fatalf("out-of-scope type still got %d %#v", status, out)
 	}
 }
+
+func TestAgentPluginDiagnosticsScopeAndShape(t *testing.T) {
+	ts, db := testServer(t)
+	defer ts.Close()
+	defer db.Close()
+	cookie, csrf := loginCookieCSRF(t, ts.URL)
+
+	// 造一条诊断行：transcript 含敏感样式内容，agent 通道不得暴露
+	account, err := db.CreateAccount(store.Account{DisplayName: "诊断账号", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.CreateRun(account.ID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertRunPluginDebug(store.RunPluginDebug{RunID: run.ID, Kind: "bbs", PluginID: "bbs-mainline", Version: "1.0.2", SHA256: "abc", Status: "plugin_runtime", RuntimeError: "start plugin: fork/exec plus/bbs: no such file or directory", TranscriptJSON: `{"entries":[{"response":{"body_text":"upstream-secret-ish"}}]}`, StderrSafe: "panic-ish stderr"}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, created := createLogAccessToken(t, ts.URL, cookie, csrf, map[string]any{
+		"name":             "诊断范围",
+		"expires_in_hours": 2,
+		"usage_limit":      0,
+		"log_types":        []string{"plugin_diagnostics"},
+	})
+	if status != 201 {
+		t.Fatalf("create token got %d %#v", status, created)
+	}
+	plain, _ := created["token"].(string)
+	authz := map[string]string{"Authorization": "Bearer " + plain}
+
+	status, out := getWithHeaders(t, ts.URL, "/api/agent/logs?types=plugin_diagnostics", "", authz)
+	if status != 200 {
+		t.Fatalf("query got %d %#v", status, out)
+	}
+	results, _ := out["results"].(map[string]any)
+	block, _ := results["plugin_diagnostics"].(map[string]any)
+	items, _ := block["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("items count=%d %#v", len(items), items)
+	}
+	item, _ := items[0].(map[string]any)
+	if item["runtime_error"] != "start plugin: fork/exec plus/bbs: no such file or directory" {
+		t.Fatalf("runtime_error missing/wrong: %#v", item)
+	}
+	if item["stderr_safe"] != "panic-ish stderr" {
+		t.Fatalf("stderr_safe missing: %#v", item)
+	}
+	if _, exists := item["transcript"]; exists {
+		t.Fatalf("transcript must not be exposed to agent channel: %#v", item)
+	}
+	if _, exists := item["transcript_json"]; exists {
+		t.Fatalf("transcript_json must not be exposed to agent channel: %#v", item)
+	}
+	if int64(item["run_id"].(float64)) != run.ID || item["plugin_id"] != "bbs-mainline" {
+		t.Fatalf("identity fields wrong: %#v", item)
+	}
+
+	// 无 diagnostics 授权的 token 请求该类型必须 403
+	status, created2 := createLogAccessToken(t, ts.URL, cookie, csrf, map[string]any{
+		"name":             "无诊断授权",
+		"expires_in_hours": 2,
+		"usage_limit":      0,
+		"log_types":        []string{"run_records"},
+	})
+	if status != 201 {
+		t.Fatalf("create token2 got %d %#v", status, created2)
+	}
+	plain2, _ := created2["token"].(string)
+	authz2 := map[string]string{"Authorization": "Bearer " + plain2}
+	status, _ = getWithHeaders(t, ts.URL, "/api/agent/logs?types=plugin_diagnostics", "", authz2)
+	if status != 403 {
+		t.Fatalf("out-of-scope diagnostics query got %d, want 403", status)
+	}
+}

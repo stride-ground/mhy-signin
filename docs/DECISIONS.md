@@ -273,3 +273,18 @@
 - 替代方案：保留 v1 兼容模式——会永久携带双上限/双表示的技术债，且用户明确不要求兼容，未采用；响应分片/流式 capability——适合未来多 MiB 或二进制大 payload，但当前 `http_json` 边界为可配置 1 MiB 级 JSON 元数据，单帧配置校验更简单，本次不引入额外状态机；简单调大固定常量——仍未解决配置化和上限不一致根因，未采用。
 - 影响：更新 PLUGIN_CONTRACT/ARCHITECTURE/.env.example/CHANGELOG；`scripts/package_release.py` 只接受 `plugin_api=2` 插件包。部署宿主与 v2 插件后，旧 v1 插件选择会 fail closed，管理员必须扫描并显式选择/灰度 v2 插件版本。该决策不改变签到串行、凭据 custody、captcha 语义或不打码边界。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
+
+### D-0029：插件诊断链结构化修复——runtime_error 持久化、stdout 桥接、agent 通道诊断类型
+
+- 状态：approved
+- 日期：2026-12-11
+- 批准证据：v0.8.0 生产故障排查中用户指出“为什么不从日志里读取必要的错误报告？是日志还不够完善吗？”，并在助手核实诊断链缺陷后明确选择“结构性修复”；v0.8.1 修复验证后用户再次确认“继续推进结构性修复”。
+- 背景：v0.8.0 部署后插件毫秒级失败，但宿主计算的 `RuntimeError` 详情（能区分 `start plugin: fork/exec`、`plugin exited without result`、`write capability response` 等完全不同根因）只用于标记状态后被丢弃，`run_plugin_debug` 无列持久化；错误从不写 stdout，journalctl 天然为空；`InsertRunPluginDebug` 写入错误被 `_ =` 静默吞掉；agent 日志接口五类日志完全不暴露诊断层。生产根因（相对插件根 spawn 必败）最终只能靠手动服务器实测定案。
+- 决策：
+  1. `run_plugin_debug` 增加 `runtime_error` 列（schema v7），执行前失败（包缺失/hash 不匹配）与执行中失败（启动/协议/超时）的宿主侧失败详情统一持久化；写入前与 stderr 一样按账号秘密值脱敏。
+  2. 插件运行失败同时写一行脱敏日志到服务 stdout（`插件运行失败 run=<id> kind=<kind> plugin=<id>@<version> runtime_error=<原因>`），使 journalctl 等进程日志层第一现场可见；诊断写入失败时同样写 stdout 而不是静默吞掉。
+  3. agent 日志接口新增可选类型 `plugin_diagnostics`：按时间范围暴露诊断子集（run_id/kind/plugin 身份/status/runtime_error/stderr_safe 摘录），**不含 transcript**——上游响应 body 仍仅限管理员 WebUI。该类型与其他类型一样需要管理员在 token 上显式授权，无授权请求返回 403。
+  4. 管理员 WebUI 运行详情的插件调试区域把 `runtime_error` 提升为醒目展示（此前即使渲染也只有空 transcript/stderr，无有效信息）。
+- 替代方案：把诊断并入 `run_records` 输出——无法做到显式 scope 授权分离，且会放大所有既有 token 的暴露面，不采用；暴露完整 transcript 给 agent——上游 body 含账号内容，超出必要范围，不采用。
+- 影响：SQLite schema v7；agent 服务发现文档类型列表与说明更新；不改变凭据 custody、插件契约或传输边界。后续插件失败排查闭环：run_records 定位失败 run → plugin_diagnostics 取 runtime_error/stderr → 必要时管理员 WebUI 看 transcript。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。

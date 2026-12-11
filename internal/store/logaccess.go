@@ -13,7 +13,7 @@ var ErrLogAccessTokenRevoked = errors.New("log access token revoked")
 var ErrLogAccessTokenExhausted = errors.New("log access token exhausted")
 var ErrLogAccessTokenInvalid = errors.New("log access token invalid")
 
-var LogAccessTypes = []string{"run_records", "audit_logs", "notification_events", "schedule_jobs", "login_sessions"}
+var LogAccessTypes = []string{"run_records", "audit_logs", "notification_events", "schedule_jobs", "login_sessions", "plugin_diagnostics"}
 
 func ValidLogAccessType(value string) bool {
 	for _, item := range LogAccessTypes {
@@ -276,6 +276,25 @@ func (db *DB) ListLoginSessionsRange(limit int, fromUTC, toUTC string) ([]LoginS
 			return nil, err
 		}
 		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (db *DB) ListRunPluginDebugRange(limit int, fromUTC, toUTC string) ([]RunPluginDebug, error) {
+	where, args := timeRangeFilter("created_at", fromUTC, toUTC)
+	args = append(args, logLimit(limit))
+	rows, err := db.Query("SELECT id,run_id,kind,plugin_id,version,sha256,status,runtime_error,transcript_json,stderr_safe,created_at FROM run_plugin_debug WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RunPluginDebug{}
+	for rows.Next() {
+		var row RunPluginDebug
+		if err := rows.Scan(&row.ID, &row.RunID, &row.Kind, &row.PluginID, &row.Version, &row.SHA256, &row.Status, &row.RuntimeError, &row.TranscriptJSON, &row.StderrSafe, &row.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
 	}
 	return out, rows.Err()
 }

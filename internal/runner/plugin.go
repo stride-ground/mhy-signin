@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -181,10 +182,29 @@ func implementation(pkg *pluginhost.Package) map[string]any {
 	return map[string]any{"type": "plugin", "id": pkg.ID, "version": pkg.Version, "sha256": pkg.EntrySHA256}
 }
 
+func redactSecretsText(text string, secrets map[string]string) string {
+	for _, value := range secrets {
+		text = sec.RedactText(text, value)
+	}
+	return text
+}
+
+// persistPluginDebug 写入插件诊断行；runtime_error 非空时同时写一行脱敏
+// stdout 日志，保证 systemd/journal 等进程日志层能定位失败原因。写入错误
+// 不再静默吞掉。
+func (m *pluginModule) persistPluginDebug(row store.RunPluginDebug, secrets map[string]string) {
+	row.RuntimeError = redactSecretsText(row.RuntimeError, secrets)
+	row.StderrSafe = redactSecretsText(row.StderrSafe, secrets)
+	if err := m.manager.db.InsertRunPluginDebug(row); err != nil {
+		log.Printf("插件诊断写入失败 run=%d kind=%s: %v", row.RunID, row.Kind, err)
+	}
+	if row.RuntimeError != "" {
+		log.Printf("插件运行失败 run=%d kind=%s plugin=%s@%s runtime_error=%s", row.RunID, row.Kind, row.PluginID, row.Version, row.RuntimeError)
+	}
+}
+
 func (m *pluginModule) runtimeFailure(message string, secrets map[string]string) signin.ModuleOutput {
-	stderr := ""
-	transcript := "{}"
-	_ = m.manager.db.InsertRunPluginDebug(store.RunPluginDebug{RunID: m.runID, Kind: m.kind, PluginID: m.selection.PluginID, Version: m.selection.Version, SHA256: m.selection.SHA256, Status: "plugin_runtime", TranscriptJSON: transcript, StderrSafe: stderr})
+	m.persistPluginDebug(store.RunPluginDebug{RunID: m.runID, Kind: m.kind, PluginID: m.selection.PluginID, Version: m.selection.Version, SHA256: m.selection.SHA256, Status: "plugin_runtime", RuntimeError: message}, secrets)
 	return signin.ModuleOutput{
 		Status:    "failed",
 		ErrorType: "plugin_runtime",
@@ -215,15 +235,11 @@ func (m *pluginModule) Run(input signin.ModuleInput) signin.ModuleOutput {
 	account := pluginapi.Account{ID: input.Account.ID, DisplayName: input.Account.DisplayName, UID: input.Account.UID, STUID: input.Account.STUID, MID: input.Account.MID}
 	out := host.Execute(pkg, pluginhost.ExecInput{RunID: m.runID, Kind: m.kind, Trigger: m.trigger, Account: account, SecretRefs: refs, Secrets: secrets, Device: input.Device, TaskConfig: input.TaskConfig})
 	transcript := pluginhost.DebugTranscript(out.Transcript, secrets)
-	stderr := out.Stderr
-	for _, value := range secrets {
-		stderr = sec.RedactText(stderr, value)
-	}
 	status := out.Status
 	if out.RuntimeError != "" {
 		status = "plugin_runtime"
 	}
-	_ = m.manager.db.InsertRunPluginDebug(store.RunPluginDebug{RunID: m.runID, Kind: m.kind, PluginID: out.PluginID, Version: out.PluginVersion, SHA256: out.PluginSHA256, Status: status, TranscriptJSON: transcript, StderrSafe: stderr})
+	m.persistPluginDebug(store.RunPluginDebug{RunID: m.runID, Kind: m.kind, PluginID: out.PluginID, Version: out.PluginVersion, SHA256: out.PluginSHA256, Status: status, RuntimeError: out.RuntimeError, TranscriptJSON: transcript, StderrSafe: out.Stderr}, secrets)
 	impl := map[string]any{"type": "plugin", "id": out.PluginID, "version": out.PluginVersion, "sha256": out.PluginSHA256}
 	if out.RuntimeError != "" {
 		return signin.ModuleOutput{

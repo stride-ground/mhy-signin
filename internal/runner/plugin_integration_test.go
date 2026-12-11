@@ -301,12 +301,15 @@ func TestPluginRuntimeFailureIsNotMisclassified(t *testing.T) {
 	if finished.ErrorType != "plugin_runtime" {
 		t.Fatalf("error_type=%#v summary=%s", finished.ErrorType, finished.SummaryJSON)
 	}
-	var status string
-	if err := db.QueryRow("SELECT status FROM run_plugin_debug WHERE run_id=? AND kind='bbs'", run.ID).Scan(&status); err != nil {
+	var status, runtimeError string
+	if err := db.QueryRow("SELECT status,runtime_error FROM run_plugin_debug WHERE run_id=? AND kind='bbs'", run.ID).Scan(&status, &runtimeError); err != nil {
 		t.Fatal(err)
 	}
 	if status != "plugin_runtime" {
 		t.Fatalf("debug status=%q", status)
+	}
+	if runtimeError != "plugin artifact hash mismatch" {
+		t.Fatalf("runtime_error not persisted, got %q", runtimeError)
 	}
 }
 
