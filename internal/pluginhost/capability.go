@@ -100,6 +100,47 @@ func responseHeaders(src http.Header) map[string][]string {
 	return out
 }
 
+func capabilityResponseFrameSize(id int, result *pluginapi.HTTPJSONResult) int {
+	payload, err := json.Marshal(pluginapi.CapabilityResponse{Type: "capability_response", ID: id, OK: true, Result: result})
+	if err != nil {
+		return pluginapi.MaxMessageBytes + 1
+	}
+	return len(payload)
+}
+
+func packHTTPResult(id int, result *pluginapi.HTTPJSONResult) *pluginapi.HTTPJSONResult {
+	full := *result
+	if capabilityResponseFrameSize(id, &full) <= pluginapi.MaxMessageBytes {
+		return &full
+	}
+	packed := full
+	packed.BodyJSON = nil
+	if capabilityResponseFrameSize(id, &packed) <= pluginapi.MaxMessageBytes {
+		return &packed
+	}
+	packed.Truncated = true
+	lo, hi := 0, len(packed.BodyText)
+	best := 0
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		candidate := packed
+		candidate.BodyText = packed.BodyText[:mid]
+		if capabilityResponseFrameSize(id, &candidate) <= pluginapi.MaxMessageBytes {
+			best = mid
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	packed.BodyText = packed.BodyText[:best]
+	if capabilityResponseFrameSize(id, &packed) <= pluginapi.MaxMessageBytes {
+		return &packed
+	}
+	packed.Headers = map[string][]string{}
+	packed.BodyText = ""
+	return &packed
+}
+
 func (h *Host) executeHTTP(pkg *Package, input ExecInput, req pluginapi.CapabilityRequest, deadline time.Time) (pluginapi.CapabilityResponse, map[string]any) {
 	entry := map[string]any{"type": "capability", "id": req.ID, "request": map[string]any{"method": req.Params.Method, "url": req.Params.URL, "headers": req.Params.Headers, "body": req.Params.Body}}
 	if err := validateHTTPRequest(pkg, input, req); err != nil {
@@ -165,8 +206,15 @@ func (h *Host) executeHTTP(pkg *Package, input ExecInput, req pluginapi.Capabili
 	}
 	hdr := responseHeaders(resp.Header)
 	result := &pluginapi.HTTPJSONResult{Status: resp.StatusCode, Headers: hdr, BodyText: bodyText, BodyJSON: bodyJSON, Truncated: truncated}
+	packedResult := packHTTPResult(req.ID, result)
 	entry["response"] = map[string]any{"status": resp.StatusCode, "headers": hdr, "body_text": bodyText, "truncated": truncated}
-	return pluginapi.CapabilityResponse{Type: "capability_response", ID: req.ID, OK: true, Result: result}, entry
+	if packedResult.BodyJSON == nil && bodyJSON != nil {
+		entry["response_json_omitted_for_frame_limit"] = true
+	}
+	if len(packedResult.BodyText) != len(bodyText) {
+		entry["response_body_truncated_for_frame_limit"] = true
+	}
+	return pluginapi.CapabilityResponse{Type: "capability_response", ID: req.ID, OK: true, Result: packedResult}, entry
 }
 
 func secretRefsFromValues(values map[string]string) []string {

@@ -72,3 +72,28 @@ func TestExecuteHTTPPolicyErrorsDoNotTouchNetwork(t *testing.T) {
 		t.Fatal("policy-violating request reached transport")
 	}
 }
+
+func TestPackHTTPResultFitsCapabilityFrame(t *testing.T) {
+	body := `{"retcode":0,"data":{"pad":"` + strings.Repeat("x", 180*1024) + `"}}`
+	result := &pluginapi.HTTPJSONResult{Status: 200, Headers: map[string][]string{"content-type": {"application/json"}}, BodyText: body, BodyJSON: []byte(body)}
+	packed := packHTTPResult(1, result)
+	if len(packed.BodyText) != len(body) {
+		t.Fatalf("180KiB body should survive after omitting duplicate body_json, got %d want %d", len(packed.BodyText), len(body))
+	}
+	if packed.BodyJSON != nil {
+		t.Fatal("duplicate body_json should be omitted first when frame is too large")
+	}
+	if capabilityResponseFrameSize(1, packed) > pluginapi.MaxMessageBytes {
+		t.Fatal("packed response still exceeds frame")
+	}
+
+	huge := strings.Repeat("y", 700*1024)
+	hugeResult := &pluginapi.HTTPJSONResult{Status: 200, Headers: map[string][]string{"content-type": {"application/json"}}, BodyText: huge, BodyJSON: nil}
+	hugePacked := packHTTPResult(1, hugeResult)
+	if !hugePacked.Truncated || len(hugePacked.BodyText) >= len(huge) {
+		t.Fatalf("huge body was not truncated: truncated=%v len=%d", hugePacked.Truncated, len(hugePacked.BodyText))
+	}
+	if capabilityResponseFrameSize(1, hugePacked) > pluginapi.MaxMessageBytes {
+		t.Fatal("huge packed response still exceeds frame")
+	}
+}

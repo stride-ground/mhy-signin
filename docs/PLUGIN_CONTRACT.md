@@ -223,7 +223,7 @@ plus/
 
 - 单次执行截止时刻：`deadline = 启动时刻 + min(manifest.timeouts.run_seconds, 宿主配置上限)`；宿主配置上限缺省 600 秒，硬上限 900 秒。`run.limits.deadline_unix` 即该生效截止时刻的 Unix 时间戳；单次 `http_json` 的剩余可用时间也由它约束（两者冲突时取更早者）。
 - `http_json` 调用次数上限：`min(200, 宿主配置值)`，宿主配置只允许下调；生效值经 `run.limits.max_capability_calls` 告知。超出后宿主对后续请求返回 `error.kind=limit`。
-- 单条消息 ≤ 256 KiB；插件 stdout 总量 ≤ 4 MiB；`http_json` 响应体 ≤ 1 MiB（超出截断并在响应中标记 `truncated: true`）。
+- 单条消息 ≤ 256 KiB；插件 stdout 总量 ≤ 4 MiB；`http_json` 上游响应体先按 ≤ 1 MiB 截断并标记 `truncated: true`，但单条 NDJSON 上限优先级更高：宿主必须保证实际写出的 `capability_response` 不超过 256 KiB，可先省略冗余 `body_json`，仍超限时继续截断 `body_text` 并保持/设置 `truncated: true`；极端情况下允许省略响应头细节，不得把“宿主无法编码响应”误判为插件协议违例。
 - `result.tasks` 数组长度 ≤ 64；`result` 消息整体仍受单条消息上限约束。
 - 宿主实现 **SHOULD** 限制插件进程可用内存/CPU（如 systemd 或 OS 级手段），但这属于部署加固而非契约强制。
 
@@ -411,7 +411,7 @@ plugin exits
 ```
 
 - `headers`：key 小写，值为字符串数组（保留多值）。
-- `body_text` 总是存在（可能截断）；`body_json` 仅当 body 是合法 JSON 时存在。
+- `body_text` 总是存在（可能截断），是插件解析响应体的权威字段；`body_json` 只是合法 JSON 的冗余便利字段。若同时携带二者会导致 `capability_response` 超过单条消息上限，宿主应省略 `body_json`；插件必须能仅按 `body_text` 解码。若省略后仍超限，宿主进一步截断 `body_text` 并设置 `truncated: true`。
 - 宿主对响应头中的 `set-cookie` **MUST** 做值替换脱敏（替换为固定占位符）后再传给插件——v1 签到执行不依赖读取响应 cookie，凭据刷新由宿主负责；若未来某流程确需读取，作为契约加法变更评审。
 
 ---

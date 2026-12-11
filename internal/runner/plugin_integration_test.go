@@ -29,7 +29,7 @@ func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
 	if runtime.GOOS == "windows" {
 		entry = "plugin-windows-amd64.exe"
 	}
-	dir := filepath.Join(root, "bbs", "bbs-mainline", "1.0.0")
+	dir := filepath.Join(root, "bbs", "bbs-mainline", "1.0.1")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
 	if err := os.WriteFile(manifestPath, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := pluginhost.FindPackage(root, "bbs", "bbs-mainline", "1.0.0")
+	pkg, err := pluginhost.FindPackage(root, "bbs", "bbs-mainline", "1.0.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +213,39 @@ func TestExternalBBSPluginExecutionPersistsImplAndDebug(t *testing.T) {
 	}
 }
 
+func TestExternalBBSPluginLargePostListDoesNotBreakProtocol(t *testing.T) {
+	pluginRoot := t.TempDir()
+	pkg := buildReferencePackage(t, pluginRoot)
+	padding := strings.Repeat("x", 180*1024)
+	unsigned := `{"retcode":0,"message":"OK","data":{"can_get_points":10,"already_received_points":0,"total_points":100,"states":[{"mission_id":58,"is_get_award":false},{"mission_id":59,"is_get_award":true},{"mission_id":60,"is_get_award":true},{"mission_id":61,"is_get_award":true}]}}`
+	host := &pluginhost.Host{HostVersion: "test-host", HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/apihub/wapi/getUserMissionsState":
+			return fakeJSONResponse(unsigned), nil
+		case "/apihub/app/api/signIn":
+			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{}}`), nil
+		case "/post/api/getForumPostList":
+			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{"list":[],"pad":"` + padding + `"}}`), nil
+		default:
+			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{}}`), nil
+		}
+	})}}
+	out := host.Execute(pkg, pluginhost.ExecInput{
+		RunID: 1, Kind: "bbs", Trigger: "manual",
+		Account:    pluginapi.Account{ID: 1, DisplayName: "测试", STUID: "100", MID: "mid"},
+		SecretRefs: []string{"cn_cookie", "stoken"},
+		Secrets:    map[string]string{"cn_cookie": "cookie", "stoken": "stoken"},
+		Device:     map[string]any{"id": "device-id"},
+		TaskConfig: map[string]any{"enable": true, "checkin": true, "checkin_list": []any{float64(5)}, "read": false, "like": false, "share": false},
+	})
+	if out.RuntimeError != "" {
+		t.Fatalf("runtime error=%q status=%q stderr=%q", out.RuntimeError, out.Status, out.Stderr)
+	}
+	if out.Status != "success" {
+		t.Fatalf("status=%q tasks=%#v logs=%v", out.Status, out.Tasks, out.Logs)
+	}
+}
+
 func TestPluginRuntimeFailureIsNotMisclassified(t *testing.T) {
 	db, err := store.Open(":memory:")
 	if err != nil {
@@ -316,7 +349,7 @@ func TestAccountOverrideWinsOverGlobalSelection(t *testing.T) {
 	}
 	pluginRoot := t.TempDir()
 	globalPkg := buildReferencePackage(t, pluginRoot)
-	canaryPkg := copyReferencePackageVersion(t, pluginRoot, "1.0.0", "1.0.1")
+	canaryPkg := copyReferencePackageVersion(t, pluginRoot, "1.0.1", "1.0.2")
 	manager := NewManager(db, box, "Asia/Shanghai", "")
 	defer manager.Close()
 	manager.ConfigurePlugins(pluginRoot, "test-host")
@@ -341,7 +374,7 @@ func TestAccountOverrideWinsOverGlobalSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(finished.SummaryJSON, `"version":"1.0.1"`) {
+	if !strings.Contains(finished.SummaryJSON, `"version":"1.0.2"`) {
 		t.Fatalf("override version not used: %s", finished.SummaryJSON)
 	}
 }

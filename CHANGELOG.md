@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- 暂无。
+### Fixed
+
+- 修复较大上游 JSON 响应经 `http_json` 返回时因 `body_text`/`body_json` 重复编码超过单条 NDJSON 上限，宿主误报 `write capability response: message too large` 并把 `bbs-mainline` 判为 `plugin_runtime` 的问题；宿主现在优先省略冗余 `body_json`，仍超限时截断并标记，不再误判为插件崩溃。
+- `bbs-mainline` 帖子列表只请求实际需要的 5 条而不是固定 20 条，降低响应体积；插件版本提升为 1.0.1。该修复只解决插件运行时可靠性，不声称改变米游社风控/验证码结果。
 
 ## v0.7.0 - 2026-12-10
 

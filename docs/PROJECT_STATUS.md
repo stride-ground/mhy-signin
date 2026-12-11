@@ -25,6 +25,8 @@
 
 ## 验证快照
 
+分支 `fix/bbs-plugin-runtime` 验证观察（2026-12-10 23:00 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：线上 agent 日志显示 builtin 社区签到成功而 `bbs-mainline` 1.0.0 canary 为 `plugin_runtime`；本地外部进程回归测试稳定复现 `write capability response: message too large`。原因是较大上游 JSON 响应同时携带 `body_text` 与冗余 `body_json` 后超过单条 NDJSON 256 KiB 上限。已修复宿主按帧上限自适应省略 `body_json`/截断响应体，并把 `bbs-mainline` 帖子列表 page_size 从固定 20 降为实际所需 5，插件版本提升为 1.0.1。`go test ./...`、`go vet ./...`、`gofmt`、`node --check static/app.js`、`git diff --check`、本地 `--mode all` 打包与 artifact checker 通过；生成并复核 4 个 tar artifact，其中修复测试所需为 `bbs-mainline-1.0.1-linux-amd64.tar.gz` 与宿主-only `mhy-signin-v0.7.0-linux-amd64.tar.gz`。未连接真实米哈游签到；本修复不声称改变风控/验证码结果。
+
 分支 `chore/release-v0.7.0` 验证观察（2026-12-10 21:45 Asia/Shanghai，尚未合并）：release 准备将 VERSION/buildinfo 同步到 0.7.0 并记录 Web 用户归档、impl 可见性和账号列表布局修复；本发布按 D-0026 为普通宿主-only release，不重新发布插件或 full 包。验证结果以本分支最终检查和 CI 为准。
 
 分支 `feat/web-user-archive` 验证观察（2026-12-10 21:05 Asia/Shanghai，尚未合并）：实现 D-0027 Web 用户归档软删除；schema v6 增加 `web_users.archived_at`，归档会改名释放原用户名，session 绑定用户 id 防止同名新用户继承旧会话。后端回归测试覆盖归档、用户名复用、禁止 Web 恢复、归档 session 失效和审计行保留；`go test ./...`、`go vet ./...`、`node --check`、文档治理检查通过。受控浏览器 smoke（独立 SQLite、假密钥、无真实米哈游流量）通过：管理员创建用户、确认归档删除、归档用户名带用户 id/唯一后缀、原用户名可立即复建、归档行展示为审计保留且不提供修改按钮。

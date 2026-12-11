@@ -3,7 +3,7 @@
   "id": "bbs-mainline",
   "kind": "bbs",
   "name": "米游社社区签到（主线实现）",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "plugin_api": 1,
   "entry": {
     "linux/amd64": "plugin-linux-amd64",
