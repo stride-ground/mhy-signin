@@ -45,6 +45,8 @@ CI 已验证该命令。release 流程的实际打包产物为 `mhy-signin-vX.Y.
 - `MHY_WEB_HOST=127.0.0.1`
 - `MHY_WEB_PORT=8000`
 
+插件运行资源上限可选配置为 `MHY_PLUGIN_MAX_MESSAGE_BYTES`、`MHY_PLUGIN_STDOUT_BYTES`、`MHY_PLUGIN_HTTP_RESPONSE_BYTES`、`MHY_PLUGIN_MAX_CAPABILITY_CALLS`、`MHY_PLUGIN_MAX_LOG_BYTES`、`MHY_PLUGIN_RUN_SECONDS_CAP`。前三者与日志上限单位是字节，默认分别为 4 MiB、4 MiB、1 MiB、64 KiB；capability 调用默认且硬上限 200 次，只能下调，执行上限默认 600 秒且不得超过 900 秒。宿主启动要求 `max_message_bytes >= 2 * max_http_response_bytes + 256 KiB`，不满足会拒绝启动。部署者上调上游响应边界时必须同步检查该不等式，详见 [PLUGIN_CONTRACT](PLUGIN_CONTRACT.md)。
+
 ## systemd 示例（待实现后验证）
 
 ```ini
@@ -113,3 +115,5 @@ server {
 2. `mhy-signin-vX.Y.Z-linux-amd64-full.tar.gz` full 包：解包后同时包含宿主与当前全部 reference 插件，适用于首次部署或明确指定的整体基线升级。
 
 普通宿主-only 包不包含 `plus/`；升级宿主-only 包时不得误删既有 `plus/`。无论使用哪种包，新插件放入后都不会自动生效，管理员必须在 WebUI 重新扫描、预检并显式选择/canary；旧版本目录应保留用于回滚。细节以 [PLUGIN_PLAN](PLUGIN_PLAN.md) 横切设计和 [RELEASE](RELEASE.md) 为准。
+
+插件契约 v2 传输纠错后（D-0028），当前宿主会明确拒绝执行 v1 artifact。升级包含该修复的宿主时，必须同时部署对应 v2 插件包，并在 WebUI 扫描后把账号 canary/全局选择切换到 v2 版本；仍钉在 v1 版本的选择会 fail closed，不会静默回退 builtin。

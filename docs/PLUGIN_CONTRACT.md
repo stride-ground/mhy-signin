@@ -1,10 +1,10 @@
-# 签到插件契约 v1（草案）
+# 签到插件契约 v2
 
-> **状态：草案——设计方向已经用户第一轮审计确认，两轮外部审计已完成并按裁决完成处置修订（2026-12-10）；正式治理落实暂缓，待用户批准后生效。** 本文件目前不构成任何已实现行为的描述。
+> **状态：生效。** 本文件描述当前宿主与 reference 插件实际执行的契约。
 > 生效后，本文档成为宿主（`mhy-signin` 主程序）与签到插件之间契约的权威来源。
 > 实施路线、阶段划分与决策点见 [PLUGIN_PLAN](PLUGIN_PLAN.md)。
 >
-> 修订记录：2026-12-10 按外部审计意见做草案自我修正（A1 串内秘密插值、重定向禁令、`skipped` 枚举、`task_config` 层级、error_type 映射附录等）。因为契约尚未生效、`plugin_api` 从未对外发布，这些修正不提升 `plugin_api`，仍是 v1 草案。
+> 修订记录：2026-12-10 形成 v1 初版；2026-12-11 在初始采用期按用户明确指示纠正传输设计并提升为 v2：移除冗余 `body_json`，传输/响应资源上限改为宿主部署配置，不再保留 v1 artifact 兼容包袱。
 
 本文档约定宿主与外部可执行插件之间的：插件包布局、manifest 格式、进程执行模型、消息协议、能力（capability）模型、凭据引用机制、结果模型、版本兼容规则与安全要求。
 
@@ -14,10 +14,10 @@
 
 ## 0. 契约版本与演进规则
 
-- 当前契约版本：`plugin_api = 1`。
+- 当前契约版本：`plugin_api = 2`。v1 已在初始采用期撤回；当前宿主 **MUST** 拒绝执行 `plugin_api=1` artifact，避免旧 hardcoded 256 KiB 传输假设与新宿主混用。
 - 加法演进（新增可选字段、新增消息类型、新增 capability 等向后兼容扩展）不提升 `plugin_api`；宿主与插件实现 **MUST** 忽略未知字段。枚举集合的增加（如新 status）按破坏性变更对待，除非本文档明确将其列为加法演进。
 - 破坏性变更（改变既有必填字段语义、删除字段、改变消息帧格式、改变既有消息的处理顺序）必须将 `plugin_api` 提升为新的整数版本，并在本文档追加新版本章节；旧版本章节保留。
-- 宿主 **SHOULD** 同时支持多个历史 `plugin_api` 版本；是否废弃旧版本由版本/发布政策决定。
+- 宿主 **MAY** 同时支持多个历史 `plugin_api` 版本；是否废弃旧版本由版本/发布政策决定。当前实现只接受 v2。
 - 插件在 manifest 中声明唯一的 `plugin_api`（见 §3）。宿主不支持该版本时，插件视为不可用，**MUST NOT** 被选择或执行。
 - `manifest_version` 的演进规则：新增**可选**字段不提升 `manifest_version`；新增**必填**字段或改变既有字段语义时提升，且宿主 **MUST** 在一段时间内继续接受旧 `manifest_version` 的 manifest（具体兼容窗口由宿主版本政策决定）。
 
@@ -37,7 +37,7 @@
 | secret ref | 不透明凭据引用标记，插件用它引用宿主持有的秘密，本身不是秘密值，见 §7.2。 |
 | builtin | 编译进宿主的内置实现，作为回退方案，行为不受本契约约束。 |
 
-模块类型（`kind`）v1 定义两个：
+模块类型（`kind`）v2 定义两个：
 
 | kind | 含义 |
 |---|---|
@@ -87,22 +87,22 @@ plus/
 | `kind` | string | 是 | `bbs` 或 `game.cn`；必须与所在类别目录一致（`plus/bbs/` ↔ `bbs`，`plus/games/` ↔ `game.cn`）。 |
 | `name` | string | 是 | 展示名，用于管理端列表。 |
 | `version` | string | 是 | 语义化版本，必须与所在目录名 `<semver-version>` 一致。 |
-| `plugin_api` | int | 是 | 契约版本，v1 为 `1`。 |
+| `plugin_api` | int | 是 | 契约版本，v2 为 `2`。 |
 | `entry` | object | 是 | `os/arch` → 入口文件名映射，至少包含 `linux/amd64`。文件名必须是相对本目录的单个文件名，不允许路径分隔符。 |
 | `sha256` | object | 是 | `os/arch` → 入口文件的 SHA-256（64 位小写 hex）。用途见 §10.3。 |
 | `credential_schema` | string | 是 | 插件要求的凭据模式标识，命名规则见 §9.1。 |
-| `credential_requires` | string[] | 是 | 执行所需凭据能力列表，v1 合法值见 §9.2。 |
+| `credential_requires` | string[] | 是 | 执行所需凭据能力列表，v2 合法值见 §9.2。 |
 | `credential_optional` | string[] | 否 | 可选凭据能力，缺省时插件应能降级执行。 |
 | `reauth.compatible_from` | string[] | 是 | 可无缝切换（对用户无感）的来源 credential_schema 列表；空数组表示除相同 schema 外都不兼容。 |
 | `reauth.auto_migrate` | object[] | 否 | 可自动迁移声明，元素为 `{"from": "<schema>", "reason": "<说明>"}`；宿主据此把迁移归入"自动迁移"而非"重新授权"，见 §9.3。 |
 | `network_hosts` | string[] | 是 | `http_json` 允许访问的目标主机名白名单（不含端口、不含 scheme），见 §7.3。空数组表示完全不允许网络访问。 |
-| `capabilities` | string[] | 是 | 插件申请的 capability 列表。v1 合法值只有 `http_json`；`direct_network` 为保留名，见 §13。 |
+| `capabilities` | string[] | 是 | 插件申请的 capability 列表。v2 合法值只有 `http_json`；`direct_network` 为保留名，见 §13。 |
 | `timeouts.run_seconds` | int | 否 | 单次执行自报时限，缺省 300；宿主按 §4.4 封顶。 |
 | `description` | string | 否 | 管理端展示用说明。 |
 | `tasks` | object | 否 | 任务配置元数据；供 Web 按插件声明渲染账号任务开关。加法字段，不改变 `plugin_api`，见 §3.1。 |
 
 
-### 3.1 `tasks` 任务配置元数据（v1 加法）
+### 3.1 `tasks` 任务配置元数据
 
 `tasks` 是可选加法字段，用于描述该插件消费的账号级 `task_config` 子树。宿主/前端 **MUST** 把未知字段忽略；存在 `tasks` 时按本节校验，不存在时宿主使用对应 builtin 模块的内置元数据回退。该元数据只驱动配置 UI 与配置迁移展示，不替代插件执行时对 `task_config` 的防御性解析。
 
@@ -163,7 +163,7 @@ plus/
   "kind": "bbs",
   "name": "米游社社区签到（主线实现）",
   "version": "1.0.0",
-  "plugin_api": 1,
+  "plugin_api": 2,
   "entry": {
     "linux/amd64": "plugin-linux-amd64",
     "windows/amd64": "plugin-windows-amd64.exe"
@@ -195,14 +195,14 @@ plus/
 ### 4.1 调用粒度
 
 - 一次插件进程调用 = 一个 job = 一个账号 × 一个模块类型。
-- v1 中宿主对每个启用的模块类型每次运行最多调用一次插件（`job.scope` 固定为 `"all"`）；`scope` 字段为后续更细粒度调用预留，插件 **MUST** 接受并自行解释。
+- v2 中宿主对每个启用的模块类型每次运行最多调用一次插件（`job.scope` 固定为 `"all"`）；`scope` 字段为后续更细粒度调用预留，插件 **MUST** 接受并自行解释。
 - 宿主在一次账号运行内按既有语义串行执行各模块；插件调用严格发生在宿主串行 runner 内，宿主 **MUST NOT** 并发执行多个签到插件进程。
 
 ### 4.2 启动与环境
 
 宿主启动插件进程时：
 
-1. **MUST NOT** 继承宿主进程环境变量；**MUST** 使用显式最小环境集合（实现细节由宿主决定，但任何秘密值或敏感配置——加密密钥、SMTP 密码、数据库路径、日志访问 token、`.env` 内容等——**MUST NOT** 出现在插件环境中）。
+1. **MUST NOT** 继承宿主进程环境变量；**MUST** 使用显式最小环境集合。v2 明确允许且必须传递的非秘密运行资源配置只有 `MHY_PLUGIN_MAX_MESSAGE_BYTES`、`MHY_PLUGIN_STDOUT_BYTES`、`MHY_PLUGIN_HTTP_RESPONSE_BYTES`、`MHY_PLUGIN_MAX_CAPABILITY_CALLS`、`MHY_PLUGIN_MAX_LOG_BYTES`、`MHY_PLUGIN_RUN_SECONDS_CAP`；任何秘密值或敏感配置——加密密钥、SMTP 密码、数据库路径、日志访问 token、`.env` 其他内容等——**MUST NOT** 出现在插件环境中。
 2. 工作目录 **SHOULD** 设置为宿主创建的每 job 独立空目录；插件不需要也不应依赖读写自身包目录（`profile` 由宿主传入，见 §6.1）。
 3. 宿主 **MUST** 关闭插件进程不需要的文件描述符，仅保留 stdin/stdout/stderr。
 4. stderr 由宿主捕获，截断（≤ 8 KiB）后仅用于管理员诊断，**MUST NOT** 直接进入用户通知；落库前按宿主脱敏名单（见 §11）处理。
@@ -223,7 +223,8 @@ plus/
 
 - 单次执行截止时刻：`deadline = 启动时刻 + min(manifest.timeouts.run_seconds, 宿主配置上限)`；宿主配置上限缺省 600 秒，硬上限 900 秒。`run.limits.deadline_unix` 即该生效截止时刻的 Unix 时间戳；单次 `http_json` 的剩余可用时间也由它约束（两者冲突时取更早者）。
 - `http_json` 调用次数上限：`min(200, 宿主配置值)`，宿主配置只允许下调；生效值经 `run.limits.max_capability_calls` 告知。超出后宿主对后续请求返回 `error.kind=limit`。
-- 单条消息 ≤ 256 KiB；插件 stdout 总量 ≤ 4 MiB；`http_json` 上游响应体先按 ≤ 1 MiB 截断并标记 `truncated: true`，但单条 NDJSON 上限优先级更高：宿主必须保证实际写出的 `capability_response` 不超过 256 KiB，可先省略冗余 `body_json`，仍超限时继续截断 `body_text` 并保持/设置 `truncated: true`；极端情况下允许省略响应头细节，不得把“宿主无法编码响应”误判为插件协议违例。
+- 传输资源上限是宿主部署配置，不是写死的协议版本常量：`MHY_PLUGIN_MAX_MESSAGE_BYTES`（单条 NDJSON，缺省 4 MiB）、`MHY_PLUGIN_STDOUT_BYTES`（插件 stdout 总量，缺省 4 MiB）、`MHY_PLUGIN_HTTP_RESPONSE_BYTES`（单个上游响应体边界，缺省 1 MiB）、`MHY_PLUGIN_MAX_CAPABILITY_CALLS`（缺省/硬上限 200，只能下调）、`MHY_PLUGIN_MAX_LOG_BYTES`（缺省 64 KiB）、`MHY_PLUGIN_RUN_SECONDS_CAP`（缺省 600 秒，硬上限 900 秒）。宿主启动时必须校验这些值为正整数、`max_capability_calls <= 200`、`run_seconds_cap <= 900`，且 `max_message_bytes >= 2 * max_http_response_bytes + 256 KiB`；该校验为外层 JSON 字符串转义、响应头与信封开销预留空间。配置无效时宿主必须拒绝启动，而不是静默降级。
+- 在通过校验的配置范围内，`http_json` 上游响应体 **MUST** 完整穿过宿主/插件传输层；宿主 **MUST NOT** 为了适配内部 NDJSON 帧而截断响应体。只有上游响应本身超过显式配置的 `max_http_response_bytes` 时，宿主才允许在该边界截断并标记 `truncated: true`。若因异常内容或实现错误导致响应仍无法编码进生效帧，宿主必须向插件返回 `error.kind=limit` 并记录管理员诊断，不得将其归类为插件协议违例或插件崩溃。
 - `result.tasks` 数组长度 ≤ 64；`result` 消息整体仍受单条消息上限约束。
 - 宿主实现 **SHOULD** 限制插件进程可用内存/CPU（如 systemd 或 OS 级手段），但这属于部署加固而非契约强制。
 
@@ -245,7 +246,7 @@ plugin → host : result                  （stdout 最后一条）
 plugin exits
 ```
 
-4. v1 为同步请求-响应模式：插件在收到前一 `capability_response` 前 **MUST NOT** 发出下一个 `capability_request`（即最多一个未决请求）；`log` 不受此限。
+4. v2 为同步请求-响应模式：插件在收到前一 `capability_response` 前 **MUST NOT** 发出下一个 `capability_request`（即最多一个未决请求）；`log` 不受此限。
 5. 宿主在发完 `run` 后 **MUST** 持续读取 stdout 并及时响应，避免管道死锁；收到 `result` 后 **SHOULD** 关闭 stdin 并等待进程退出（宽限建议 5 秒，之后按超时处理）。实现上，宿主 **MUST** 保证写 stdin 与读 stdout 并发进行（如独立 goroutine），不得因同步写入大消息而暂停读取——否则在插件未及时消费 stdin 时可能双向阻塞。
 6. 以下情形一律按协议违例处理：宿主终止该 job 并记 `plugin_runtime`——
    - 收到无法解析的 stdout 行或未知 `type`；
@@ -272,7 +273,7 @@ plugin exits
 | `device` | object | 是 | 设备 profile：`id`、`name`、`model`、`fp`（字符串，可缺省/为空）。设备 ID 按敏感非秘密信息处理，插件 **MUST NOT** 将其写入日志。 |
 | `task_config` | object | 是 | **以模块根键为起点的配置子树**：`bbs` job 传账号 `task_config_json` 中 `mihoyobbs` 键的值；`game.cn` job 传 `games.cn` 键的值。缺省时为兼容默认值形状的对象。插件看不到其他模块的键。 |
 | `profile` | object\|null | 是 | 插件包内 `profile.json` 的内容；无此文件时为 `null`。结构由插件自定义，契约不约束。 |
-| `limits` | object | 是 | 生效限额，由宿主按 §4.4 计算：`deadline_unix`（int，生效截止时刻）、`max_capability_calls`（int，生效调用上限）、`max_log_bytes`（int）。 |
+| `limits` | object | 是 | 生效限额，由宿主按 §4.4 计算：`deadline_unix`（int，生效截止时刻）、`max_capability_calls`（int，生效调用上限）、`max_log_bytes`（int）、`max_message_bytes`（int）、`max_stdout_bytes`（int）、`max_http_response_bytes`（int）。 |
 | `meta` | object | 是 | `run_id`(int)、`trigger`（`schedule`/`retry`/`manual`）、`host`（`{"version": "...", "api": 1}`）、`plugin`（`{"id","version","sha256"}`）。 |
 
 补充约定：
@@ -286,7 +287,7 @@ plugin exits
 |---|---|---|---|
 | `type` | string | 是 | 固定 `"capability_request"`。 |
 | `id` | int | 是 | 插件侧递增请求 id，从 1 开始，严格递增不重复。 |
-| `capability` | string | 是 | v1 仅 `"http_json"`。 |
+| `capability` | string | 是 | v2 仅 `"http_json"`。 |
 | `params` | object | 是 | capability 特定参数，见 §7.1。 |
 
 ### 6.3 `capability_response`（host → plugin）
@@ -359,22 +360,22 @@ plugin exits
 
 | 字段 | 类型 | 必填 | 语义 |
 |---|---|---|---|
-| `method` | string | 是 | `GET`/`POST`（v1 仅此两种）。 |
+| `method` | string | 是 | `GET`/`POST`（v2 仅此两种）。 |
 | `url` | string | 是 | 绝对 `https://` URL；host 部分必须通过 §7.3 校验。 |
 | `headers` | object | 否 | 值为字符串；串内可嵌入秘密引用标记，见 §7.2。 |
-| `body` | string | 否 | 请求体，≤ 256 KiB。 |
+| `body` | string | 否 | 请求体；完整 `capability_request` 帧必须小于生效 `max_message_bytes`，因此可用 body 上限取决于 URL/header/envelope 大小，不再是固定 256 KiB。 |
 | `timeout_ms` | int | 否 | 单次请求超时，缺省 20000，上限 30000；同时受 `deadline_unix` 约束。 |
 
 ### 7.2 secret 引用（串内插值）
 
-- `run.secret_refs` 列出本 job 可用引用名；v1 定义的名字：`cn_cookie`、`stoken`、`os_cookie`。宿主按该账号实际凭据填充情况生成此列表：某名字不在列表中即表示该凭据不存在或不可用于本 job，插件应据此判定降级或 `reauth_required`，而不是在请求失败后才推断。
+- `run.secret_refs` 列出本 job 可用引用名；v2 定义的名字：`cn_cookie`、`stoken`、`os_cookie`。宿主按该账号实际凭据填充情况生成此列表：某名字不在列表中即表示该凭据不存在或不可用于本 job，插件应据此判定降级或 `reauth_required`，而不是在请求失败后才推断。
 - header 字符串值中，**`{{$secret:<name>}}`** 是秘密引用标记。宿主在真正发出请求前，把每个标记替换为对应秘密明文：
   - 整值就是一个标记（如 `"Cookie": "{{$secret:cn_cookie}}"`）→ 整值替换，覆盖简单场景；
   - 标记嵌入更长字符串（如 `"cookie": "stuid=100000001;stoken={{$secret:stoken}};mid=example-mid;"`）→ 串内插值，覆盖复合 Cookie 等场景。**组合方式（拼接顺序、静态字段、分隔符）完全由插件/profile 控制；宿主只控制有哪些秘密可用**——协议组合方式漂移时只需更新插件，不需要宿主发版。
 - 替换只发生在宿主内存中且只在发请求前进行；秘密值不进入插件进程空间，不出现在任何消息中。宿主记录的调试 transcript 一律保存**替换前**的原文（含 `{{$secret:...}}` 标记形态）。
 - 引用未在 `secret_refs` 中出现的名字 → `error.kind=policy`，不产生网络流量。
-- 标记语法在 v1 中是保留语法：header 值无法表达字面量 `{{$secret:` 文本（无正当用途）。
-- v1 替换范围**仅 HTTP header**；URL query 与 body 内不支持秘密替换（认证/换票类流量不属于本契约，见 §13）。契约演进时如需扩展，作为加法变更处理。
+- 标记语法在 v2 中是保留语法：header 值无法表达字面量 `{{$secret:` 文本（无正当用途）。
+- v2 替换范围**仅 HTTP header**；URL query 与 body 内不支持秘密替换（认证/换票类流量不属于本契约，见 §13）。契约演进时如需扩展，作为加法变更处理。
 - 标记文法严格：`{{$secret:` + 小写引用名 + `}}` 精确匹配，不接受空白与大小写变体；未闭合或非法名称按 `error.kind=policy` 处理。`url`/`body` 中出现该前缀序列同样按 `policy` 拒绝、**不原样转发**——把标记文本发给上游既无意义，又会在排障时被误判为宿主 bug。
 - 插件不得通过字形拼接、分片、多次请求对比响应等方式间接套取或推断秘密值；插件是可信代码，此条为契约纪律而非技术防线。
 
@@ -404,15 +405,14 @@ plugin exits
     "status": 200,
     "headers": {"content-type": ["application/json; charset=utf-8"]},
     "body_text": "{\"retcode\":0,\"message\":\"OK\",\"data\":{}}",
-    "body_json": {"retcode": 0, "message": "OK", "data": {}},
     "truncated": false
   }
 }
 ```
 
 - `headers`：key 小写，值为字符串数组（保留多值）。
-- `body_text` 总是存在（可能截断），是插件解析响应体的权威字段；`body_json` 只是合法 JSON 的冗余便利字段。若同时携带二者会导致 `capability_response` 超过单条消息上限，宿主应省略 `body_json`；插件必须能仅按 `body_text` 解码。若省略后仍超限，宿主进一步截断 `body_text` 并设置 `truncated: true`。
-- 宿主对响应头中的 `set-cookie` **MUST** 做值替换脱敏（替换为固定占位符）后再传给插件——v1 签到执行不依赖读取响应 cookie，凭据刷新由宿主负责；若未来某流程确需读取，作为契约加法变更评审。
+- `body_text` 总是存在（只在超过 §4.4 的上游响应边界时截断），是插件解析响应体的唯一权威字段。v2 移除 v1 中冗余的 `body_json`：它重复携带同一份响应、放大帧体积，且不增加任何信息；宿主 **MUST NOT** 发送该字段，插件 **MUST NOT** 依赖它。
+- 宿主对响应头中的 `set-cookie` **MUST** 做值替换脱敏（替换为固定占位符）后再传给插件——v2 签到执行不依赖读取响应 cookie，凭据刷新由宿主负责；若未来某流程确需读取，作为契约加法变更评审。
 
 ---
 
@@ -453,7 +453,7 @@ plugin exits
 
 ### 9.1 credential_schema 命名
 
-形如 `mhy.<channel>.v<N>`。v1 已定义：
+形如 `mhy.<channel>.v<N>`。当前已定义：
 
 | schema | 含义 |
 |---|---|
@@ -463,7 +463,7 @@ plugin exits
 
 ### 9.2 凭据能力名与满足条件
 
-v1 合法能力名及"该能力在账号上已满足"的判定条件：
+v2 合法能力名及"该能力在账号上已满足"的判定条件：
 
 | 能力名 | 类型 | 满足条件 |
 |---|---|---|
@@ -586,13 +586,13 @@ reference 插件的具体 tag/release、host-only 与 full bundle 分层属于�
 
 ---
 
-## 13. v1 明确非目标
+## 13. v2 明确非目标
 
-以下内容**不属于**本契约 v1，不得由实现悄悄引入：
+以下内容**不属于**本契约 v2，不得由实现悄悄引入：
 
 1. 验证码 solver/打码 provider 集成（属产品延期范围，需单独评审）；`network_hosts` 不得包含打码服务商域名。
 2. 扫码、换票、凭据刷新等认证/会话操作的插件化（保留在宿主内）。
-3. `direct_network` capability（保留名）：插件直接持秘密自行联网的模式。契约保留该名字以便未来评估，v1 宿主不实现；插件申请时按 `policy` 拒绝。
+3. `direct_network` capability（保留名）：插件直接持秘密自行联网的模式。契约保留该名字以便未来评估，v2 宿主不实现；插件申请时按 `policy` 拒绝。
 4. 跨账号/并发执行、插件间通信、宿主主动回调插件之外的反向 RPC。
 5. 国际服、云游戏、网页活动模块的插件化（沿用既有延期决策）。
 
@@ -601,17 +601,17 @@ reference 插件的具体 tag/release、host-only 与 full bundle 分层属于�
 ## 附录 A：一次完整会话示例（BBS 签到，简化）
 
 ```text
-→ {"type":"run","plugin_api":1,"job":{"kind":"bbs","scope":"all"},"account":{"id":7,"display_name":"示例","uid":"100000001","stuid":"100000001","mid":"example-mid"},"secret_refs":["cn_cookie","stoken"],"device":{"id":"<device-id>","name":"示例设备","model":"示例型号","fp":""},"task_config":{"enable":true,"checkin":true,"checkin_list":[5]},"profile":{"app_version":"2.117.0","salt_x6":"<salt>"},"limits":{"deadline_unix":1733725200,"max_capability_calls":200,"max_log_bytes":65536},"meta":{"run_id":42,"trigger":"schedule","host":{"version":"0.4.0","api":1},"plugin":{"id":"bbs-mainline","version":"1.0.0","sha256":"<hex64>"}}}
+→ {"type":"run","plugin_api":2,"job":{"kind":"bbs","scope":"all"},"account":{"id":7,"display_name":"示例","uid":"100000001","stuid":"100000001","mid":"example-mid"},"secret_refs":["cn_cookie","stoken"],"device":{"id":"<device-id>","name":"示例设备","model":"示例型号","fp":""},"task_config":{"enable":true,"checkin":true,"checkin_list":[5]},"profile":{"app_version":"2.117.0","salt_x6":"<salt>"},"limits":{"deadline_unix":1733725200,"max_capability_calls":200,"max_log_bytes":65536,"max_message_bytes":4194304,"max_stdout_bytes":4194304,"max_http_response_bytes":1048576},"meta":{"run_id":42,"trigger":"schedule","host":{"version":"0.4.0","api":2},"plugin":{"id":"bbs-mainline","version":"1.0.2","sha256":"<hex64>"}}}
 
 ← {"type":"capability_request","id":1,"capability":"http_json","params":{"method":"GET","url":"https://bbs-api.miyoushe.com/apihub/wapi/getUserMissionsState?point_sn=myb","headers":{"Cookie":"{{$secret:cn_cookie}}","x-rpc-app_version":"2.117.0"},"timeout_ms":20000}}
 
-→ {"type":"capability_response","id":1,"ok":true,"result":{"status":200,"headers":{"content-type":["application/json"]},"body_text":"{\"retcode\":0,\"message\":\"OK\",\"data\":{\"can_get_points\":20}}","body_json":{"retcode":0,"message":"OK","data":{"can_get_points":20}},"truncated":false}}
+→ {"type":"capability_response","id":1,"ok":true,"result":{"status":200,"headers":{"content-type":["application/json"]},"body_text":"{\"retcode\":0,\"message\":\"OK\",\"data\":{\"can_get_points\":20}}","truncated":false}}
 
 ← {"type":"log","level":"info","message":"米游社：正在签到"}
 
 ← {"type":"capability_request","id":2,"capability":"http_json","params":{"method":"POST","url":"https://bbs-api.miyoushe.com/apihub/app/api/signIn","headers":{"cookie":"stuid=100000001;stoken={{$secret:stoken}};mid=example-mid;","DS":"1733721600,abcdef,<md5hex>","Content-Type":"application/json; charset=UTF-8"},"body":"{\"gids\":5}","timeout_ms":20000}}
 
-→ {"type":"capability_response","id":2,"ok":true,"result":{"status":200,"headers":{},"body_text":"{\"retcode\":0,\"message\":\"OK\",\"data\":{}}","body_json":{"retcode":0,"message":"OK","data":{}},"truncated":false}}
+→ {"type":"capability_response","id":2,"ok":true,"result":{"status":200,"headers":{},"body_text":"{\"retcode\":0,\"message\":\"OK\",\"data\":{}}","truncated":false}}
 
 ← {"type":"result","status":"success","tasks":[{"key":"mihoyobbs","name":"米游社社区签到","status":"success","reason":"","reason_code":"ok"}],"logs":["米游社：签到成功"]}
 

@@ -257,3 +257,19 @@
 - 替代方案：保留原用户名并永久占用——不能满足用户名释放要求，不采用；物理 DELETE——丢失审计且用户明确禁止，不采用；WebUI 恢复归档用户——当前不作为已批准能力，确需恢复时创建新用户或由 DBA 处理。
 - 影响：SQLite schema v6 为 `web_users` 增加 `archived_at`；登录/session 校验同时检查用户 id、enabled 与归档状态；管理员用户列表展示归档状态；归档操作写 `user.archive` 审计，detail 包含原用户名与归档用户名。不影响签到账号、插件、凭据加密或 release 边界。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
+
+### D-0028：插件传输纠错提升为 plugin_api=2，不保留 v1 兼容包袱
+
+- 状态：approved
+- 日期：2026-12-11
+- 批准证据：用户指出“上游给出的大小都可以，我们自己内部系统不支持”是削足适履，要求“应该修正协议”，并明确“现在才是第一个版本，如果有技术债，即使解决掉，没什么成本，不要越积越高”。
+- 决策：
+  1. 插件契约从 `plugin_api=1` 提升为 `plugin_api=2`。当前宿主只执行 v2 artifact；v1 artifact 因保留 hardcoded 256 KiB 传输假设而明确 fail closed，不做静默兼容。
+  2. v2 移除 `body_json`。`body_text` 是响应体唯一权威表示；`body_json` 只是同一份 JSON 的重复编码，会增加帧体积且不增加信息。
+  3. 单条 NDJSON、插件 stdout 总量、单个上游响应体、capability 调用次数、日志字节数和执行秒数上限改为宿主部署配置：`MHY_PLUGIN_MAX_MESSAGE_BYTES`、`MHY_PLUGIN_STDOUT_BYTES`、`MHY_PLUGIN_HTTP_RESPONSE_BYTES`、`MHY_PLUGIN_MAX_CAPABILITY_CALLS`、`MHY_PLUGIN_MAX_LOG_BYTES`、`MHY_PLUGIN_RUN_SECONDS_CAP`；宿主把这些非秘密生效值放入插件进程显式最小环境，并在 `run.limits` 中告知插件执行期所需值。它们不再是随 `plugin_api` 写死的协议常量。
+  4. 宿主启动时必须校验这些配置为正整数、`max_capability_calls <= 200`、`run_seconds_cap <= 900`，且 `max_message_bytes >= 2 * max_http_response_bytes + 256 KiB`，为外层 JSON 字符串转义、响应头和信封开销预留空间。配置无效时拒绝启动，不静默降级。
+  5. 在通过校验的配置范围内，上游响应必须完整穿过宿主/插件传输层；宿主不得为了适配内部帧截断响应体。只有上游响应本身超过显式 `max_http_response_bytes` 边界时才允许截断并标记 `truncated`。若实现错误或异常内容仍导致无法编码，宿主返回 `error.kind=limit` 并记录管理员诊断，不得归类为插件崩溃。
+  6. reference 插件因共享 ABI 变化同步提升版本：`bbs-mainline` 1.0.2、`game-cn-mainline` 1.0.1。
+- 替代方案：保留 v1 兼容模式——会永久携带双上限/双表示的技术债，且用户明确不要求兼容，未采用；响应分片/流式 capability——适合未来多 MiB 或二进制大 payload，但当前 `http_json` 边界为可配置 1 MiB 级 JSON 元数据，单帧配置校验更简单，本次不引入额外状态机；简单调大固定常量——仍未解决配置化和上限不一致根因，未采用。
+- 影响：更新 PLUGIN_CONTRACT/ARCHITECTURE/.env.example/CHANGELOG；`scripts/package_release.py` 只接受 `plugin_api=2` 插件包。部署宿主与 v2 插件后，旧 v1 插件选择会 fail closed，管理员必须扫描并显式选择/灰度 v2 插件版本。该决策不改变签到串行、凭据 custody、captcha 语义或不打码边界。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。

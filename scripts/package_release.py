@@ -54,7 +54,7 @@ def validate_source_manifest(path):
     missing = [key for key in required if key not in manifest]
     if missing:
         fail(f"{path} missing required fields: {', '.join(missing)}")
-    if manifest["manifest_version"] != 1 or manifest["plugin_api"] != 1:
+    if manifest["manifest_version"] != 1 or manifest["plugin_api"] != 2:
         fail(f"{path} unsupported manifest/plugin api")
     if not PLUGIN_ID.match(str(manifest["id"])):
         fail(f"{path} invalid plugin id")

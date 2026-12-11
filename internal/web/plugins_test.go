@@ -32,7 +32,7 @@ func createWebTestPlugin(t *testing.T, root, version, schema string) (string, st
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(binary)
-	manifest := pluginapi.Manifest{ManifestVersion: 1, ID: "testplug", Kind: "bbs", Name: "测试插件", Version: version, PluginAPI: 1, Entry: map[string]string{runtime.GOOS + "/" + runtime.GOARCH: entry}, SHA256: map[string]string{runtime.GOOS + "/" + runtime.GOARCH: hex.EncodeToString(sum[:])}, CredentialSchema: schema, CredentialRequires: []string{"cn_cookie", "device"}, NetworkHosts: []string{"example.com"}, Capabilities: []string{"http_json"}, Description: "测试"}
+	manifest := pluginapi.Manifest{ManifestVersion: 1, ID: "testplug", Kind: "bbs", Name: "测试插件", Version: version, PluginAPI: pluginapi.APIVersion, Entry: map[string]string{runtime.GOOS + "/" + runtime.GOARCH: entry}, SHA256: map[string]string{runtime.GOOS + "/" + runtime.GOARCH: hex.EncodeToString(sum[:])}, CredentialSchema: schema, CredentialRequires: []string{"cn_cookie", "device"}, NetworkHosts: []string{"example.com"}, Capabilities: []string{"http_json"}, Description: "测试"}
 	manifest.Reauth = &pluginapi.ManifestReauth{CompatibleFrom: []string{}}
 	manifest.Timeouts.RunSeconds = 1
 	data, _ := json.Marshal(manifest)

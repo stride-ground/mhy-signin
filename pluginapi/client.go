@@ -10,30 +10,31 @@ import (
 )
 
 type Client struct {
-	reader *bufio.Reader
-	writer io.Writer
-	mu     sync.Mutex
-	nextID int
+	reader          *bufio.Reader
+	writer          io.Writer
+	mu              sync.Mutex
+	nextID          int
+	maxMessageBytes int
 }
 
-func writeJSONLine(w io.Writer, v any) error {
+func writeJSONLine(w io.Writer, v any, maxMessageBytes int) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	if len(b) > MaxMessageBytes {
+	if len(b) > maxMessageBytes {
 		return fmt.Errorf("message too large")
 	}
 	_, err = w.Write(append(b, '\n'))
 	return err
 }
 
-func readJSONLine(r *bufio.Reader, v any) error {
+func readJSONLine(r *bufio.Reader, v any, maxMessageBytes int) error {
 	line, err := r.ReadBytes('\n')
 	if err != nil {
 		return err
 	}
-	if len(line) > MaxMessageBytes {
+	if len(line) > maxMessageBytes {
 		return fmt.Errorf("message too large")
 	}
 	return json.Unmarshal(line, v)
@@ -42,7 +43,7 @@ func readJSONLine(r *bufio.Reader, v any) error {
 func (c *Client) write(v any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return writeJSONLine(c.writer, v)
+	return writeJSONLine(c.writer, v, c.maxMessageBytes)
 }
 
 func (c *Client) Log(level, message string) {
@@ -56,7 +57,7 @@ func (c *Client) DoJSON(params HTTPJSONParams) (*HTTPJSONResult, *CapabilityErro
 		return nil, nil, err
 	}
 	var resp CapabilityResponse
-	if err := readJSONLine(c.reader, &resp); err != nil {
+	if err := readJSONLine(c.reader, &resp, c.maxMessageBytes); err != nil {
 		return nil, nil, err
 	}
 	if resp.Type != "capability_response" || resp.ID != id {
@@ -77,14 +78,18 @@ func (c *Client) DoJSON(params HTTPJSONParams) (*HTTPJSONResult, *CapabilityErro
 func Main(handler func(RunMessage, *Client) ResultMessage) {
 	reader := bufio.NewReader(os.Stdin)
 	var run RunMessage
-	if err := readJSONLine(reader, &run); err != nil {
+	limits := RuntimeLimitsFromEnv()
+	if err := readJSONLine(reader, &run, limits.MaxMessageBytes); err != nil {
 		fmt.Fprintf(os.Stderr, "read run: %v\n", err)
 		os.Exit(2)
 	}
-	client := &Client{reader: reader, writer: os.Stdout}
+	if run.Limits.MaxMessageBytes > 0 {
+		limits.MaxMessageBytes = run.Limits.MaxMessageBytes
+	}
+	client := &Client{reader: reader, writer: os.Stdout, maxMessageBytes: limits.MaxMessageBytes}
 	result := handler(run, client)
 	result.Type = "result"
-	if err := writeJSONLine(os.Stdout, result); err != nil {
+	if err := writeJSONLine(os.Stdout, result, client.maxMessageBytes); err != nil {
 		fmt.Fprintf(os.Stderr, "write result: %v\n", err)
 		os.Exit(2)
 	}

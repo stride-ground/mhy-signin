@@ -20,6 +20,7 @@ type Host struct {
 	HTTP        *http.Client
 	HostVersion string
 	Now         func() time.Time
+	Limits      pluginapi.RuntimeLimits
 }
 
 type ExecInput struct {
@@ -65,12 +66,12 @@ func (w *cappedWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func writeFrame(mu *sync.Mutex, w io.Writer, v any) error {
+func writeFrame(mu *sync.Mutex, w io.Writer, v any, maxMessageBytes int) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	if len(b) > pluginapi.MaxMessageBytes {
+	if len(b) > maxMessageBytes {
 		return fmt.Errorf("message too large")
 	}
 	mu.Lock()
@@ -99,6 +100,21 @@ func (h *Host) httpClient() *http.Client {
 	return &client
 }
 
+func pluginEnvironment(limits pluginapi.RuntimeLimits) []string {
+	return []string{
+		fmt.Sprintf("%s=%d", pluginapi.EnvMaxMessageBytes, limits.MaxMessageBytes),
+		fmt.Sprintf("%s=%d", pluginapi.EnvMaxStdoutBytes, limits.MaxStdoutBytes),
+		fmt.Sprintf("%s=%d", pluginapi.EnvMaxHTTPResponseBytes, limits.MaxHTTPResponseBytes),
+		fmt.Sprintf("%s=%d", pluginapi.EnvMaxCapabilityCalls, limits.MaxCapabilityCalls),
+		fmt.Sprintf("%s=%d", pluginapi.EnvMaxLogBytes, limits.MaxLogBytes),
+		fmt.Sprintf("%s=%d", pluginapi.EnvRunSecondsCap, limits.RunSecondsCap),
+	}
+}
+
+func (h *Host) runtimeLimits() pluginapi.RuntimeLimits {
+	return pluginapi.NormalizeRuntimeLimits(h.Limits)
+}
+
 func (h *Host) Execute(pkg *Package, input ExecInput) ExecOutput {
 	if pkg == nil {
 		return runtimeFailure(nil, "plugin package missing", nil, "")
@@ -112,12 +128,13 @@ func (h *Host) Execute(pkg *Package, input ExecInput) ExecOutput {
 		return runtimeFailure(pkg, "plugin artifact changed before execution", nil, "")
 	}
 
+	limits := h.runtimeLimits()
 	runSeconds := pkg.Manifest.Timeouts.RunSeconds
 	if runSeconds <= 0 {
 		runSeconds = pluginapi.DefaultRunSeconds
 	}
-	if runSeconds > pluginapi.HostRunSecondsCap {
-		runSeconds = pluginapi.HostRunSecondsCap
+	if runSeconds > limits.RunSecondsCap {
+		runSeconds = limits.RunSecondsCap
 	}
 	if runSeconds > pluginapi.HostRunSecondsHardCap {
 		runSeconds = pluginapi.HostRunSecondsHardCap
@@ -137,7 +154,7 @@ func (h *Host) Execute(pkg *Package, input ExecInput) ExecOutput {
 
 	cmd := exec.CommandContext(ctx, pkg.EntryPath)
 	cmd.Dir = workdir
-	cmd.Env = []string{}
+	cmd.Env = pluginEnvironment(limits)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return runtimeFailure(pkg, "open plugin stdin: "+err.Error(), nil, "")
@@ -153,14 +170,14 @@ func (h *Host) Execute(pkg *Package, input ExecInput) ExecOutput {
 	}
 
 	var writeMu sync.Mutex
-	run := pluginapi.RunMessage{Type: "run", PluginAPI: pluginapi.APIVersion, Job: pluginapi.Job{Kind: input.Kind, Scope: "all"}, Account: input.Account, SecretRefs: append([]string(nil), input.SecretRefs...), Device: input.Device, TaskConfig: input.TaskConfig, Profile: pkg.Profile, Limits: pluginapi.Limits{DeadlineUnix: deadline.Unix(), MaxCapabilityCalls: pluginapi.MaxCapabilityCalls, MaxLogBytes: pluginapi.MaxLogBytes}, Meta: pluginapi.Meta{RunID: input.RunID, Trigger: input.Trigger}}
+	run := pluginapi.RunMessage{Type: "run", PluginAPI: pluginapi.APIVersion, Job: pluginapi.Job{Kind: input.Kind, Scope: "all"}, Account: input.Account, SecretRefs: append([]string(nil), input.SecretRefs...), Device: input.Device, TaskConfig: input.TaskConfig, Profile: pkg.Profile, Limits: pluginapi.Limits{DeadlineUnix: deadline.Unix(), MaxCapabilityCalls: limits.MaxCapabilityCalls, MaxLogBytes: limits.MaxLogBytes, MaxMessageBytes: limits.MaxMessageBytes, MaxStdoutBytes: limits.MaxStdoutBytes, MaxHTTPResponseBytes: limits.MaxHTTPResponseBytes}, Meta: pluginapi.Meta{RunID: input.RunID, Trigger: input.Trigger}}
 	run.Meta.Host.Version = h.HostVersion
 	run.Meta.Host.API = pluginapi.APIVersion
 	run.Meta.Plugin.ID = pkg.ID
 	run.Meta.Plugin.Version = pkg.Version
 	run.Meta.Plugin.SHA256 = pkg.EntrySHA256
 	writeDone := make(chan error, 1)
-	go func() { writeDone <- writeFrame(&writeMu, stdin, run) }()
+	go func() { writeDone <- writeFrame(&writeMu, stdin, run, limits.MaxMessageBytes) }()
 
 	reader := bufio.NewReaderSize(stdout, 64*1024)
 	transcript := []map[string]any{}
@@ -177,7 +194,7 @@ func (h *Host) Execute(pkg *Package, input ExecInput) ExecOutput {
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) > 0 {
 			stdoutBytes += len(line)
-			if len(line) > pluginapi.MaxMessageBytes || stdoutBytes > pluginapi.MaxStdoutBytes {
+			if len(line) > limits.MaxMessageBytes || stdoutBytes > limits.MaxStdoutBytes {
 				protocolErr = "plugin output size limit exceeded"
 				break
 			}
@@ -199,9 +216,9 @@ func (h *Host) Execute(pkg *Package, input ExecInput) ExecOutput {
 					protocolErr = "invalid log message"
 					break
 				}
-				if logBytes < pluginapi.MaxLogBytes {
+				if logBytes < limits.MaxLogBytes {
 					logBytes += len(msg.Message)
-					if logBytes <= pluginapi.MaxLogBytes {
+					if logBytes <= limits.MaxLogBytes {
 						logs = append(logs, msg.Message)
 					}
 				}
@@ -219,12 +236,12 @@ func (h *Host) Execute(pkg *Package, input ExecInput) ExecOutput {
 				calls++
 				lastID = req.ID
 				pending = true
-				if calls > pluginapi.MaxCapabilityCalls {
-					_ = writeFrame(&writeMu, stdin, pluginapi.CapabilityResponse{Type: "capability_response", ID: req.ID, OK: false, Error: &pluginapi.CapabilityError{Kind: "limit", Message: "capability call limit exceeded"}})
+				if calls > limits.MaxCapabilityCalls {
+					_ = writeFrame(&writeMu, stdin, pluginapi.CapabilityResponse{Type: "capability_response", ID: req.ID, OK: false, Error: &pluginapi.CapabilityError{Kind: "limit", Message: "capability call limit exceeded"}}, limits.MaxMessageBytes)
 				} else {
 					resp, entry := h.executeHTTP(pkg, input, req, deadline)
 					transcript = append(transcript, entry)
-					if err := writeFrame(&writeMu, stdin, resp); err != nil {
+					if err := writeFrame(&writeMu, stdin, resp, limits.MaxMessageBytes); err != nil {
 						protocolErr = "write capability response: " + err.Error()
 						break
 					}

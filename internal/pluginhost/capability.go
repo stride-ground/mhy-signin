@@ -53,12 +53,12 @@ func substituteHeaders(headers map[string]string, refs []string, secrets map[str
 	return out, ""
 }
 
-func validateHTTPRequest(pkg *Package, input ExecInput, req pluginapi.CapabilityRequest) *pluginapi.CapabilityError {
+func validateHTTPRequest(pkg *Package, input ExecInput, req pluginapi.CapabilityRequest, maxMessageBytes int) *pluginapi.CapabilityError {
 	method := strings.ToUpper(req.Params.Method)
 	if method != "GET" && method != "POST" {
 		return &pluginapi.CapabilityError{Kind: "policy", Message: "method not allowed"}
 	}
-	if len(req.Params.Body) > pluginapi.MaxMessageBytes {
+	if len(req.Params.Body) > maxMessageBytes {
 		return &pluginapi.CapabilityError{Kind: "policy", Message: "body too large"}
 	}
 	u, err := url.Parse(req.Params.URL)
@@ -103,47 +103,15 @@ func responseHeaders(src http.Header) map[string][]string {
 func capabilityResponseFrameSize(id int, result *pluginapi.HTTPJSONResult) int {
 	payload, err := json.Marshal(pluginapi.CapabilityResponse{Type: "capability_response", ID: id, OK: true, Result: result})
 	if err != nil {
-		return pluginapi.MaxMessageBytes + 1
+		return int(^uint(0) >> 1)
 	}
 	return len(payload)
 }
 
-func packHTTPResult(id int, result *pluginapi.HTTPJSONResult) *pluginapi.HTTPJSONResult {
-	full := *result
-	if capabilityResponseFrameSize(id, &full) <= pluginapi.MaxMessageBytes {
-		return &full
-	}
-	packed := full
-	packed.BodyJSON = nil
-	if capabilityResponseFrameSize(id, &packed) <= pluginapi.MaxMessageBytes {
-		return &packed
-	}
-	packed.Truncated = true
-	lo, hi := 0, len(packed.BodyText)
-	best := 0
-	for lo <= hi {
-		mid := (lo + hi) / 2
-		candidate := packed
-		candidate.BodyText = packed.BodyText[:mid]
-		if capabilityResponseFrameSize(id, &candidate) <= pluginapi.MaxMessageBytes {
-			best = mid
-			lo = mid + 1
-		} else {
-			hi = mid - 1
-		}
-	}
-	packed.BodyText = packed.BodyText[:best]
-	if capabilityResponseFrameSize(id, &packed) <= pluginapi.MaxMessageBytes {
-		return &packed
-	}
-	packed.Headers = map[string][]string{}
-	packed.BodyText = ""
-	return &packed
-}
-
 func (h *Host) executeHTTP(pkg *Package, input ExecInput, req pluginapi.CapabilityRequest, deadline time.Time) (pluginapi.CapabilityResponse, map[string]any) {
 	entry := map[string]any{"type": "capability", "id": req.ID, "request": map[string]any{"method": req.Params.Method, "url": req.Params.URL, "headers": req.Params.Headers, "body": req.Params.Body}}
-	if err := validateHTTPRequest(pkg, input, req); err != nil {
+	limits := h.runtimeLimits()
+	if err := validateHTTPRequest(pkg, input, req, limits.MaxMessageBytes); err != nil {
 		entry["error"] = err
 		return capError(req.ID, err.Kind, err.Message), entry
 	}
@@ -189,32 +157,25 @@ func (h *Host) executeHTTP(pkg *Package, input ExecInput, req pluginapi.Capabili
 		return capError(req.ID, kind, err.Error()), entry
 	}
 	defer resp.Body.Close()
-	limited := io.LimitReader(resp.Body, pluginapi.MaxHTTPResponseBytes+1)
+	limited := io.LimitReader(resp.Body, int64(limits.MaxHTTPResponseBytes)+1)
 	data, err := io.ReadAll(limited)
 	if err != nil {
 		entry["error"] = map[string]any{"kind": "network", "message": err.Error()}
 		return capError(req.ID, "network", err.Error()), entry
 	}
-	truncated := len(data) > pluginapi.MaxHTTPResponseBytes
+	truncated := len(data) > limits.MaxHTTPResponseBytes
 	if truncated {
-		data = data[:pluginapi.MaxHTTPResponseBytes]
+		data = data[:limits.MaxHTTPResponseBytes]
 	}
 	bodyText := string(data)
-	var bodyJSON json.RawMessage
-	if json.Valid(data) {
-		bodyJSON = json.RawMessage(data)
-	}
 	hdr := responseHeaders(resp.Header)
-	result := &pluginapi.HTTPJSONResult{Status: resp.StatusCode, Headers: hdr, BodyText: bodyText, BodyJSON: bodyJSON, Truncated: truncated}
-	packedResult := packHTTPResult(req.ID, result)
+	result := &pluginapi.HTTPJSONResult{Status: resp.StatusCode, Headers: hdr, BodyText: bodyText, Truncated: truncated}
 	entry["response"] = map[string]any{"status": resp.StatusCode, "headers": hdr, "body_text": bodyText, "truncated": truncated}
-	if packedResult.BodyJSON == nil && bodyJSON != nil {
-		entry["response_json_omitted_for_frame_limit"] = true
+	if capabilityResponseFrameSize(req.ID, result) > limits.MaxMessageBytes {
+		entry["response_transport_error"] = "capability response exceeds configured max_message_bytes"
+		return capError(req.ID, "limit", "upstream response cannot fit configured plugin transport frame"), entry
 	}
-	if len(packedResult.BodyText) != len(bodyText) {
-		entry["response_body_truncated_for_frame_limit"] = true
-	}
-	return pluginapi.CapabilityResponse{Type: "capability_response", ID: req.ID, OK: true, Result: packedResult}, entry
+	return pluginapi.CapabilityResponse{Type: "capability_response", ID: req.ID, OK: true, Result: result}, entry
 }
 
 func secretRefsFromValues(values map[string]string) []string {
