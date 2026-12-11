@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.8.1 - 2026-12-11
+
+外部插件 spawn 路径热修复；面向线上试运行环境发布，稳定性不做保障。本次提供宿主-only 包与 full 包；插件 artifact 与 v0.8.0 相同（`bbs-mainline` 1.0.2、`game-cn-mainline` 1.0.1），已部署 v0.8.0 full 包的管理员只需替换宿主。
+
+### Fixed
+
+- 修复默认 `MHY_PLUGIN_ROOT=./plus`（相对路径）下外部插件必败的问题：扫描在宿主进程内相对宿主 cwd 解析正常，但执行时子进程 cwd 被设为 /tmp 临时目录，`os/exec` 相对该目录解析相对可执行路径，导致 fork/exec 瞬间失败。该 bug 自插件化引入起即存在，使用默认相对插件根的部署中外部插件从未成功启动过；`LoadPackage` 现在统一返回绝对路径。已自行配置绝对路径 `MHY_PLUGIN_ROOT` 的部署不受影响。
+
+### Known limitations
+
+- 未做真实米哈游签到、真实扫码或真实 SMTP 投递验证；线上试运行不代表稳定性或生产可用性承诺。
+- 插件运行失败的诊断链缺陷（RuntimeError 未持久化、agent 日志 API 不暴露诊断）仍在修复中，本次不包含。
+- 自动 tag/release/CD 流水线仍未批准。
+
 ## v0.8.0 - 2026-12-11
 
 插件传输协议纠错与契约 v2 里程碑；面向线上试运行环境发布，稳定性不做保障。**本次为 full 里程碑发布**：同时提供宿主-only 包与 full 包，full 包携带 `bbs-mainline` 1.0.2 和 `game-cn-mainline` 1.0.1。
