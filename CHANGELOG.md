@@ -1,11 +1,19 @@
 # Changelog
 
-## Unreleased
+## v0.9.0 - 2026-12-11
+
+插件诊断链结构化修复；面向线上试运行环境发布，稳定性不做保障。本次提供宿主-only 包与 full 包；插件 artifact 与 v0.8.1 相同（`bbs-mainline` 1.0.2、`game-cn-mainline` 1.0.1），已部署 v0.8.x 的管理员只需替换宿主。数据库自动迁移至 schema v7。
 
 ### Added
 
 - 插件诊断链结构化修复（D-0029）：`run_plugin_debug` 持久化 `runtime_error` 失败详情（schema v7，写入前按账号秘密脱敏）；插件运行失败写一行脱敏日志到服务 stdout（journalctl 可见）；管理员 WebUI 运行详情醒目展示失败原因；诊断写入失败不再静默吞掉。
 - agent 日志接口新增可选类型 `plugin_diagnostics`：暴露 runtime_error/stderr 摘录等脱敏诊断子集，不含 transcript；需管理员在 token 上显式授权。
+
+### Known limitations
+
+- 未做真实米哈游签到、真实扫码或真实 SMTP 投递验证；线上试运行不代表稳定性或生产可用性承诺。
+- `plugin_diagnostics` 类型只对新创建的日志访问令牌可选授权；既有 token 不自动获得该类型。
+- 自动 tag/release/CD 流水线仍未批准。
 
 ## v0.8.1 - 2026-12-11
 
