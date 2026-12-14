@@ -97,13 +97,17 @@
 
 - 管理员创建/列表/撤销必须要求管理员 session；创建和撤销必须要求 CSRF。
 - token 明文只在创建响应出现；列表、审计和 agent 响应不得包含完整 token 或 token hash。
-- 有效期至少 1 小时；过期、撤销、未知 token 返回 401。
+- 有效期至少 1 小时；过期、撤销、未知 token 返回 401；自定义超过 24 小时的正整数有效期仍允许创建，不新增硬上限。
 - 一次性 token 第一次成功查询后次数用尽，第二次返回 401；不限次数 token 在有效期内可重复查询。
 - 未授权日志类型和超出授权日期范围返回 403，且不消耗使用次数。
-- `types` 支持逗号分隔多类型和 `all`；省略 `types` 时默认按 token 授权的全部类型处理，且不得放大到未授权类型；`limit` 限制在 1-500。
+- `types` 支持逗号分隔多类型和 `all`；省略 `types` 时默认按 token 授权的全部类型处理，且不得放大到未授权类型；常规类型 `limit` 限制在 1-500，包含 `plugin_debug_transcripts` 时显式 limit 限制在 1-20，未显式指定时默认降为 20。
+- `run_id` 只支持 run_records 与插件诊断/观测/transcript 类型，非法值或不支持类型返回 422 且不消耗次数。
 - 日期范围按调度时区转换为 UTC 边界，起止日期闭区间；边界前后的记录必须准确包含/排除。
-- agent 响应不得包含通知邮件 subject/body、扫码 ticket、二维码 URL、设备 ID、凭据明文/密文或完整日志 token。
-- 浏览器 smoke test 覆盖管理员登录、令牌表单控件、一次性令牌生成、首次/二次 agent 查询和列表状态更新。
+- 常规 agent 响应不得包含通知邮件 subject/body、扫码 ticket、二维码 URL、设备 ID、凭据明文/密文或完整日志 token。
+- `plugin_observations` 不输出设备 ID/fp/gt/challenge 原值、上游 body 原文或请求/响应头原文；`signin_evidence` 对预查未签→写成功→回读已签、已签 retcode、预查已签、1034/aigis、写拒绝、任务推断、无写尝试、多板块混合和证据不足给出保守分类。
+- `plugin_debug_transcripts` 只允许显式授权 token 查询；响应可保留上游 body、设备 ID/fp、gt/challenge 等原始协议字段，但 canary Cookie/SToken/LToken/ticket/凭据密文/完整日志 token 必须被 redacted，秘密引用占位符应保留以便判断注入形状。
+- 管理端“全部常规类型”不得自动勾选 `plugin_debug_transcripts`；该类型必须单独勾选，且创建后的使用说明应包含高风险提示。
+- 浏览器 smoke test 覆盖管理员登录、令牌表单控件、两种新增类型 checkbox、全部常规类型不误选 debug 类型、一次性令牌生成、首次/二次 agent 查询和列表状态更新；表单类流程必须真实提交并用生成 token 实际调用对应 agent API。
 
 ### 9. agent 服务发现文档与公告
 

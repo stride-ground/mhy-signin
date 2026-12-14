@@ -138,7 +138,7 @@ internal/guidance/registry.json（权威对照表，嵌入二进制）
   -> agent 使用 Authorization: Bearer 调 GET /api/agent/logs
   -> 服务端校验 hash、有效期、撤销状态、次数、类型范围和日期范围
   -> 原子递增 use_count，写审计
-  -> 按类型返回脱敏后的结构化运营记录
+  -> 按类型返回结构化运营记录、插件投影或显式授权的调试 transcript
 ```
 
 可委托类型与时间过滤列：
@@ -150,7 +150,9 @@ internal/guidance/registry.json（权威对照表，嵌入二进制）
 | `notification_events` | 通知投递记录 | `created_at` | 不输出邮件 subject/body |
 | `schedule_jobs` | 调度任务记录 | `scheduled_at` | 只输出调度状态和结果元数据 |
 | `login_sessions` | 扫码会话状态 | `created_at` | 不输出 ticket、二维码 URL、设备 ID、凭据密文/明文 |
-| `plugin_diagnostics` | 插件运行诊断 | `created_at` | 只输出 status/runtime_error/stderr_safe 摘录（写入前已按账号秘密脱敏）；transcript 及上游响应 body 不进入 agent 通道，仅限管理员 WebUI |
+| `plugin_diagnostics` | 插件运行诊断 | `created_at` | 只输出 status/runtime_error/stderr_safe 摘录；不含 transcript |
+| `plugin_observations` | 插件运维观测投影 | `created_at` | 查询时从 transcript 派生日志摘要、capability 摘要、设备/fp 存在性、挑战/任务白名单事实和 `signin_evidence`；不输出 body 原文、请求/响应头原文、设备 ID/fp/gt/challenge 原值 |
+| `plugin_debug_transcripts` | 插件原始调试 transcript | `created_at` | 高风险显式授权；返回已存储 transcript entries，可含上游 body、设备 ID/fp、gt/challenge 和账号相关内容/标识；凭据秘密仍 redacted；单次最多 20 条，推荐 `run_id` 精确查询 |
 
 接口契约要点：
 
@@ -161,9 +163,10 @@ Authorization: Bearer <token>
 
 - `types` 可为一个或多个逗号分隔类型；省略或 `types=all` 表示该 token 已授权的全部类型，而不是系统全部类型的强制放大。
 - `date_from`/`date_to` 必须同时提供或同时省略，格式 `YYYY-MM-DD`，起止日期均为闭区间；日期按服务调度时区转换为 UTC 查询边界。省略时使用 token 自身日期范围；token 若允许全部日期则不加日期过滤。
-- `limit` 默认 100，单类型最大 500。
+- `limit` 默认 100，单类型最大 500；包含 `plugin_debug_transcripts` 时显式 limit 最大 20，未显式指定时默认降为 20。
+- `run_id` 可选，仅适用于 `run_records`、`plugin_diagnostics`、`plugin_observations`、`plugin_debug_transcripts`，用于精确复查单个 run。
 - token 无对应类型或日期授权时返回 403；token 缺失、过期、撤销或次数用尽返回 401。
-- 查询成功前先原子消耗次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。审计只记录 token 前缀、类型、日期和 limit，不记录完整 token。
+- 查询成功前先原子消耗次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。审计只记录 token 前缀、类型、日期、limit 和 run_id，不记录完整 token。
 
 该功能不提供服务器 stdout/systemd journal 访问；这些进程日志没有进入 SQLite，不在当前数据流内。例外桥接：插件运行失败时宿主会写一行脱敏日志到 stdout（`插件运行失败 run=<id> kind=<kind> plugin=<id>@<version> runtime_error=<原因>`），使 journalctl 等进程日志层能直接定位失败原因，明细仍需经 SQLite 诊断行或管理员 WebUI 查询。
 

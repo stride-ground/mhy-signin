@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- agent 日志接口新增 `plugin_observations` 与 `plugin_debug_transcripts` 两种显式授权类型，并新增 `run_id` 精确查询参数（D-0031）。
+- `plugin_observations` 从既有插件 transcript 派生日常运维投影，包含插件日志摘要、capability 摘要、设备/fp 存在性、挑战/任务白名单事实和 `signin_evidence`；用于保守区分真实写通过、写被接受、已签假绿、验证码/风控、写拒绝和证据不足，不要求修改插件或重新执行签到。
+- `plugin_debug_transcripts` 面向管理员显式授权的开发排查 token，返回已存储 transcript 中除凭据秘密外的原始协议字段（可含上游 body、设备 ID/fp、gt/challenge）；包含该类型时单次最多返回 20 条。
+- 管理端日志令牌表单新增两种类型选项；“全部常规类型”不会自动勾选高风险调试 transcript。
+
+### Security
+
+- `plugin_debug_transcripts` 必须单独显式勾选，不随“全部常规类型”隐式授权；Cookie/SToken/LToken/ticket/云游戏 token/SMTP 密码/加密密钥/日志 token 等凭据秘密在输出前继续 redacted。既有 token 不自动获得新增类型。
+
 ## v0.10.0 - 2026-12-11
 
 管理端可观测性与文档定位修正；面向线上试运行环境发布，稳定性不做保障。本次只发布宿主-only 包，不重新发布插件或 full 包；插件 artifact 与 v0.9.1 相同（`bbs-mainline` 1.0.2、`game-cn-mainline` 1.0.1），已部署 v0.9.x 的管理员只需替换宿主（含 `static/`）。无数据库 schema 变化。

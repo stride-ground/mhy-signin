@@ -303,3 +303,20 @@
 - 替代方案：前端-only 拉取最近 N 条后本地筛选/分页——不是真正完整历史分页且浪费传输，未采用；归档用户继续混在日常表——违背用户日常管理目标，未采用；隐藏归档用户且不留入口——会削弱审计可见性，未采用；新增 schema 或改认证/权限模型——本需求不需要，未采用。
 - 影响：无数据库 schema 变化；不改变认证、CSRF、权限、签到执行、调度、插件、凭据或通知投递安全边界。实现中顺带修复静态 CSS 变量 `--line` 缺失、静态资源 cache-buster 过期以及手动日报按钮未提交 recipient 导致无法触发后端记录的问题。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
+
+### D-0031：agent 插件观测与显式高风险调试 transcript 双层授权
+
+- 状态：approved
+- 日期：2026-12-14
+- 批准证据：用户复盘上一轮 agent 只能要求管理员手工复制 WebUI transcript 的问题后，明确指出日常运维与开发 debug 是两种需求：风控/协议排查需要 agent 看到除凭据秘密外的原始回执，管理员应能显式配置 debug 权限 token；随后用户审核并“方案整体通过”，同时修正不得新增加 24 小时有效期硬门禁，token 有效期继续交由管理员按任务决定。
+- 关联变更：[CR-0002](changes/CR-0002.md)
+- 决策：
+  1. agent 日志接口新增 `plugin_observations` 类型，作为日常运维/实验归因投影：服务端从既有插件 transcript 派生插件日志摘要、capability 调用摘要、设备/fp 存在性、挑战/任务白名单事实和 `signin_evidence` 机器分类；不输出上游 body 原文、请求/响应头原文、设备 ID/fp 原值或 gt/challenge 原值。
+  2. agent 日志接口新增 `plugin_debug_transcripts` 类型，作为显式高风险开发调试授权：返回已存储 transcript 的原始 entries，可能包含上游原始 `body_text`、完整请求 path/query、设备 ID/fp、gt/challenge、挑战材料和账号相关内容/标识。Cookie、SToken、LToken、ticket、云游戏 token、SMTP 密码、加密密钥、日志 token 等凭据秘密仍不得输出；输出前继续做凭据形状/秘密材料 redaction。
+  3. `plugin_debug_transcripts` 必须作为独立类型由管理员单独勾选授权；管理端“全部常规类型”不得隐式包含该高风险类型。已显式包含该类型的 token 使用 `types=all` 时可以查询它。包含该类型时单次 `limit` 最大 20，未显式指定 `limit` 时默认降为 20，并支持 `run_id` 精确复查。
+  4. `GET /api/agent/logs` 新增可选 `run_id` 参数，适用于 `run_records`、`plugin_diagnostics`、`plugin_observations`、`plugin_debug_transcripts`，用于精确复查某个 run，避免拉取大量无关记录。
+  5. `signin_evidence` 用于区分真实写通过和已签假绿：`write_confirmed` 只授予“预查未签 → signIn retcode 0 → 回读已签”；`write_accepted` 表示写提交被接受但无完整回读；`already_signed`/`already_signed_inferred` 不得当作写通过；证据不足必须保守输出 `unknown`。该投影只读解析既有 transcript，不修改签到行为、插件契约、插件 artifact 或实验流量。
+  6. token 有效期规则维持 D-0021：1/2/12/24 小时只是默认选项，管理员仍可自定义更长的整小时数；本次不新增 24 小时硬上限。高风险 debug token 的有效期、次数、日期范围和类型组合由管理员按排查任务显式把控，泄露后应立即撤销。
+- 替代方案：只开放最小化投影——无法满足协议漂移/风控 debug 对原始回执的需要，未采用；直接把所有 transcript 无差别纳入既有 `plugin_diagnostics`——会 retroactively 扩大旧 token 权限且混淆日常/调试边界，未采用；只调大 `output_tail_safe`——仍无结构化证据且会扩大普通用户可见面，未采用；强制 24 小时上限——用户明确否决，未采用。
+- 影响：修订 D-0021 的泛化设备/原文边界、D-0029 与 PLUGIN_PLAN 中“transcript 不纳入 agent 日志令牌 API”的 v1 边界；raw transcript 仍不进邮件、不向普通用户展示，也不进入 `plugin_diagnostics`/`plugin_observations`，只能经管理员显式授权的 `plugin_debug_transcripts` token 读取。无数据库 schema 变化；既有短 token 不自动获得新增类型。公开 `/api/agent` 能力文档必须与实现同源更新。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。

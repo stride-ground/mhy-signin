@@ -73,13 +73,15 @@ func TestAgentDiscoveryJSONPublicAndComplete(t *testing.T) {
 		t.Fatalf("unexpected logs capability %#v", logs)
 	}
 	params, _ := logs["query_params"].([]any)
-	if len(params) < 3 {
+	if len(params) < 4 {
 		t.Fatalf("logs capability params incomplete %#v", params)
 	}
 	foundTypes := false
+	foundRunID := false
 	for _, item := range params {
 		param, _ := item.(map[string]any)
-		if strings.HasPrefix(param["name"].(string), "types") {
+		name := param["name"].(string)
+		if strings.HasPrefix(name, "types") {
 			foundTypes = true
 			if param["required"].(bool) {
 				t.Fatal("types param must be documented as optional")
@@ -87,10 +89,22 @@ func TestAgentDiscoveryJSONPublicAndComplete(t *testing.T) {
 			if def, _ := param["default"].(string); !strings.Contains(def, "全部类型") {
 				t.Fatalf("types default doc mismatch %#v", param)
 			}
+			description, _ := param["description"].(string)
+			for _, logType := range []string{"plugin_observations", "plugin_debug_transcripts"} {
+				if !strings.Contains(description, logType) {
+					t.Fatalf("types doc missing %s: %#v", logType, param)
+				}
+			}
+		}
+		if name == "run_id" {
+			foundRunID = true
 		}
 	}
 	if !foundTypes {
 		t.Fatal("types param not documented")
+	}
+	if !foundRunID {
+		t.Fatal("run_id param not documented")
 	}
 	errorsList, _ := logs["errors"].([]any)
 	if len(errorsList) == 0 {
@@ -103,6 +117,15 @@ func TestAgentDiscoveryJSONPublicAndComplete(t *testing.T) {
 	notes, _ := logs["notes"].([]any)
 	if len(notes) == 0 {
 		t.Fatal("logs capability notes missing")
+	}
+	notesText := ""
+	for _, item := range notes {
+		notesText += item.(string) + "\n"
+	}
+	for _, want := range []string{"plugin_observations", "plugin_debug_transcripts", "write_confirmed", "write_accepted", "already_signed", "unknown"} {
+		if !strings.Contains(notesText, want) {
+			t.Fatalf("logs notes missing %q: %s", want, notesText)
+		}
 	}
 
 	if matched, _ := regexp.MatchString(`mhyla_[A-Za-z0-9_-]{10,}`, string(body)); matched {

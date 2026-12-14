@@ -13,7 +13,7 @@ var ErrLogAccessTokenRevoked = errors.New("log access token revoked")
 var ErrLogAccessTokenExhausted = errors.New("log access token exhausted")
 var ErrLogAccessTokenInvalid = errors.New("log access token invalid")
 
-var LogAccessTypes = []string{"run_records", "audit_logs", "notification_events", "schedule_jobs", "login_sessions", "plugin_diagnostics"}
+var LogAccessTypes = []string{"run_records", "audit_logs", "notification_events", "schedule_jobs", "login_sessions", "plugin_diagnostics", "plugin_observations", "plugin_debug_transcripts"}
 
 func ValidLogAccessType(value string) bool {
 	for _, item := range LogAccessTypes {
@@ -197,7 +197,15 @@ func (db *DB) ListAuditLogsRange(limit int, fromUTC, toUTC string) ([]AuditLog, 
 }
 
 func (db *DB) ListRunRecordsRange(limit int, fromUTC, toUTC string) ([]RunRecord, error) {
+	return db.ListRunRecordsRangeForRun(limit, fromUTC, toUTC, 0)
+}
+
+func (db *DB) ListRunRecordsRangeForRun(limit int, fromUTC, toUTC string, runID int64) ([]RunRecord, error) {
 	where, args := timeRangeFilter("started_at", fromUTC, toUTC)
+	if runID > 0 {
+		where += " AND id=?"
+		args = append(args, runID)
+	}
 	args = append(args, logLimit(limit))
 	rows, err := db.Query("SELECT "+runCols+" FROM run_records WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
 	if err != nil {
@@ -281,7 +289,15 @@ func (db *DB) ListLoginSessionsRange(limit int, fromUTC, toUTC string) ([]LoginS
 }
 
 func (db *DB) ListRunPluginDebugRange(limit int, fromUTC, toUTC string) ([]RunPluginDebug, error) {
+	return db.ListRunPluginDebugRangeForRun(limit, fromUTC, toUTC, 0)
+}
+
+func (db *DB) ListRunPluginDebugRangeForRun(limit int, fromUTC, toUTC string, runID int64) ([]RunPluginDebug, error) {
 	where, args := timeRangeFilter("created_at", fromUTC, toUTC)
+	if runID > 0 {
+		where += " AND run_id=?"
+		args = append(args, runID)
+	}
 	args = append(args, logLimit(limit))
 	rows, err := db.Query("SELECT id,run_id,kind,plugin_id,version,sha256,status,runtime_error,transcript_json,stderr_safe,created_at FROM run_plugin_debug WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
 	if err != nil {

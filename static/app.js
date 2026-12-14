@@ -1051,16 +1051,22 @@ const LOG_TYPE_LABELS = {
   schedule_jobs: '调度任务',
   login_sessions: '扫码会话',
   plugin_diagnostics: '插件诊断',
+  plugin_observations: '插件运维观测',
+  plugin_debug_transcripts: '插件调试 transcript',
 };
 
 function selectedLogTypes() {
   return Array.from(document.querySelectorAll('.logTypeItem:checked')).map((input) => input.value);
 }
 
+function regularLogTypeInputs() {
+  return Array.from(document.querySelectorAll('.logTypeItem')).filter((input) => input.value !== 'plugin_debug_transcripts');
+}
+
 function syncLogTypeAllState() {
   const all = $('logTypeAll');
   if (!all) return;
-  const items = Array.from(document.querySelectorAll('.logTypeItem'));
+  const items = regularLogTypeInputs();
   all.checked = items.length > 0 && items.every((input) => input.checked);
 }
 
@@ -1157,6 +1163,7 @@ function buildLogTokenBriefing(created) {
     '4. 安全规则：',
     '   - 令牌是秘密，只能放在 Authorization: Bearer 请求头中，不得放入 URL、日志、截图、issue 或 PR；',
     '   - 仅在 HTTPS 上使用；',
+    ...((created.log_types || []).includes('plugin_debug_transcripts') ? ['   - 本令牌包含高风险插件调试 transcript 权限：上游原始回执、设备标识和挑战材料可见；只允许交给当前开发排查所需的受信任 agent。'] : []),
     '   - 令牌过期、被撤销或次数用尽后接口返回 401，请联系管理员重新申请。',
   ].join('\n');
 }
@@ -1647,7 +1654,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if ($('logTokenExpirePreset')) $('logTokenExpirePreset').addEventListener('change', updateLogTokenControls);
   if ($('logTokenDateMode')) $('logTokenDateMode').addEventListener('change', updateLogTokenControls);
   if ($('logTypeAll')) $('logTypeAll').addEventListener('change', () => {
-    document.querySelectorAll('.logTypeItem').forEach((input) => { input.checked = $('logTypeAll').checked; });
+    regularLogTypeInputs().forEach((input) => { input.checked = $('logTypeAll').checked; });
   });
   document.querySelectorAll('.logTypeItem').forEach((input) => input.addEventListener('change', syncLogTypeAllState));
   if ($('copyLogToken')) $('copyLogToken').addEventListener('click', copyCreatedLogToken);
