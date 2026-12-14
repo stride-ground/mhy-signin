@@ -291,21 +291,28 @@ func loginSessionLogOut(row store.LoginSession) map[string]any {
 	return map[string]any{"id": row.ID, "flow": row.Flow, "status": row.Status, "display_name": row.DisplayName, "created_by": row.CreatedBy, "bind_account_id": nullableInt64(row.BindAccountID), "result_account_id": nullableInt64(row.ResultAccountID), "error_message_safe": nullable(row.ErrorMessageSafe), "created_at": row.CreatedAt, "expires_at": nullable(row.ExpiresAt)}
 }
 
-// pluginDiagnosticLogOut 只暴露脱敏诊断子集：runtime_error 与 stderr 摘录
-// 在写入前已对账号秘密脱敏；transcript（含上游响应 body）不进入 agent 通道，
-// 仍仅限管理员 WebUI。
+// pluginDiagnosticLogOut 只暴露 runtime_error 与 stderr 摘录等窄诊断子集；
+// raw transcript 由单独的 plugin_debug_transcripts 高风险显式授权类型提供，凭据秘密仍在输出前脱敏。
 func pluginDiagnosticLogOut(row store.RunPluginDebug) map[string]any {
 	return map[string]any{"id": row.ID, "run_id": row.RunID, "kind": row.Kind, "plugin_id": row.PluginID, "version": row.Version, "sha256": row.SHA256, "status": row.Status, "runtime_error": nullable(row.RuntimeError), "stderr_safe": nullable(row.StderrSafe), "created_at": row.CreatedAt}
 }
 
-func (s *Server) queryAuthorizedLogs(token store.LogAccessToken, types []string, fromUTC, toUTC string, limit int) (map[string]any, error) {
+func logTypeSupportsRunID(value string) bool {
+	switch value {
+	case "run_records", "plugin_diagnostics", "plugin_observations", "plugin_debug_transcripts":
+		return true
+	}
+	return false
+}
+
+func (s *Server) queryAuthorizedLogs(token store.LogAccessToken, types []string, fromUTC, toUTC string, limit int, runID int64) (map[string]any, error) {
 	results := map[string]any{}
 	names := s.accountDisplayNames()
 	for _, logType := range types {
 		items := []map[string]any{}
 		switch logType {
 		case "run_records":
-			rows, err := s.db.ListRunRecordsRange(limit, fromUTC, toUTC)
+			rows, err := s.db.ListRunRecordsRangeForRun(limit, fromUTC, toUTC, runID)
 			if err != nil {
 				return nil, err
 			}
@@ -345,12 +352,28 @@ func (s *Server) queryAuthorizedLogs(token store.LogAccessToken, types []string,
 				items = append(items, loginSessionLogOut(row))
 			}
 		case "plugin_diagnostics":
-			rows, err := s.db.ListRunPluginDebugRange(limit, fromUTC, toUTC)
+			rows, err := s.db.ListRunPluginDebugRangeForRun(limit, fromUTC, toUTC, runID)
 			if err != nil {
 				return nil, err
 			}
 			for _, row := range rows {
 				items = append(items, pluginDiagnosticLogOut(row))
+			}
+		case "plugin_observations":
+			rows, err := s.db.ListRunPluginDebugRangeForRun(limit, fromUTC, toUTC, runID)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				items = append(items, pluginObservationLogOut(row))
+			}
+		case "plugin_debug_transcripts":
+			rows, err := s.db.ListRunPluginDebugRangeForRun(limit, fromUTC, toUTC, runID)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				items = append(items, pluginDebugTranscriptLogOut(row))
 			}
 		}
 		results[logType] = map[string]any{"count": len(items), "items": items}
@@ -385,7 +408,9 @@ func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := 100
+	limitExplicit := false
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		limitExplicit = true
 		parsed, convErr := strconv.Atoi(raw)
 		if convErr != nil || parsed < 1 || parsed > 500 {
 			writeError(w, 422, "limit 必须在 1-500 之间")
@@ -393,18 +418,48 @@ func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
+	runID := int64(0)
+	if raw := strings.TrimSpace(r.URL.Query().Get("run_id")); raw != "" {
+		parsed, convErr := strconv.ParseInt(raw, 10, 64)
+		if convErr != nil || parsed < 1 {
+			writeError(w, 422, "run_id 必须是正整数")
+			return
+		}
+		runID = parsed
+		for _, logType := range types {
+			if !logTypeSupportsRunID(logType) {
+				writeError(w, 422, "run_id 只支持 run_records 与插件诊断/观测类日志")
+				return
+			}
+		}
+	}
+	hasDebugTranscripts := false
+	for _, logType := range types {
+		if logType == "plugin_debug_transcripts" {
+			hasDebugTranscripts = true
+			break
+		}
+	}
+	if hasDebugTranscripts && limit > 20 {
+		if !limitExplicit {
+			limit = 20
+		} else {
+			writeError(w, 422, "包含 plugin_debug_transcripts 时 limit 必须在 1-20 之间；建议用 run_id 精确查询")
+			return
+		}
+	}
 	token, err = s.db.ConsumeLogAccessToken(sec.HashLogAccessToken(plain), auth.ClientIP(r))
 	if err != nil {
 		writeError(w, 401, "token 无效或已失效")
 		return
 	}
 	fromUTC, toUTC := s.logDatesUTC(from, to)
-	results, err := s.queryAuthorizedLogs(token, types, fromUTC, toUTC, limit)
+	results, err := s.queryAuthorizedLogs(token, types, fromUTC, toUTC, limit, runID)
 	if err != nil {
 		writeError(w, 500, "日志查询失败")
 		return
 	}
-	detail := map[string]any{"types": types, "date_from": from, "date_to": to, "limit": limit}
+	detail := map[string]any{"types": types, "date_from": from, "date_to": to, "limit": limit, "run_id": runID}
 	encodedDetail, _ := json.Marshal(detail)
 	_ = s.db.Audit("agent:"+token.TokenPrefix, "log_access.query", "log_access_token", fmtInt(token.ID), auth.ClientIP(r), string(encodedDetail))
 	writeJSON(w, 200, map[string]any{
@@ -413,6 +468,7 @@ func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request) {
 		"date_from":    nullable(from),
 		"date_to":      nullable(to),
 		"limit":        limit,
+		"run_id":       nullableInt64(runID),
 		"token": map[string]any{
 			"id":           token.ID,
 			"name":         token.Name,
@@ -428,35 +484,44 @@ func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) logsQueryCapability() agentCapability {
+	typeList := strings.Join(store.LogAccessTypes, "、")
 	return agentCapability{
 		ID:      "logs.query",
 		Name:    "只读日志查询",
-		Summary: "在 token 授权范围内只读查询结构化运营日志：签到运行记录、用户行为审计、通知发送记录、调度任务记录、脱敏扫码会话状态、插件运行诊断。",
+		Summary: "在 token 授权范围内只读查询结构化运营日志、插件运维投影和显式授权的插件调试 transcript。",
 		Method:  http.MethodGet,
 		Path:    "/api/agent/logs",
 		Auth:    "bearer_token",
 		Params: []agentParamDoc{
-			{Name: "types", Required: false, Default: "该 token 授权的全部类型", Description: "逗号分隔的日志类型列表；all 与省略等价。可选值：run_records、audit_logs、notification_events、schedule_jobs、login_sessions、plugin_diagnostics。包含未知类型或超出 token 授权范围的类型时整个请求返回 403，不消耗使用次数。"},
+			{Name: "types", Required: false, Default: "该 token 授权的全部类型", Description: "逗号分隔的日志类型列表；all 与省略等价。可选值：" + typeList + "。包含未知类型或超出 token 授权范围的类型时整个请求返回 403，不消耗使用次数。"},
 			{Name: "date_from / date_to", Required: false, Default: "token 自身的日期范围；token 允许全部日期时不过滤", Description: "必须同时提供或同时省略，格式 YYYY-MM-DD，起止日期均为闭区间，按服务调度时区解释。请求范围超出 token 授权日期范围返回 403，不消耗使用次数。"},
-			{Name: "limit", Required: false, Default: "100", Description: "每种日志类型最多返回的条数，必须介于 1-500；超出范围返回 422，不消耗使用次数。"},
+			{Name: "run_id", Required: false, Default: "不按 run 过滤", Description: "正整数 run id；只支持 run_records、plugin_diagnostics、plugin_observations、plugin_debug_transcripts。用于精确复查某个 run 的写证据或调试 transcript。"},
+			{Name: "limit", Required: false, Default: "100；包含 plugin_debug_transcripts 且未显式指定时为 20", Description: "每种日志类型最多返回的条数，通常必须介于 1-500；包含 plugin_debug_transcripts 时显式 limit 必须在 1-20 之间，避免单次返回过多大 transcript。"},
 		},
-		Success: agentSuccessDoc{Status: 200, Shape: "{generated_at, timezone, date_from, date_to, limit, token:{id,name,token_prefix,expires_at,usage_limit,unlimited,use_count,log_types}, results:{<type>:{count, items}}}"},
+		Success: agentSuccessDoc{Status: 200, Shape: "{generated_at, timezone, date_from, date_to, limit, run_id, token:{id,name,token_prefix,expires_at,usage_limit,unlimited,use_count,log_types}, results:{<type>:{count, items}}}"},
 		Errors: []agentErrorDoc{
 			{Status: 401, When: "缺少 Bearer token，或 token 无效、过期、已撤销、使用次数已用尽"},
 			{Status: 403, When: "请求日志类型未知或超出 token 授权范围，或日期范围无效/超出 token 授权范围"},
-			{Status: 422, When: "limit 不在 1-500 之间"},
+			{Status: 422, When: "limit/run_id 参数非法，或 run_id 用于不支持的日志类型"},
 			{Status: 405, When: "使用了非 GET 方法"},
 		},
 		Examples: []agentExampleDoc{
-			{Title: "查询授权范围内全部类型的最近 100 条", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs\""},
-			{Title: "只查签到运行记录并指定日期范围", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=run_records&date_from=2026-12-01&date_to=2026-12-09&limit=200\""},
+			{Title: "查询授权范围内全部类型的最近记录", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs\""},
+			{Title: "查询某天签到运行与插件观测投影", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=run_records,plugin_observations&date_from=2026-12-13&date_to=2026-12-13&limit=100\""},
+			{Title: "精确复查一个 run 的原始插件调试 transcript", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=plugin_debug_transcripts&run_id=84\""},
 		},
 		Notes: []string{
 			"参数校验通过后、执行查询前会先原子消耗一次使用次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。请先确认参数合法再发起请求。",
-			"一次性 token（usage_limit=1）只能成功查询一次；建议省略 types 一次拿全授权范围，避免浪费次数。",
-			"响应只包含脱敏后的结构化记录；凭据明文/密文、通知邮件正文、扫码 ticket/二维码、设备 ID 不会出现在响应中，不要尝试索取。",
+			"一次性 token（usage_limit=1）只能成功查询一次；日常查询建议省略 types 一次拿全授权范围，包含 plugin_debug_transcripts 时优先用 run_id 精确复查，避免浪费次数。",
 			"该接口只覆盖 SQLite 中的结构化运营记录，不包含服务器 stdout/systemd journal。",
-			"plugin_diagnostics 按运行暴露插件诊断子集：status、runtime_error（宿主侧失败直接原因，如 start plugin/plugin exited without result/write capability response 等）、stderr_safe 摘录；均已在写入前脱敏。transcript 中的上游响应 body 不进入 agent 通道，仅限管理员 WebUI。排查插件失败时应优先用 run_records 定位失败 run，再用 plugin_diagnostics 按时间范围取对应诊断。",
+			"plugin_diagnostics 按运行暴露插件诊断子集：status、runtime_error、stderr_safe 摘录；不含 transcript。",
+			"plugin_observations 是日常运维/归因投影：从 transcript 派生插件日志、capability 摘要、device/fp 存在性、challenge/mission 白名单事实和 signin_evidence；不包含上游 body 原文、请求/响应头原文、设备 ID/fp 原值或 gt/challenge 原值。",
+			"plugin_observations.items[] 形状：{id,run_id,kind,plugin_id,version,sha256,status,created_at,projector_version,transcript:{present,parse_error,truncated_entries,entry_count},logs[],logs_truncated,capability_calls[],device_observations,signin_evidence,challenge_observations?,mission_observations?}。logs 最多 80 条/8000 rune。",
+			"capability_calls[] 只保留 method/host/path/有限 query(gids,forum_id)/http_status/retcode/message/error/aigis_header_present/device_id_present/device_id_shape/device_fp_present/truncated/facts，不保留完整 URL query、headers 或 body。",
+			"plugin_debug_transcripts 是管理员显式授权的高风险开发调试类型：返回已存储 transcript 原始 entries，可能包含上游 body、设备 ID/fp、gt/challenge 和账号相关内容；Cookie/SToken/LToken/ticket/云游戏 token 等凭据秘密仍会在输出前 redacted；不含秘密值的 {{$secret:...}} 引用占位符会保留以便判断注入形状。items[] 形状：{id,run_id,kind,plugin_id,version,sha256,status,runtime_error,stderr_safe,created_at,transcript_bytes,transcript}.",
+			"signin_evidence.overall 枚举：write_confirmed=预查未签→signIn retcode 0→回读已签；write_accepted=signIn retcode 0 但无完整回读；already_signed=预查已签或 retcode 1008；already_signed_inferred=任务状态间接推断已签；captcha=1034/aigis/403/429 证据；no_write_attempt=未提交写；write_rejected=其他 retcode 拒绝；credential_expired=retcode -100 凭据失效；mixed=多板块混合；unknown=证据不足或证据矛盾；not_applicable=非 bbs kind。",
+			"signin_evidence.forums[] 按 gids 给出 classification/confidence/write_attempt_count/evidence{precheck_is_signed,signin_retcode,readback_is_signed,signin_call_seq}；confidence 表示投影证据强度，不代表米哈游服务端保证。",
+			"判断真假绿时不要把 run.status=success 当作写通过证据；优先使用 signin_evidence，再用 plugin_debug_transcripts 复核异常或 unknown 样本。",
 			"插件运行失败同时会写一行脱敏日志到服务 stdout（journalctl 可见），格式：插件运行失败 run=<id> kind=<kind> plugin=<id>@<version> runtime_error=<原因>。",
 		},
 		handler: s.agentLogs,

@@ -106,3 +106,42 @@ func TestLogAccessSchemaCreated(t *testing.T) {
 		t.Fatalf("schema_version=%q", version)
 	}
 }
+
+func TestRunScopedLogQueries(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	account, err := db.CreateAccount(Account{DisplayName: "run-filter", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run1, err := db.CreateRun(account.ID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run2, err := db.CreateRun(account.ID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range []RunRecord{run1, run2} {
+		if err := db.InsertRunPluginDebug(RunPluginDebug{RunID: run.ID, Kind: "bbs", PluginID: "bbs-mainline", Status: "success", TranscriptJSON: `{"entries":[]}`}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs, err := db.ListRunRecordsRangeForRun(10, "", "", run1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || runs[0].ID != run1.ID {
+		t.Fatalf("run records filter=%#v", runs)
+	}
+	debugRows, err := db.ListRunPluginDebugRangeForRun(10, "", "", run2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(debugRows) != 1 || debugRows[0].RunID != run2.ID {
+		t.Fatalf("plugin debug filter=%#v", debugRows)
+	}
+}

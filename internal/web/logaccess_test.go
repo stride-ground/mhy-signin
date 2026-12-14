@@ -211,6 +211,11 @@ func TestAdminLogAccessTokenRequiresCSRFAndValidation(t *testing.T) {
 	if status != 422 {
 		t.Fatalf("zero expiry got %d %#v", status, out)
 	}
+	payload["expires_in_hours"] = 72
+	status, out = createLogAccessToken(t, ts.URL, cookie, csrf, payload)
+	if status != 201 {
+		t.Fatalf("custom expiry over 24h should remain administrator-controlled, got %d %#v", status, out)
+	}
 	payload["expires_in_hours"] = 1
 	payload["log_types"] = []string{"unknown"}
 	status, out = createLogAccessToken(t, ts.URL, cookie, csrf, payload)

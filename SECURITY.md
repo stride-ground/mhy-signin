@@ -48,9 +48,10 @@
 - 日志访问令牌明文等价于受限日志读取能力，必须按秘密信息处理；不得放入 URL、issue/PR、截图、commit message、公开日志或不受信任的 agent 上下文。
 - 服务端只保存 token 的 SHA-256 哈希和短前缀；完整明文只在创建响应和创建后的管理员页面中出现一次，刷新或再次进入后不可恢复。
 - 生产环境只能通过 HTTPS 以 `Authorization: Bearer` 使用 token；不得把 token 作为 query parameter、cookie 或表单字段传输。
-- 签发时应按任务选择最小日志类型、最小日期范围、最短可用有效期和一次性/不限次数模式；通用“全部类型 + 全部日期 + 不限次数”只适合短时排障。
+- 签发时应按任务选择最小日志类型、最小日期范围、最短可用有效期和一次性/不限次数模式；自定义有效期没有硬编码上限，管理员对高风险授权的持续时间和撤销时机负责。通用“全部常规类型 + 全部日期 + 不限次数”只适合明确需要的排障。
 - agent 日志接口不提供写操作，但会记录使用次数、最近使用 IP 并写审计；管理员发现误发或泄露后应立即在 WebUI 撤销对应 token。
-- agent 响应不得包含通知邮件 subject/body、扫码 ticket、二维码 URL、设备 ID、Cookie/SToken/Token/SMTP 密码或任何凭据密文/明文。
+- 常规 agent 响应不得包含通知邮件 subject/body、扫码 ticket、二维码 URL、设备 ID、Cookie/SToken/Token/SMTP 密码或任何凭据密文/明文；`plugin_observations` 只提供投影事实和哈希，不提供设备 ID/fp/gt/challenge 原值或上游 body 原文。
+- `plugin_debug_transcripts` 是管理员单独显式授权的高风险调试类型，可包含 transcript 中除凭据秘密外的原始协议字段（包括上游 body、设备 ID/fp、gt/challenge、挑战材料和账号相关内容/标识）；Cookie/SToken/LToken/ticket/云游戏 token/SMTP 密码/加密密钥/日志 token 等凭据秘密仍不得输出。该类型必须单独勾选，不随“全部常规类型”自动授权；不含秘密值的秘密引用占位符可为判断注入形状而保留。
 
 ## agent 发现文档与公告边界
 

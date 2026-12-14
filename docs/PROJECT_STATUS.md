@@ -25,6 +25,16 @@
 
 ## 验证快照
 
+分支 `feat/agent-log-debug-access` 验证观察（2026-12-14 12:31 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已实现 D-0031/CR-0002：agent 日志接口新增 `plugin_observations` 日常运维投影与 `plugin_debug_transcripts` 显式高风险调试类型；`run_id` 精确查询；`signin_evidence` 查询时从既有 transcript 保守区分真实写通过、写被接受、已签假绿、验证码/风控、写拒绝、凭据失效、混合和证据不足/矛盾；不修改签到行为、插件契约、插件 artifact 或实验流量，无数据库 schema 变化，既有 token 不自动获得新类型。
+- 管理端令牌 UI 新增两种类型；“全部常规类型”不包含 debug transcript，高风险说明、创建后使用说明和 token scope 标签均已覆盖。token 有效期维持管理员自定义正整数小时，不新增 24 小时硬上限，并有超过 24 小时仍可创建的回归测试。
+- 自动化覆盖包括真绿/假绿分类矩阵、retcode 1008 + 已签回读、retcode 0 + 未签回读冲突、credential expired、mixed/write_rejected、malformed/non-bbs transcript、未授权 403、run_id/limit 422 且不消耗一次性 token、debug 默认 20 条上限、设备/fp/gt/challenge 与账号标识在 operational projection 中不泄漏、debug transcript 保留原始协议字段、Cookie/SToken/LToken/ticket/通用 token 形字段/password 等凭据 secret 不泄漏、精确秘密占位符和复合 Cookie 形状保留。
+- 最终核心验证通过：`gofmt -l .` 无输出、`go test ./...`、`go vet ./...`、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin`（临时产物已删除）、`node --check static/app.js`、`git diff --check`。
+- 最终文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main`、`check_plugin_versions.py`；Windows console 中部分中文输出显示为乱码，但退出码为 0。
+- 受控浏览器 smoke（headless Edge CDP、独立/fake SQLite、假 Fernet key、假账号/假 transcript、无真实米哈游流量）21/21 通过：管理员登录、checkbox/高风险警示、全部常规类型不误选 debug、真实创建 debug token、token 列表、run_id 精确查询、write_confirmed/high、operational 原值/账号标识不泄漏但存在性事实可见、debug 原始协议字段/秘密占位符保留、authorization 不泄漏、limit>20 为 422、公开 agent 文档、未授权 403、页面无 console.error。该 smoke 后静态 UI 未再变化；后续 Go 分类/redaction refinement 由上述最终 `go test ./...` 覆盖。
+- 未连接真实米哈游服务器，未做真实签到，也未用生产历史 transcript 校准投影；部署后如需复核，应由管理员显式签发窄范围 debug token 抽查。输出层 redaction 依赖凭据 key 名单、形状规则和 transcript 构造/落库脱敏的复合边界，不能数学证明未来上游或插件不会出现未知秘密字段。
+
 分支 `feat/admin-ui-polish` 验证观察（2026-12-11 23:20 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - 已实现 D-0030：管理端审计/通知查询 API 的服务端筛选、分页和总数响应头；通知记录账号展示名填充；测试邮件/手动日报成功或失败尝试写入 `notification_events`；README 项目定位重写；管理页用户操作菜单、归档用户折叠只读入口、锚点导航、审计/通知默认当天与全部历史分页 UI；`--line` 与静态资源 cache-buster 修正。无数据库 schema 变化。
