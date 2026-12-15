@@ -25,6 +25,13 @@
 
 ## 验证快照
 
+分支 `research/captcha-solver` 验证观察（2026-12-15 21:40 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已形成专题研报 `docs/research/2026-12-15-captcha-solver.md`，并在 `docs/RESEARCH.md` 增加结论索引；本分支只做文档调研，不改变已批准产品范围、插件契约、签到行为、通知语义或安全边界。
+- 研报结论：公开生态确有米游社验证码签到/过码实现；当前验证码风控仍存在但非全账号全时段必弹；商业 solver 单次现金成本通常较低；本项目生产级接入的硬约束是 PLUGIN_CONTRACT v2 明确排除 solver、缺少 solver key 秘密模型和宿主侧能力设计。是否调整“不做验证码 provider/打码服务”仍需用户显式决策。
+- 文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main`、`git diff --check`；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- 未运行 Go 测试或浏览器 smoke，因为本分支不改 Go 代码、前端或运行逻辑；未连接真实米哈游服务器，未创建/调用真实打码服务账号，报告中的价格、题型支持和成功率均只是公开资料快照。
+
 分支 `feat/agent-log-debug-access` 验证观察（2026-12-14 12:31 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - 已实现 D-0031/CR-0002：agent 日志接口新增 `plugin_observations` 日常运维投影与 `plugin_debug_transcripts` 显式高风险调试类型；`run_id` 精确查询；`signin_evidence` 查询时从既有 transcript 保守区分真实写通过、写被接受、已签假绿、验证码/风控、写拒绝、凭据失效、混合和证据不足/矛盾；不修改签到行为、插件契约、插件 artifact 或实验流量，无数据库 schema 变化，既有 token 不自动获得新类型。
