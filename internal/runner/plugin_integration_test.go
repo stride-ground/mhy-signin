@@ -134,7 +134,7 @@ func buildPluginPackage(t *testing.T, root, kind, sourceDir, pluginID, version s
 }
 
 func buildGameReferencePackage(t *testing.T, root string) *pluginhost.Package {
-	return buildPluginPackage(t, root, "game.cn", "game-cn-mainline", "game-cn-mainline", "1.0.1")
+	return buildPluginPackage(t, root, "game.cn", "game-cn-mainline", "game-cn-mainline", "1.0.2")
 }
 
 func TestExternalBBSPluginExecutionPersistsImplAndDebug(t *testing.T) {

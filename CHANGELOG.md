@@ -2,7 +2,7 @@
 
 ## Unreleased（research/captcha-solver 分支，CR-0003）
 
-BBS 社区签到硬 1034 的人机协作验证码恢复。数据库 schema 升级为 v8（新增 `captcha_recoveries` 表，`notification_settings` 新增 `public_base_url`）。`bbs-mainline` 插件升级为 1.1.0（契约加法演进，见 PLUGIN_CONTRACT §6.6）。
+BBS 社区签到硬 1034 的人机协作验证码恢复。数据库 schema 升级为 v8（新增 `captcha_recoveries` 表，`notification_settings` 新增 `public_base_url`）。`bbs-mainline` 插件升级为 1.1.0（契约加法演进，见 PLUGIN_CONTRACT §6.6）；`game-cn-mainline` 因共享 `pluginapi` ABI 变化同步提升为 1.0.2（无行为变化）。
 
 ### Added
 
