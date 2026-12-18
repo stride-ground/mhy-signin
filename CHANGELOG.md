@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased（research/captcha-solver 分支，CR-0003）
+
+BBS 社区签到硬 1034 的人机协作验证码恢复。数据库 schema 升级为 v8（新增 `captcha_recoveries` 表，`notification_settings` 新增 `public_base_url`）。`bbs-mainline` 插件升级为 1.1.0（契约加法演进，见 PLUGIN_CONTRACT §6.6）。
+
+### Added
+
+- 验证码恢复邮件链路：captcha 通知邮件携带一次性恢复链接（fragment 密钥、24h 有效、发送时才生成明文），用户免密进入专属恢复页完成 Geetest 真人验证，服务端两阶段非阻塞完成签到恢复；恢复会话 2 小时、窄权限、误刷新/误关闭可在同一浏览器继续。
+- 恢复页面 `/recover/<id>`：Geetest v3 组件集成、v4 形态检测与保守降级、挑战刷新（最多 3 次）、验证提交、状态轮询、重发邮件入口（邮件只发往注册邮箱，最多 3 次）。
+- 恢复执行：builtin 与 bbs-mainline 插件均实现两阶段协议（重试 signIn -> 1034 才创建挑战；verifyVerification + x-rpc-challenge 重试 + readback 归因）；写入证据分级 `write_accepted`/`write_confirmed`。
+- 管理端通知设置新增 `public_base_url` 配置项；未配置时通知邮件不含恢复链接。
+- 操作指引：captcha 场景文案优先引导恢复链接，保留官方 App 手动验证兜底。
+
+### Security
+
+- bootstrap 密钥一次性、至少 128 bit、服务端只存哈希、兑换即作废、10 次失败尝试后作废；恢复会话为 `HttpOnly; Secure; SameSite=Lax` 窄权限 cookie，不进入正常 WebUI 会话体系，不能访问任何账号管理或凭据接口。
+- 验证材料（validate/seccode 等）按秘密级脱敏：终态即清除，不落 run 日志、邮件、审计或 API 响应；浏览器任何时刻不接触 Cookie/SToken。
+- 恢复页 CSP 限定 Geetest 必需源、禁止 iframe 嵌入；兑换/启动/提交/重发全部限流并写审计。
+
+### Known limitations
+
+- Geetest v4 形态（`captcha_id` 无 `gt` 响应）当前保守失败并引导官方 App；v4 链路未验证前不猜测实现。
+- 未连接真实米哈游环境验证；混合链路（服务端业务请求 + 用户浏览器真人验证）的实际风控通过率需试点观察，不承诺降低风控。
+- 仅限 BBS 社区签到硬 1034；游戏签到验证码与其他场景不在范围内。
+- solver/打码集成与 `direct_network` 仍是明确非目标。
+
 ## v0.11.0 - 2026-12-14
 
 agent 日志观测与显式调试授权增强；面向线上试运行环境发布，稳定性不做保障。本次只发布宿主-only 包，不重新发布插件或 full 包；插件 artifact 与 v0.10.0 相同（`bbs-mainline` 1.0.2、`game-cn-mainline` 1.0.1），已部署 v0.10.0 的管理员只需替换宿主（含 `static/`）。无数据库 schema 变化。

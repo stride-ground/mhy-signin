@@ -17,19 +17,20 @@ import (
 )
 
 type Server struct {
-	cfg       config.Config
-	db        *store.DB
-	box       *sec.SecretBox
-	auth      *auth.Manager
-	runner    *runner.Manager
-	scheduler *sched.Scheduler
-	qr        *qrlogin.Client
-	mux       *http.ServeMux
-	agentCaps []agentCapability
+	cfg             config.Config
+	db              *store.DB
+	box             *sec.SecretBox
+	auth            *auth.Manager
+	runner          *runner.Manager
+	scheduler       *sched.Scheduler
+	qr              *qrlogin.Client
+	mux             *http.ServeMux
+	agentCaps       []agentCapability
+	recoveryLimiter *recoveryRateLimiter
 }
 
 func NewServer(cfg config.Config, db *store.DB, box *sec.SecretBox, authm *auth.Manager, rm *runner.Manager, sc *sched.Scheduler) *Server {
-	s := &Server{cfg: cfg, db: db, box: box, auth: authm, runner: rm, scheduler: sc, qr: qrlogin.NewClient(), mux: http.NewServeMux()}
+	s := &Server{cfg: cfg, db: db, box: box, auth: authm, runner: rm, scheduler: sc, qr: qrlogin.NewClient(), mux: http.NewServeMux(), recoveryLimiter: newRecoveryRateLimiter()}
 	s.routes()
 	return s
 }

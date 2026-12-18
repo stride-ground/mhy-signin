@@ -46,6 +46,35 @@ func validateResult(raw map[string]json.RawMessage, msg *pluginapi.ResultMessage
 			return "invalid task reason_code"
 		}
 	}
+	if msg.Interaction != nil {
+		if msg.Interaction.Kind != "geetest" {
+			return "invalid interaction kind"
+		}
+		if msg.Interaction.Version != "v3" && msg.Interaction.Version != "v4" {
+			return "invalid interaction version"
+		}
+		if len(msg.Interaction.Challenge) == 0 {
+			return "interaction challenge missing"
+		}
+		payload, err := json.Marshal(msg.Interaction.Challenge)
+		if err != nil || len(payload) > pluginapi.MaxInteractionBytes {
+			return "interaction challenge invalid or too large"
+		}
+		for key, value := range msg.Interaction.Challenge {
+			if !deviceKeyPattern.MatchString(key) {
+				return "interaction challenge key invalid"
+			}
+			if _, ok := value.(string); !ok {
+				return "interaction challenge value must be string"
+			}
+		}
+		if msg.Status != "captcha" {
+			return "interaction requires captcha status"
+		}
+	}
+	if msg.WriteEvidence != "" && msg.WriteEvidence != "write_accepted" && msg.WriteEvidence != "write_confirmed" {
+		return "invalid write_evidence"
+	}
 	return ""
 }
 

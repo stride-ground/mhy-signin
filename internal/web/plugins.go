@@ -281,7 +281,7 @@ func (s *Server) adminPluginsPreview(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) queueReauthNotification(account store.Account) {
 	lines := []string{"当前签到方案需要重新授权；请扫码重新授权同一米哈游账号。"}
-	s.runner.QueueRunNotification(account, "manual", "failed", "reauth_required", "当前签到方案需要重新授权", lines, "米游社社区签到", []string{"reauth_required"})
+	s.runner.QueueRunNotification(account, 0, "manual", "failed", "reauth_required", "当前签到方案需要重新授权", lines, "米游社社区签到", []string{"reauth_required"}, nil)
 }
 
 func (s *Server) applyPluginPreflight(kind string, accounts []store.Account) {

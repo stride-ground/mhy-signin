@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 7
+const SchemaVersion = 8
 
 const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
@@ -118,6 +118,9 @@ func migrateExisting(db *sql.DB) error {
 		}},
 		{"run_plugin_debug", []struct{ column, ddl string }{
 			{"runtime_error", "ALTER TABLE run_plugin_debug ADD COLUMN runtime_error TEXT NOT NULL DEFAULT ''"},
+		}},
+		{"notification_settings", []struct{ column, ddl string }{
+			{"public_base_url", "ALTER TABLE notification_settings ADD COLUMN public_base_url TEXT NOT NULL DEFAULT ''"},
 		}},
 	} {
 		if err := ensureColumns(db, table.name, table.columns); err != nil {
@@ -303,6 +306,7 @@ CREATE TABLE IF NOT EXISTS notification_settings (
  admin_notify_on_credential_expired INTEGER NOT NULL DEFAULT 1,
  admin_notify_digest INTEGER NOT NULL DEFAULT 0,
  rate_limit_minutes INTEGER NOT NULL DEFAULT 360,
+ public_base_url TEXT NOT NULL DEFAULT '',
  updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS login_sessions (
@@ -428,5 +432,38 @@ CREATE TABLE IF NOT EXISTS runtime_state (
  updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_run_plugin_debug_run ON run_plugin_debug(run_id, kind);
+
+CREATE TABLE IF NOT EXISTS captcha_recoveries (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ origin_run_id INTEGER,
+ kind TEXT NOT NULL DEFAULT 'bbs',
+ state TEXT NOT NULL DEFAULT 'issued',
+ exec_state TEXT NOT NULL DEFAULT 'idle',
+ bootstrap_token_hash TEXT NOT NULL DEFAULT '',
+ bootstrap_expires_at TEXT,
+ bootstrap_exchanged_at TEXT,
+ bootstrap_attempts INTEGER NOT NULL DEFAULT 0,
+ resend_count INTEGER NOT NULL DEFAULT 0,
+ notification_event_id INTEGER,
+ session_token_hash TEXT NOT NULL DEFAULT '',
+ session_expires_at TEXT,
+ session_csrf_hash TEXT NOT NULL DEFAULT '',
+ challenge_version TEXT NOT NULL DEFAULT '',
+ challenge_payload TEXT NOT NULL DEFAULT '',
+ challenge_created_at TEXT,
+ challenge_refreshes INTEGER NOT NULL DEFAULT 0,
+ resolution_payload TEXT NOT NULL DEFAULT '',
+ phase1_run_id INTEGER,
+ phase2_run_id INTEGER,
+ result_status TEXT NOT NULL DEFAULT '',
+ result_detail_safe TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_captcha_recoveries_account ON captcha_recoveries(account_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_captcha_recoveries_event ON captcha_recoveries(notification_event_id);
+CREATE INDEX IF NOT EXISTS idx_captcha_recoveries_phase1 ON captcha_recoveries(phase1_run_id);
+CREATE INDEX IF NOT EXISTS idx_captcha_recoveries_phase2 ON captcha_recoveries(phase2_run_id);
 
 `

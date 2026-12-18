@@ -10,6 +10,8 @@
   "bbs_detail_url": "https://bbs-api.miyoushe.com/post/api/getPostFull",
   "bbs_share_url": "https://bbs-api.miyoushe.com/apihub/api/getShareConf",
   "bbs_like_url": "https://bbs-api.miyoushe.com/apihub/sapi/upvotePost",
+  "bbs_create_verification_url": "https://bbs-api.miyoushe.com/misc/api/createVerification",
+  "bbs_verify_verification_url": "https://bbs-api.miyoushe.com/misc/api/verifyVerification",
   "forums": {
     "1": {"id":"1","forum_id":"1","name":"崩坏3"},
     "2": {"id":"2","forum_id":"26","name":"原神"},

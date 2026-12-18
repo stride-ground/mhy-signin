@@ -120,6 +120,17 @@
 - 公告实时出现在发现 JSON 与 Markdown 中；公开输出不含 `created_by`；删除后立即消失；无公告时 Markdown 不渲染公告章节。
 - 浏览器 smoke test 覆盖管理员登录、公告创建/编辑/删除、公开发现页匿名可见公告、令牌创建后使用说明块包含发现文档 URL 与 token。
 
+### 10. 验证码人机协作恢复（CR-0003）
+
+- 恢复域：token 唯一性/URL 安全性/哈希确定性；兑换生命周期（未兑换可兑、已兑换拒绝、过期拒绝、非 issued 拒绝）；会话校验（正确 token、错误 token、过期、非 active）；惰性过期（未兑换按 bootstrap 窗口、从未发送按 48h 兜底、已兑换按 session 窗口）；v3/v4 resolution 完整性校验；脱敏材料长度过滤。
+- builtin 模块两阶段：phase1 1034 先重试 signIn 再创建挑战（验证调用顺序与次数）、直接成功不创建挑战、write_confirmed/write_accepted readback 分级、-100 凭据失效不创建挑战、v4 形态保守失败；phase2 verify+重试成功链路（验证 `x-rpc-challenge` 头与 verify 请求体）、verify 被拒、challenge 不匹配不产生网络请求、验证后仍 1034。
+- 插件两阶段：与 builtin 相同的协议行为经 reference 插件验证；插件侧 reason_code 传播。
+- pluginhost 校验：interaction kind/version/空挑战/超尺寸/非字符串值/非法键名/非 captcha status 全部拒绝；write_evidence 枚举。
+- runner 编排端到端（fake 上游）：captcha 签到 -> 通知事件含占位符 + 恢复记录创建 -> 发送时链接替换（明文 token 只在发送正文、不落库）-> 兑换 -> phase1 执行 -> 挑战落库 awaiting_user -> 提交 -> phase2 -> write_confirmed 终态；validate 明文不得出现在 run 日志/摘要；凭据不得泄露。
+- 状态机边界：verify 被拒回到 awaiting_user 且挑战材料清空可刷新；凭据失效立即终态；重发后旧执行结果被 stale-run 防护丢弃；新 captcha 通知 supersede 旧恢复；终态拒绝再启动；直接成功跳过挑战创建。
+- Web API：错误密钥 403 不落会话、正确密钥 200+cookie+CSRF、已消费密钥重放 403、带会话幂等重放 200、尝试预算耗尽密钥作废、status 未认证不泄露账号信息、start/submit 无 CSRF 403、非 awaiting_user 提交 409、不完整 resolution 422、resolution 不回声、resend 重置状态机并清空阶段关联、resend 限流、不存在恢复统一应答、恢复页 CSP/XFO/no-store、过期 bootstrap 惰性评估。
+- 浏览器 smoke test：恢复页真实加载、兑换流程、状态轮询、Geetest 组件加载失败时的降级提示、admin public_base_url 设置表单。
+
 ## 人工/真实环境验证
 
 以下场景不能由普通自动化测试替代：

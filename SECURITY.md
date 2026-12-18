@@ -59,6 +59,18 @@
 - 文档中的示例一律使用 `<token>` 占位符；管理员创建令牌后页面中一次性显示的“agent 使用说明”文本块包含真实 token，整块按秘密信息处理，只能通过受信任渠道转交。
 - agent 公告内容公开：管理员不得写入 Cookie、token、密码、密钥或私密配置；服务端在创建/更新时拒绝高置信度秘密形状，但这只是纵深防御，不替代管理员自律。
 
+## 验证码恢复链接与会话边界（CR-0003）
+
+- 恢复邮件链接形态为 `https://server/recover/<recovery-id>#k=<一次性随机密钥>`：密钥至少 128 bit，置于 URL fragment，不随 HTTP 请求发送到服务端，不进入 access log、Referer 或浏览器历史的服务端可见部分。
+- 服务端只保存 bootstrap 密钥与会话 token 的 SHA-256 哈希；明文密钥只出现在实际发出的邮件正文中，不落库、不进日志、不进审计。
+- bootstrap 密钥一次性：用户显式点击确认后经 POST 兑换，兑换即作废；数据库记录的密钥哈希只用于那一次比对。连续 10 次兑换失败后密钥作废。
+- 恢复会话是 `bbs_1034_recovery` 用途的窄权限会话，不是 WebUI 登录态：只能查询本次恢复状态、启动恢复、提交验证结果；不能查看账号列表、日志、通知设置或任何凭据材料，不能修改任何配置。cookie 为 `HttpOnly; Secure; SameSite=Lax`，path 限定 `/recover`，绝对有效期 2 小时。
+- 恢复 API 写操作要求会话级 CSRF token；兑换、启动、提交、重发均按 IP/恢复维度限流。
+- 验证材料（Geetest `validate`/`seccode`/`captcha_output`/`pass_token`）按秘密级处理：只允许在恢复执行所需的内存与数据库 resolution 暂存中存在，终态后立即清除；不得出现在 run 日志、通知邮件、审计详情或 API 响应中。
+- 浏览器页面任何时刻不接触 Cookie、SToken 或业务签名材料：挑战创建、验证提交、签到重试全部在服务端以既有凭据完成。
+- 重发恢复邮件不需要会话，但邮件只发往账号注册邮箱；重发会作废旧会话、旧密钥与未消耗的挑战材料，此后到达的旧执行结果由 stale-run 防护丢弃。
+- 恢复页面 CSP 仅放行 `static.geetest.com` 等 Geetest 必需源，禁止被 iframe 嵌入，`Cache-Control: no-store`。
+
 ## 部署建议
 
 - 生产环境必须配置 `MHY_SECRET_KEY` 和强初始管理员密码。

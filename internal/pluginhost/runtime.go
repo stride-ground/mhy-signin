@@ -24,14 +24,15 @@ type Host struct {
 }
 
 type ExecInput struct {
-	RunID      int64
-	Kind       string
-	Trigger    string
-	Account    pluginapi.Account
-	SecretRefs []string
-	Secrets    map[string]string
-	Device     map[string]any
-	TaskConfig map[string]any
+	RunID       int64
+	Kind        string
+	Trigger     string
+	Account     pluginapi.Account
+	SecretRefs  []string
+	Secrets     map[string]string
+	Device      map[string]any
+	TaskConfig  map[string]any
+	Interaction *pluginapi.InteractionInput
 }
 
 type ExecOutput struct {
@@ -47,6 +48,8 @@ type ExecOutput struct {
 	Stderr          string
 	RuntimeError    string
 	DeviceUpdateErr string
+	Interaction     *pluginapi.InteractionOutput
+	WriteEvidence   string
 }
 
 type cappedWriter struct {
@@ -170,7 +173,7 @@ func (h *Host) Execute(pkg *Package, input ExecInput) ExecOutput {
 	}
 
 	var writeMu sync.Mutex
-	run := pluginapi.RunMessage{Type: "run", PluginAPI: pluginapi.APIVersion, Job: pluginapi.Job{Kind: input.Kind, Scope: "all"}, Account: input.Account, SecretRefs: append([]string(nil), input.SecretRefs...), Device: input.Device, TaskConfig: input.TaskConfig, Profile: pkg.Profile, Limits: pluginapi.Limits{DeadlineUnix: deadline.Unix(), MaxCapabilityCalls: limits.MaxCapabilityCalls, MaxLogBytes: limits.MaxLogBytes, MaxMessageBytes: limits.MaxMessageBytes, MaxStdoutBytes: limits.MaxStdoutBytes, MaxHTTPResponseBytes: limits.MaxHTTPResponseBytes}, Meta: pluginapi.Meta{RunID: input.RunID, Trigger: input.Trigger}}
+	run := pluginapi.RunMessage{Type: "run", PluginAPI: pluginapi.APIVersion, Job: pluginapi.Job{Kind: input.Kind, Scope: "all"}, Account: input.Account, SecretRefs: append([]string(nil), input.SecretRefs...), Device: input.Device, TaskConfig: input.TaskConfig, Profile: pkg.Profile, Limits: pluginapi.Limits{DeadlineUnix: deadline.Unix(), MaxCapabilityCalls: limits.MaxCapabilityCalls, MaxLogBytes: limits.MaxLogBytes, MaxMessageBytes: limits.MaxMessageBytes, MaxStdoutBytes: limits.MaxStdoutBytes, MaxHTTPResponseBytes: limits.MaxHTTPResponseBytes}, Meta: pluginapi.Meta{RunID: input.RunID, Trigger: input.Trigger}, Interaction: input.Interaction}
 	run.Meta.Host.Version = h.HostVersion
 	run.Meta.Host.API = pluginapi.APIVersion
 	run.Meta.Plugin.ID = pkg.ID
@@ -311,6 +314,6 @@ func (h *Host) Execute(pkg *Package, input ExecInput) ExecOutput {
 	}
 	status, mismatch := recheckStatus(*result)
 	deviceUpdates, deviceErr := validateDeviceUpdates(result.DeviceUpdates)
-	out := ExecOutput{Status: status, Tasks: result.Tasks, Logs: append(logs, result.Logs...), DeviceUpdates: deviceUpdates, StatusMismatch: mismatch, PluginID: pkg.ID, PluginVersion: pkg.Version, PluginSHA256: pkg.EntrySHA256, Transcript: transcript, Stderr: stderr, DeviceUpdateErr: deviceErr}
+	out := ExecOutput{Status: status, Tasks: result.Tasks, Logs: append(logs, result.Logs...), DeviceUpdates: deviceUpdates, StatusMismatch: mismatch, PluginID: pkg.ID, PluginVersion: pkg.Version, PluginSHA256: pkg.EntrySHA256, Transcript: transcript, Stderr: stderr, DeviceUpdateErr: deviceErr, Interaction: result.Interaction, WriteEvidence: result.WriteEvidence}
 	return out
 }

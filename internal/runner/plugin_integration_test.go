@@ -29,7 +29,7 @@ func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
 	if runtime.GOOS == "windows" {
 		entry = "plugin-windows-amd64.exe"
 	}
-	dir := filepath.Join(root, "bbs", "bbs-mainline", "1.0.2")
+	dir := filepath.Join(root, "bbs", "bbs-mainline", "1.1.0")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
 	if err := os.WriteFile(manifestPath, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := pluginhost.FindPackage(root, "bbs", "bbs-mainline", "1.0.2")
+	pkg, err := pluginhost.FindPackage(root, "bbs", "bbs-mainline", "1.1.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func TestAccountOverrideWinsOverGlobalSelection(t *testing.T) {
 	}
 	pluginRoot := t.TempDir()
 	globalPkg := buildReferencePackage(t, pluginRoot)
-	canaryPkg := copyReferencePackageVersion(t, pluginRoot, "1.0.2", "1.0.3")
+	canaryPkg := copyReferencePackageVersion(t, pluginRoot, "1.1.0", "1.1.1")
 	manager := NewManager(db, box, "Asia/Shanghai", "")
 	defer manager.Close()
 	manager.ConfigurePlugins(pluginRoot, "test-host")
@@ -389,7 +389,7 @@ func TestAccountOverrideWinsOverGlobalSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(finished.SummaryJSON, `"version":"1.0.3"`) {
+	if !strings.Contains(finished.SummaryJSON, `"version":"1.1.1"`) {
 		t.Fatalf("override version not used: %s", finished.SummaryJSON)
 	}
 }

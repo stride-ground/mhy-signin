@@ -71,6 +71,7 @@ type NotificationSettings struct {
 	AdminNotifyOnCredentialExpired bool
 	AdminNotifyDigest              bool
 	RateLimitMinutes               int
+	PublicBaseURL                  string
 	UpdatedAt                      string
 }
 
@@ -188,4 +189,33 @@ type RunPluginDebug struct {
 	TranscriptJSON string
 	StderrSafe     string
 	CreatedAt      string
+}
+
+type CaptchaRecovery struct {
+	ID                   int64
+	AccountID            int64
+	OriginRunID          int64
+	Kind                 string
+	State                string
+	ExecState            string
+	BootstrapTokenHash   string
+	BootstrapExpiresAt   string
+	BootstrapExchangedAt string
+	BootstrapAttempts    int
+	ResendCount          int
+	NotificationEventID  int64
+	SessionTokenHash     string
+	SessionExpiresAt     string
+	SessionCSRFHash      string
+	ChallengeVersion     string
+	ChallengePayload     string
+	ChallengeCreatedAt   string
+	ChallengeRefreshes   int
+	ResolutionPayload    string
+	Phase1RunID          int64
+	Phase2RunID          int64
+	ResultStatus         string
+	ResultDetailSafe     string
+	CreatedAt            string
+	UpdatedAt            string
 }

@@ -14,6 +14,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/", s.static)
 	s.mux.HandleFunc("/admin", s.staticAdmin)
 	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir(s.cfg.StaticDir))))
+	s.mux.HandleFunc("/recover/", s.recoverPage)
+	s.mux.HandleFunc("/recover/api/", s.recoverAPI)
 	s.mux.HandleFunc("/api/auth/login", s.login)
 	s.mux.HandleFunc("/api/auth/logout", s.logout)
 	s.mux.HandleFunc("/api/auth/session", s.sessionState)

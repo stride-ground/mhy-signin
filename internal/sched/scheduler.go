@@ -329,7 +329,7 @@ func (s *Scheduler) reconcileFinishedJobs(now time.Time) {
 					trigger = "retry"
 				}
 				tasks := signin.TaskResultsFromSummaryJSON(run.SummaryJSON)
-				s.runner.QueueRunNotification(account, trigger, run.Status, run.ErrorType, message, signin.UserSafeDetailLines(tasks), signin.UserSafeDetailFocus(tasks), runner.IssueKeysFromSummaryJSON(run.SummaryJSON, tasks))
+				s.runner.QueueRunNotification(account, run.ID, trigger, run.Status, run.ErrorType, message, signin.UserSafeDetailLines(tasks), signin.UserSafeDetailFocus(tasks), runner.IssueKeysFromSummaryJSON(run.SummaryJSON, tasks), tasks)
 			}
 		}
 	}

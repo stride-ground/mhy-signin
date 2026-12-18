@@ -51,7 +51,7 @@
         <div class="grid two">
           <section class="card" id="adminNotificationsCard">
             <h2>SMTP 与管理员通知</h2>
-            <p class="muted">仅管理员可见和修改；普通用户只能配置自己账号的通知邮箱。</p>
+            <p class="muted">仅管理员可见和修改；普通用户只能配置自己账号的通知邮箱。配置“公开访问地址”后，社区签到验证码邮件会附带一次性恢复链接；留空则不发链接。</p>
             <form id="notificationForm" class="grid two compact">
               <label>SMTP Host
                 <input id="smtpHost" placeholder="smtp.example.com">
@@ -75,6 +75,9 @@
               </label>
               <label>限流分钟数
                 <input id="rateLimitMinutes" type="number" value="360" min="1" max="10080">
+              </label>
+              <label>公开访问地址（验证码恢复链接）
+                <input id="publicBaseUrl" placeholder="https://signin.example.com">
               </label>
               <label class="checkline"><input id="adminNotifyFailure" type="checkbox" checked> 失败同步</label>
               <label class="checkline"><input id="adminNotifyCaptcha" type="checkbox" checked> 验证码同步</label>
