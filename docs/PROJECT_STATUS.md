@@ -25,6 +25,12 @@
 
 ## 验证快照
 
+分支 `research/captcha-solver` CR-0003 决策观察（2026-12-18 11:55 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已形成 D-0032 与 `docs/changes/CR-0003.md`：对 BBS 社区签到硬 `1034` 批准“一次性邮件链接 + 2 小时专用 recovery session + 用户浏览器官方 Geetest 真人验证 + 服务端两阶段中继”的人机协作恢复路线，明确不引入 solver、不覆盖游戏签到与米游币其他写任务、不改变 captcha 不自动重试与签到串行不变量；`docs/RESEARCH.md` 结论索引已同步后续决策。
+- 本分支仍只改文档：未实现恢复链路、未改插件契约条文、未改通知/签到/安全代码；CR 中的契约修订、schema 迁移与安全边界登记均属实施阶段任务。
+- 文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main`、`git diff --check`；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。未运行 Go 测试或浏览器 smoke（无代码/UI 变化）；未连接真实米哈游服务器。
+
 分支 `research/captcha-solver` 验证观察（2026-12-15 21:40 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - 已形成专题研报 `docs/research/2026-12-15-captcha-solver.md`，并在 `docs/RESEARCH.md` 增加结论索引；本分支只做文档调研，不改变已批准产品范围、插件契约、签到行为、通知语义或安全边界。
