@@ -774,6 +774,7 @@ async function loadNotificationSettings() {
   $('adminNotifyCredential').checked = data.admin_notify_on_credential_expired;
   $('adminNotifyDigest').checked = data.admin_notify_digest;
   $('rateLimitMinutes').value = data.rate_limit_minutes || 360;
+  $('publicBaseUrl').value = data.public_base_url || '';
 }
 
 
@@ -1620,6 +1621,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       admin_notify_on_credential_expired: checked('adminNotifyCredential'),
       admin_notify_digest: checked('adminNotifyDigest'),
       rate_limit_minutes: Number($('rateLimitMinutes').value || 360),
+      public_base_url: $('publicBaseUrl').value.trim(),
     };
     Object.keys(payload).forEach((key) => payload[key] === undefined && delete payload[key]);
     try {

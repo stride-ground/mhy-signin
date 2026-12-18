@@ -11,6 +11,7 @@ import (
 	"github.com/stride-ground/mhy-signin/internal/mhyproto"
 	"github.com/stride-ground/mhy-signin/internal/notifier"
 	"github.com/stride-ground/mhy-signin/internal/pluginhost"
+	"github.com/stride-ground/mhy-signin/internal/recovery"
 	"github.com/stride-ground/mhy-signin/internal/sec"
 	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
@@ -119,6 +120,10 @@ func (m *Manager) execute(runID int64) {
 	if err != nil {
 		return
 	}
+	if rec, recErr := m.db.GetCaptchaRecoveryByPhaseRun(runID); recErr == nil {
+		m.executeRecovery(runID, rec)
+		return
+	}
 	account, err := m.db.GetAccount(run.AccountID)
 	if err != nil {
 		_ = m.db.FinishRun(runID, "failed", "{}", "failure", "账号不存在", "", 0)
@@ -196,7 +201,7 @@ func (m *Manager) execute(runID int64) {
 	if run.TriggerType == "manual" {
 		detailLines := redactLines(signin.UserSafeDetailLines(result.Tasks), redactValues...)
 		detailFocus := sec.RedactText(signin.UserSafeDetailFocus(result.Tasks), redactValues...)
-		m.queueRunNotification(account, run.TriggerType, status, errorType, message, detailLines, detailFocus, issueKeys)
+		m.queueRunNotification(account, run.ID, run.TriggerType, status, errorType, message, detailLines, detailFocus, issueKeys, result.Tasks)
 	}
 }
 
@@ -249,11 +254,25 @@ func IssueKeysFromSummaryJSON(summaryJSON string, tasks []signin.TaskResult) []s
 	return orderedIssueKeys(tasks, TaskIssueKeysFromSummaryJSON(summaryJSON, tasks))
 }
 
-func (m *Manager) QueueRunNotification(account store.Account, trigger, status, errorType, message string, detailLines []string, detailFocus string, issueKeys []string) {
-	m.queueRunNotification(account, trigger, status, errorType, message, detailLines, detailFocus, issueKeys)
+func (m *Manager) QueueRunNotification(account store.Account, runID int64, trigger, status, errorType, message string, detailLines []string, detailFocus string, issueKeys []string, tasks []signin.TaskResult) {
+	m.queueRunNotification(account, runID, trigger, status, errorType, message, detailLines, detailFocus, issueKeys, tasks)
 }
 
-func (m *Manager) queueRunNotification(account store.Account, trigger, status, errorType, message string, detailLines []string, detailFocus string, issueKeys []string) {
+// captchaRecoveryEligible 判断本次 captcha 事件是否符合 CR-0003 的
+// BBS 社区签到硬 1034 恢复条件：仅社区签到任务触发、已配置公开访问地址。
+func captchaRecoveryEligible(eventType string, settings store.NotificationSettings, tasks []signin.TaskResult) bool {
+	if eventType != "captcha" || settings.PublicBaseURL == "" {
+		return false
+	}
+	for _, task := range tasks {
+		if task.Key == "mihoyobbs" && task.Status == "captcha" {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) queueRunNotification(account store.Account, runID int64, trigger, status, errorType, message string, detailLines []string, detailFocus string, issueKeys []string, tasks []signin.TaskResult) {
 	settings, err := m.db.GetNotificationSettings()
 	if err != nil {
 		return
@@ -266,7 +285,22 @@ func (m *Manager) queueRunNotification(account store.Account, trigger, status, e
 	if account.NotifyEmailEnabled && account.NotifyEmail != "" && enabledForAccount {
 		ev := notifier.Event{AccountID: account.ID, DisplayName: account.DisplayName, MaskedUID: maskedUID, EventType: eventType, TriggerType: trigger, Module: "signin", Message: message, SuggestedAction: "", DetailLines: detailLines, DetailFocus: detailFocus, IssueKeys: issueKeys}
 		subject, body := notifier.BuildEventMessage(ev, false)
-		_, _ = m.db.CreateNotificationEvent(store.NotificationEvent{AccountID: account.ID, EventType: eventType, Recipient: account.NotifyEmail, Status: "pending", Subject: notifier.SanitizeEmailHeader(subject), Body: body, NotBefore: notBefore})
+		withRecovery := captchaRecoveryEligible(eventType, settings, tasks)
+		if withRecovery {
+			body += "\n\n验证码恢复链接（24 小时内有效，只能用于本次米游社社区签到验证码恢复，不能查看或修改你的账号信息）：\n" + recovery.LinkPlaceholder + "\n点击链接按页面提示完成验证即可，无需输入密码。"
+		}
+		eventID, err := m.db.CreateNotificationEvent(store.NotificationEvent{AccountID: account.ID, EventType: eventType, Recipient: account.NotifyEmail, Status: "pending", Subject: notifier.SanitizeEmailHeader(subject), Body: body, NotBefore: notBefore})
+		if withRecovery && err == nil && eventID != 0 {
+			_ = m.db.SupersedeActiveCaptchaRecoveries(account.ID, 0)
+			_, _ = m.db.CreateCaptchaRecovery(store.CaptchaRecovery{
+				AccountID:           account.ID,
+				OriginRunID:         runID,
+				Kind:                "bbs",
+				State:               recovery.StateIssued,
+				ExecState:           recovery.ExecIdle,
+				NotificationEventID: eventID,
+			})
+		}
 	}
 	if settings.AdminNotifyEnabled && settings.AdminNotifyEmail != "" && enabledForAdmin {
 		ev := notifier.Event{AccountID: account.ID, DisplayName: account.DisplayName, MaskedUID: maskedUID, EventType: eventType, TriggerType: trigger, Module: "signin", Message: message, SuggestedAction: "", DetailLines: detailLines, DetailFocus: detailFocus, IssueKeys: issueKeys}
@@ -290,7 +324,11 @@ func (m *Manager) ProcessDueNotifications(limit int) int {
 	}
 	processed := 0
 	for _, event := range events {
-		err := notifier.SendEmail(settings, password, event.Recipient, event.Subject, event.Body)
+		body := event.Body
+		if strings.Contains(body, recovery.LinkPlaceholder) {
+			body = m.substituteRecoveryLink(event, settings)
+		}
+		err := notifier.SendEmail(settings, password, event.Recipient, event.Subject, body)
 		if err != nil {
 			_ = m.db.MarkNotificationEvent(event.ID, "failed", strings.TrimSpace(err.Error()))
 		} else {

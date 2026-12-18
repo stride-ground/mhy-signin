@@ -3,7 +3,7 @@
   "id": "game-cn-mainline",
   "kind": "game.cn",
   "name": "国服游戏签到（主线实现）",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "plugin_api": 2,
   "entry": {
     "linux/amd64": "plugin-linux-amd64",

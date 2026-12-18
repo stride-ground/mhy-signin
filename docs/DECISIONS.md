@@ -320,3 +320,22 @@
 - 替代方案：只开放最小化投影——无法满足协议漂移/风控 debug 对原始回执的需要，未采用；直接把所有 transcript 无差别纳入既有 `plugin_diagnostics`——会 retroactively 扩大旧 token 权限且混淆日常/调试边界，未采用；只调大 `output_tail_safe`——仍无结构化证据且会扩大普通用户可见面，未采用；强制 24 小时上限——用户明确否决，未采用。
 - 影响：修订 D-0021 的泛化设备/原文边界、D-0029 与 PLUGIN_PLAN 中“transcript 不纳入 agent 日志令牌 API”的 v1 边界；raw transcript 仍不进邮件、不向普通用户展示，也不进入 `plugin_diagnostics`/`plugin_observations`，只能经管理员显式授权的 `plugin_debug_transcripts` token 读取。无数据库 schema 变化；既有短 token 不自动获得新增类型。公开 `/api/agent` 能力文档必须与实现同源更新。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
+
+### D-0032：BBS 社区签到 1034 采用人机协作恢复路线——一次性邮件链接 + 专用恢复会话 + 官方 Geetest 验证中继
+
+- 状态：approved
+- 日期：2026-12-18
+- 批准证据：用户在研读验证码调研结论后主动提出方向：“能否实现给用户发失败提醒时带一个跳转链接……本服务等价于一个中转……是否可行？”；随后细化要求“不要让用户手动输入密码……原url带验证信息……用户只需要点击登录即可……中继页面确认登录后跳转到专属的页面，不要进入正常的登录webui……当前只处理bbs签到1034的问题”；在助手指出可重复 bearer 链接的重放风险并给出“一次性 bootstrap 密钥 + 2 小时专用 session cookie 接力 + 重发邮件兜底”的修正后，用户确认“可以 写成正式cr。按这个方向来迭代”。
+- 关联变更：[CR-0003](changes/CR-0003.md)
+- 背景：专题调研（`docs/research/2026-12-15-captcha-solver.md`）确认社区签到硬 `1034` 有公开协议链路，且 AstrBot 米游社插件、GT-Manual 等公开项目已验证“用户浏览器完成官方 Geetest + 服务端中继验证结果并继续原请求”的模式可行。该路线不需要 solver key、按次付费或向第三方打码平台共享挑战材料；真人验证信号比 solver 农场信号更符合风控设计意图。同时必须承认：Geetest 行为采集必然发生在用户浏览器，无法也不应追求“让米哈游以为验证由服务器完成”；服务器端远程浏览器路线工程复杂、headless 指纹可疑且违背单二进制部署形态。
+- 决策：
+  1. 产品路线：对 BBS 社区签到硬 `1034` 实现人机协作恢复，不引入商业/自托管 solver；solver/打码 provider 仍是 PLUGIN_CONTRACT 非目标。范围仅限 `mihoyobbs` 社区签到；游戏签到内嵌风控、米游币其他写任务、登录/AIGIS 场景不覆盖。`captcha` 不自动重试的调度语义不变，恢复只能由用户显式动作发起；官方 App 手动验证保留为最终兜底。
+  2. 邮件 bootstrap：captcha 通知邮件携带 `<public_base_url>/recover/<recovery-id>#k=<一次性随机密钥>` 链接；密钥为 ≥128 bit opaque 随机值、后端只存哈希、置于 URL fragment、GET 无副作用、显式点击 POST 兑换、兑换即消费不可重用、固定小时级 TTL（默认 24 小时自签发起算，不以自然日为准）。新增 `public_base_url` 部署配置，未配置时邮件不含链接并退化为既有指引；管理员通知不携带用户恢复链接。
+  3. 专用 recovery session：兑换后签发窄权限会话 cookie（`HttpOnly; Secure; SameSite` 严格、path 限定、`Max-Age` 2 小时），状态落 SQLite 使服务重启不丢；会话只能查看本次恢复脱敏信息、启动恢复、轮询状态、提交验证结果、查看结果，不得访问正常 WebUI 的任何其他能力，也不得与正常 session 转换。中继页先查 session 再看 fragment，同浏览器刷新/误关/重复点击邮件链接均可续入；跨设备/过期由“重新发送恢复邮件”入口兜底（邮件只发往账号登记邮箱）。
+  4. 专属恢复页：独立于正常 WebUI，用户显式点击“开始签到恢复”后才创建挑战；官方 Geetest v3/v4 组件在用户浏览器执行；浏览器绝不接触 Cookie/SToken/LToken/ticket/密钥，只接触挑战材料与一次性 validate；validate/seccode 按敏感一次性材料处理，不落日志/邮件/用户可见输出，transcript 按契约脱敏。
+  5. 两阶段非阻塞执行：阶段一快速 run 重试 signIn（已成功则直接恢复完成，不再要求过码），`1034` 时创建挑战并落库后插件以交互待续结果退出；等待期间 runner 不被占用；用户提交后阶段二新 run 完成 `verifyVerification` 与带 `x-rpc-challenge` 重试。两阶段都经同一串行 runner 队列，签到不并发不变量保持。PLUGIN_CONTRACT 加法演进结构化 challenge 输出、resolution 输入与敏感材料脱敏规则，契约条文实施阶段评审落定。
+  6. 挑战纪律：challenge 只在用户点击开始后创建；一次性语义，失败/过期/中途刷新不重用，每次会话最多刷新 3 次；v3/v4 自动识别，未知形态保守失败；同一账号同一时刻至多一个活跃恢复。
+  7. 归因与验证：恢复成功以 `signin_evidence` 的 `write_confirmed` 为准，`already_signed` 不算恢复成功；实施后按试点指标（验证完成率、verifyVerification 通过率、write_confirmed 率、7 日复发情况）观察，不承诺降低后续风控。
+- 替代方案：商业/自托管 solver——费用、solver key 秘密模型、第三方共享与契约冲突，且 solver 农场信号在风控眼里更可疑，未采用；服务器端 headless/远程浏览器执行 Geetest——工程复杂度高、自动化指纹可疑、违背单静态二进制部署形态，未采用；可重复使用 2 小时 bearer 链接——重放面大且不必要：session cookie 已覆盖同浏览器误关/刷新/重复点击，跨设备由重发兜底，未采用；自然日 24 点失效——有效期随签发时刻极度不均且受通知投递节流影响，改为固定 TTL，未采用；插件进程同步阻塞等待用户——会占用串行 runner 阻塞后续账号，改为两阶段，未采用；维持只引导官方 App——用户摩擦大，保留为兜底而非主路径。
+- 影响：captcha 事件用户路径、通知邮件内容（首次含链接）、认证边界（新增一次性操作授权凭证类别）、执行架构（交互式两阶段恢复）、PLUGIN_CONTRACT 附录 C 指引语义与交互机制、数据库 schema（新增恢复状态表）均发生实质变化，权威范围与不变量以 CR-0003 为准；实施时需同步修订 `SECURITY.md`（magic link 凭证类别）、`docs/ARCHITECTURE.md`（恢复数据流）、`docs/PLUGIN_CONTRACT.md`、`internal/guidance/registry.json` 指引文案。部署形态不变（单二进制 + SQLite），但前端首次引入运行时加载的第三方官方 Geetest JS，需在恢复页以独立 CSP 最小化放行。不改变凭据 custody/加密边界、签到串行不变量、国际服/云游戏延期边界。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。magic link 不是米哈游密码登录主流程的反向代理，不触及核心不变量第 8 条。

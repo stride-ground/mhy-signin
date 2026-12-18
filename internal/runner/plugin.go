@@ -233,8 +233,19 @@ func (m *pluginModule) Run(input signin.ModuleInput) signin.ModuleOutput {
 		host = &pluginhost.Host{}
 	}
 	account := pluginapi.Account{ID: input.Account.ID, DisplayName: input.Account.DisplayName, UID: input.Account.UID, STUID: input.Account.STUID, MID: input.Account.MID}
-	out := host.Execute(pkg, pluginhost.ExecInput{RunID: m.runID, Kind: m.kind, Trigger: m.trigger, Account: account, SecretRefs: refs, Secrets: secrets, Device: input.Device, TaskConfig: input.TaskConfig})
-	transcript := pluginhost.DebugTranscript(out.Transcript, secrets)
+	redaction := map[string]string{}
+	for key, value := range secrets {
+		redaction[key] = value
+	}
+	if input.Interaction != nil {
+		for key, value := range input.Interaction.Resolution {
+			if text, ok := value.(string); ok && len(text) >= 6 {
+				redaction["resolution_"+key] = text
+			}
+		}
+	}
+	out := host.Execute(pkg, pluginhost.ExecInput{RunID: m.runID, Kind: m.kind, Trigger: m.trigger, Account: account, SecretRefs: refs, Secrets: secrets, Device: input.Device, TaskConfig: input.TaskConfig, Interaction: input.Interaction})
+	transcript := pluginhost.DebugTranscript(out.Transcript, redaction)
 	status := out.Status
 	if out.RuntimeError != "" {
 		status = "plugin_runtime"
@@ -259,5 +270,7 @@ func (m *pluginModule) Run(input signin.ModuleInput) signin.ModuleOutput {
 		Implementation:    impl,
 		DeviceUpdates:     out.DeviceUpdates,
 		DeviceUpdateError: out.DeviceUpdateErr,
+		Interaction:       out.Interaction,
+		WriteEvidence:     out.WriteEvidence,
 	}
 }

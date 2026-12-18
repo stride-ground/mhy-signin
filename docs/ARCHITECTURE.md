@@ -110,6 +110,33 @@ scheduler 后台循环
 ```
 
 
+### 验证码人机协作恢复（CR-0003）
+
+BBS 社区签到硬 `1034` 的两阶段非阻塞恢复链路：
+
+```text
+签到执行 1034
+  -> runner 创建 captcha 通知事件 + captcha_recoveries 记录（issued，无密钥材料）
+  -> 邮件实际发送时生成一次性 bootstrap 明文密钥，只落哈希，24h 有效期
+  -> 用户打开 /recover/<id>#k=<key>：GET 只渲染中继页，无副作用
+  -> 用户点击确认，前端 POST 兑换 -> 密钥作废，签发 2 小时窄权限恢复会话 cookie
+  -> 用户在专属页点击开始 -> StartRecovery(phase=1) 进入 runner 队列
+  -> 模块（插件或 builtin）重试 signIn；仅 1034 时 createVerification 并交回挑战材料
+  -> 状态机进入 awaiting_user，runner 释放（等待不占串行队列）
+  -> 用户浏览器加载官方 Geetest JS 完成真人验证，提交 validate
+  -> StartRecovery(phase=2)：verifyVerification + 带 x-rpc-challenge 重试 signIn + readback 归因
+  -> 终态 write_confirmed/write_accepted 成功，或按原因码重试/失败
+```
+
+关键边界：
+
+- 恢复执行复用串行 runner 队列但与普通签到互相独立成 run 记录（`trigger=captcha_recovery`）；两次阶段执行之间状态机在数据库中演进，不占用 worker。
+- 每次恢复会话最多 3 次挑战刷新（首次创建不计）；每次恢复最多 3 次重发邮件。
+- 恢复状态机：`issued -> active -> success/failed/expired/superseded`；`superseded` 由同账号更新的 captcha 通知触发，保证只有最新恢复可用。
+- 重发邮件重置状态机到 `issued` 并清空阶段执行关联；此后到达的旧执行结果由 stale-run 防护（run id 比对）丢弃。
+- 模块契约侧是加法演进（`run.interaction`/`result.interaction`/`write_evidence`，见 PLUGIN_CONTRACT §6.6）；未升级的旧版插件遇到恢复执行时按 `interaction_unsupported` 失败结束，不影响普通签到。
+- 服务端配置 `public_base_url` 决定邮件中链接的 host；未配置时通知邮件不含恢复链接只含指引。
+
 ### 异常操作指引
 
 ```text

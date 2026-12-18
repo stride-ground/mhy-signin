@@ -274,7 +274,8 @@ plugin exits
 | `task_config` | object | 是 | **以模块根键为起点的配置子树**：`bbs` job 传账号 `task_config_json` 中 `mihoyobbs` 键的值；`game.cn` job 传 `games.cn` 键的值。缺省时为兼容默认值形状的对象。插件看不到其他模块的键。 |
 | `profile` | object\|null | 是 | 插件包内 `profile.json` 的内容；无此文件时为 `null`。结构由插件自定义，契约不约束。 |
 | `limits` | object | 是 | 生效限额，由宿主按 §4.4 计算：`deadline_unix`（int，生效截止时刻）、`max_capability_calls`（int，生效调用上限）、`max_log_bytes`（int）、`max_message_bytes`（int）、`max_stdout_bytes`（int）、`max_http_response_bytes`（int）。 |
-| `meta` | object | 是 | `run_id`(int)、`trigger`（`schedule`/`retry`/`manual`）、`host`（`{"version": "...", "api": 1}`）、`plugin`（`{"id","version","sha256"}`）。 |
+| `meta` | object | 是 | `run_id`(int)、`trigger`（`schedule`/`retry`/`manual`/`captcha_recovery`）、`host`（`{"version": "...", "api": 1}`）、`plugin`（`{"id","version","sha256"}`）。 |
+| `interaction` | object\|null | 否 | 人机协作恢复指令，仅 `trigger=captcha_recovery` 的恢复执行出现；普通签到执行 **MUST** 省略。字段与语义见 §6.6。 |
 
 补充约定：
 
@@ -322,6 +323,8 @@ plugin exits
 | `tasks` | object[] | 是 | 结构化任务结果数组，长度 ≤ 64。元素字段见下表。 |
 | `logs` | string[] | 否 | 非流式补充日志（与流式 `log` 消息并存时宿主按序合并）。 |
 | `device_updates` | object\|null | 否 | 申请写回账号 `device_json` 的非秘密键值（如新生成的 `fp`），见 §8.3。 |
+| `interaction` | object\|null | 否 | 人机协作挑战材料，仅恢复执行 phase=1 探测到验证码时交回；字段与语义见 §6.6。出现本字段时 `status` **MUST** 为 `captcha`。 |
+| `write_evidence` | string | 否 | 写入归因证据分级：`write_accepted`（写请求被接受但 readback 未确认）\|`write_confirmed`（readback 确认写入生效）。仅在恢复执行成功时有意义；普通签到执行 **SHOULD** 省略。 |
 
 `tasks[]` 元素字段：
 
@@ -332,6 +335,38 @@ plugin exits
 | `status` | string | 是 | 枚举：`success`/`partial`/`failed`/`captcha`/`credential_expired`/`reauth_required`/`skipped`。`skipped` 语义见 §8.1。 |
 | `reason` | string | 否 | 面向用户的一句话原因，≤ 200 字符；**MUST NOT** 包含响应体原文、秘密值或设备标识。 |
 | `reason_code` | string | 否 | 机器可读分类码，字符集小写字母/数字/`_`/`.`/`:`，≤ 64 字符；推荐形如 `net_failure`、`timeout`、`api_error`、`retcode:<数值>`。宿主异常指引优先按 `key + reason_code` 匹配，`reason` 自由文本仅用于展示与兜底匹配——插件改写文案不会导致指引静默退化。指引覆盖以宿主发布的推荐词表为准；词表外的自定义 code 按通用指引兜底——该机制保证的是**文案漂移不退化**，不承诺新增异常类型免宿主更新即获得专门指引。 |
+
+### 6.6 人机协作交互字段（`interaction`，CR-0003 加法演进）
+
+本字段族支撑 BBS 社区签到硬 `1034` 的两阶段人机协作恢复：宿主把"重试签到、创建挑战、提交验证结果"的协议动作委托给模块实现（插件或 builtin），真人验证本身始终在用户浏览器内由官方 Geetest JS 完成，**不经过插件**。
+
+**`run.interaction`（host → plugin）**：仅恢复执行出现。
+
+| 字段 | 类型 | 必填 | 语义 |
+|---|---|---|---|
+| `kind` | string | 是 | 固定 `"geetest_recovery"`。实现收到其他 kind **MUST** 以 `failed` + `reason_code=interaction_unsupported` 拒绝，不得猜测执行。 |
+| `phase` | int | 是 | `1` = 重试签到并在 1034 时创建挑战；`2` = 提交验证结果并重试签到。 |
+| `challenge` | object | 条件 | phase=2 必填：宿主原样回传 phase=1 交回的挑战材料（含 `version` 键），实现 **MUST** 用其中的 `challenge` 做用户提交一致性校验。 |
+| `resolution` | object | 条件 | phase=2 必填：用户浏览器提交的验证结果。v3 键为 `geetest_challenge`/`geetest_validate`/`geetest_seccode`；v4 键为 `lot_number`/`captcha_output`/`pass_token`/`gen_time`。 |
+
+**`result.interaction`（plugin → host）**：仅 phase=1 探测到验证码时交回。
+
+| 字段 | 类型 | 必填 | 语义 |
+|---|---|---|---|
+| `kind` | string | 是 | 固定 `"geetest"`。 |
+| `version` | string | 是 | `"v3"` \| `"v4"`，按 `createVerification` 响应实际形态判定，**MUST NOT** 假设。 |
+| `challenge` | object | 是 | 挑战材料原始键值。v3：`gt`/`challenge`/`new_captcha`（`"1"`/`"0"` 字符串）；v4：`captcha_id`/`risk_type`/`user_info`（如适用）。 |
+
+**校验与纪律（宿主强制，实现 MUST 遵守）**：
+
+1. `result.interaction` 出现时 `status` 必须为 `captcha`；`challenge` 非空、序列化后 ≤ 8 KiB、键名只含小写字母/数字/下划线、值必须为字符串——违反任一者宿主按契约违例丢弃本次执行结果。
+2. 两阶段时序：phase=1 **MUST** 先重试签到写请求，仅在硬 `1034` 响应时创建挑战；签到直接成功（无 1034）**MUST NOT** 创建挑战。
+3. phase=2 **MUST** 校验 `resolution.geetest_challenge` 与回传挑战的 `challenge` 一致后才可调用 `verifyVerification`；不一致时以 `captcha` + `reason_code=challenge_mismatch` 返回，且 **MUST NOT** 产生网络请求。
+4. 挑战与 validate 均为一次性：实现 **MUST NOT** 缓存、复用或重放任何 `challenge`/`validate`/`seccode`/v4 四元组。
+5. 验证材料按秘密级脱敏处理：`validate`/`seccode`/`captcha_output`/`pass_token` **MUST NOT** 出现在 `tasks[].reason`、`logs` 或任何持久化字段中（宿主另按脱敏名单二次过滤，纵深防御）。
+6. v4 形态在当前版本为保守失败路径：实现无法确认支持时以 `failed` + `reason_code=captcha_v4_unsupported` 终止，引导用户使用官方 App，**MUST NOT** 猜测未验证的线上 v4 链路。
+7. `write_evidence` 只允许 `write_accepted`/`write_confirmed`；readback 不可用时回落 `write_accepted` 并在 `reason` 中说明。
+8. 终态失败原因码（宿主据此结束恢复状态机）：`credential_expired`、`captcha_v4_unsupported`、`captcha_shape_unknown`、`interaction_unsupported`、`reauth_required`；其余 `captcha` 类原因码（`verify_rejected`、`still_captcha`、`challenge_mismatch` 等）按可重试处理，由宿主回到等待用户态。
 
 ---
 
@@ -601,7 +636,7 @@ reference 插件的具体 tag/release、host-only 与 full bundle 分层属于�
 ## 附录 A：一次完整会话示例（BBS 签到，简化）
 
 ```text
-→ {"type":"run","plugin_api":2,"job":{"kind":"bbs","scope":"all"},"account":{"id":7,"display_name":"示例","uid":"100000001","stuid":"100000001","mid":"example-mid"},"secret_refs":["cn_cookie","stoken"],"device":{"id":"<device-id>","name":"示例设备","model":"示例型号","fp":""},"task_config":{"enable":true,"checkin":true,"checkin_list":[5]},"profile":{"app_version":"2.117.0","salt_x6":"<salt>"},"limits":{"deadline_unix":1733725200,"max_capability_calls":200,"max_log_bytes":65536,"max_message_bytes":4194304,"max_stdout_bytes":4194304,"max_http_response_bytes":1048576},"meta":{"run_id":42,"trigger":"schedule","host":{"version":"0.4.0","api":2},"plugin":{"id":"bbs-mainline","version":"1.0.2","sha256":"<hex64>"}}}
+→ {"type":"run","plugin_api":2,"job":{"kind":"bbs","scope":"all"},"account":{"id":7,"display_name":"示例","uid":"100000001","stuid":"100000001","mid":"example-mid"},"secret_refs":["cn_cookie","stoken"],"device":{"id":"<device-id>","name":"示例设备","model":"示例型号","fp":""},"task_config":{"enable":true,"checkin":true,"checkin_list":[5]},"profile":{"app_version":"2.117.0","salt_x6":"<salt>"},"limits":{"deadline_unix":1733725200,"max_capability_calls":200,"max_log_bytes":65536,"max_message_bytes":4194304,"max_stdout_bytes":4194304,"max_http_response_bytes":1048576},"meta":{"run_id":42,"trigger":"schedule","host":{"version":"0.4.0","api":2},"plugin":{"id":"bbs-mainline","version":"1.1.0","sha256":"<hex64>"}}}
 
 ← {"type":"capability_request","id":1,"capability":"http_json","params":{"method":"GET","url":"https://bbs-api.miyoushe.com/apihub/wapi/getUserMissionsState?point_sn=myb","headers":{"Cookie":"{{$secret:cn_cookie}}","x-rpc-app_version":"2.117.0"},"timeout_ms":20000}}
 

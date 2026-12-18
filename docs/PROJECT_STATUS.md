@@ -25,6 +25,26 @@
 
 ## 验证快照
 
+分支 `research/captcha-solver` CR-0003 实现与冒烟观察（2026-12-18 12:57 Asia/Shanghai，notebook 本机 linked worktree，尚未合并，未开 PR）：
+
+- 已实现 CR-0003 全部范围：schema v8（`captcha_recoveries` 表 + `notification_settings.public_base_url`）、恢复域包（一次性 token/哈希/状态机/惰性过期）、插件契约加法演进（`run.interaction`/`result.interaction`/`write_evidence`，PLUGIN_CONTRACT §6.6）、pluginhost 校验、builtin 与 bbs-mainline 1.1.0 两阶段恢复、runner 两阶段非阻塞编排（发送时生成明文密钥、supersede、stale-run 防护、终态清除 resolution）、恢复 Web API（兑换/session/CSRF/限流/重发）、恢复页面（Geetest v3 组件、v4 保守降级、刷新、重发入口）、admin `public_base_url` 设置与校验、guidance 文案同步。
+- 自动化验证通过：`go test ./...` 与 `go vet ./...` 全绿，覆盖恢复域单元、builtin/插件两阶段协议（fake 上游）、pluginhost 交互校验、runner 端到端编排（captcha 通知→恢复创建→发送时链接替换→兑换→phase1 挑战→提交→phase2 write_confirmed，验证明文 token 不落库、validate 不进 run 日志/摘要、x-rpc-challenge 头、verify 请求体）、状态机边界（verify 被拒回 awaiting_user、凭据失效终态、resend 后 stale 结果丢弃、supersede、终态拒绝重启、直接成功跳过挑战）、Web API（错误/正确/已消费密钥、幂等重放、尝试预算作废、CSRF、resolution 不回声、resend 重置与限流、统一应答、CSP/XFO/no-store、惰性过期）。
+- 受控浏览器 smoke（本机 127.0.0.1、独立 fake SQLite、假 Fernet key、假凭据、无真实米哈游流量）通过：中继页渲染与文案；fragment 密钥兑换→脱敏账号视图；无密钥刷新经 cookie 续入；带已消费密钥重访原链接直接进入恢复视图（幂等）；awaiting_user 状态真实加载官方 `static.geetest.com/static/js/gt.js`，fake gt 按设计降级为"验证码组件加载失败+刷新验证码"入口；过期链接点击后显示失效文案与重发入口；重发产生统一应答、服务端状态重置（密钥/会话/挑战/阶段关联清空）、`captcha_recovery` 通知事件与审计（exchanged/exchange_failed/resent）；页面 DOM 无 cookie_token/stoken 等秘密，`mhy_recovery` cookie 对 JS 不可见（HttpOnly）；admin 登录、通知设置 `public_base_url` 输入与说明文案、保存回写、`javascript:`/`ftp:` 非法 scheme 拒绝、尾部斜杠归一化。
+- 未覆盖/限制：真实 Geetest 滑块交互与真实米哈游链路未验证（按纪律使用 fake 上游）；v4 形态为保守失败路径；混合链路实际风控通过率需部署后试点观察。
+
+分支 `research/captcha-solver` CR-0003 决策观察（2026-12-18 11:55 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已形成 D-0032 与 `docs/changes/CR-0003.md`：对 BBS 社区签到硬 `1034` 批准“一次性邮件链接 + 2 小时专用 recovery session + 用户浏览器官方 Geetest 真人验证 + 服务端两阶段中继”的人机协作恢复路线，明确不引入 solver、不覆盖游戏签到与米游币其他写任务、不改变 captcha 不自动重试与签到串行不变量；`docs/RESEARCH.md` 结论索引已同步后续决策。
+- 本分支仍只改文档：未实现恢复链路、未改插件契约条文、未改通知/签到/安全代码；CR 中的契约修订、schema 迁移与安全边界登记均属实施阶段任务。
+- 文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main`、`git diff --check`；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。未运行 Go 测试或浏览器 smoke（无代码/UI 变化）；未连接真实米哈游服务器。
+
+分支 `research/captcha-solver` 验证观察（2026-12-15 21:40 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
+
+- 已形成专题研报 `docs/research/2026-12-15-captcha-solver.md`，并在 `docs/RESEARCH.md` 增加结论索引；本分支只做文档调研，不改变已批准产品范围、插件契约、签到行为、通知语义或安全边界。
+- 研报结论：公开生态确有米游社验证码签到/过码实现；当前验证码风控仍存在但非全账号全时段必弹；商业 solver 单次现金成本通常较低；本项目生产级接入的硬约束是 PLUGIN_CONTRACT v2 明确排除 solver、缺少 solver key 秘密模型和宿主侧能力设计。是否调整“不做验证码 provider/打码服务”仍需用户显式决策。
+- 文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main`、`git diff --check`；console 中部分中文输出受 Windows 编码影响显示为乱码，但退出码为 0。
+- 未运行 Go 测试或浏览器 smoke，因为本分支不改 Go 代码、前端或运行逻辑；未连接真实米哈游服务器，未创建/调用真实打码服务账号，报告中的价格、题型支持和成功率均只是公开资料快照。
+
 分支 `feat/agent-log-debug-access` 验证观察（2026-12-14 12:31 Asia/Shanghai，notebook 本机 linked worktree，尚未合并）：
 
 - 已实现 D-0031/CR-0002：agent 日志接口新增 `plugin_observations` 日常运维投影与 `plugin_debug_transcripts` 显式高风险调试类型；`run_id` 精确查询；`signin_evidence` 查询时从既有 transcript 保守区分真实写通过、写被接受、已签假绿、验证码/风控、写拒绝、凭据失效、混合和证据不足/矛盾；不修改签到行为、插件契约、插件 artifact 或实验流量，无数据库 schema 变化，既有 token 不自动获得新类型。

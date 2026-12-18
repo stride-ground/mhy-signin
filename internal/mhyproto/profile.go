@@ -34,15 +34,17 @@ type Profile struct {
 	PassportWeb         string
 	PassportExchangeURL string
 
-	BBSAPI         string
-	WebAPI         string
-	AccountInfoURL string
-	BBSTasksURL    string
-	BBSSignURL     string
-	BBSPostListURL string
-	BBSDetailURL   string
-	BBSShareURL    string
-	BBSLikeURL     string
+	BBSAPI                   string
+	WebAPI                   string
+	AccountInfoURL           string
+	BBSTasksURL              string
+	BBSSignURL               string
+	BBSPostListURL           string
+	BBSDetailURL             string
+	BBSShareURL              string
+	BBSLikeURL               string
+	BBSCreateVerificationURL string
+	BBSVerifyVerificationURL string
 
 	BBSForums map[int]BBSForum
 	CNGames   []GameDef
@@ -74,15 +76,17 @@ func DefaultProfile() Profile {
 		PassportWeb:         passportWeb,
 		PassportExchangeURL: passportCN + "/account/ma-cn-session/app/exchange",
 
-		BBSAPI:         bbsAPI,
-		WebAPI:         webAPI,
-		AccountInfoURL: webAPI + "/binding/api/getUserGameRolesByCookie",
-		BBSTasksURL:    bbsAPI + "/apihub/wapi/getUserMissionsState",
-		BBSSignURL:     bbsAPI + "/apihub/app/api/signIn",
-		BBSPostListURL: bbsAPI + "/post/api/getForumPostList",
-		BBSDetailURL:   bbsAPI + "/post/api/getPostFull",
-		BBSShareURL:    bbsAPI + "/apihub/api/getShareConf",
-		BBSLikeURL:     bbsAPI + "/apihub/sapi/upvotePost",
+		BBSAPI:                   bbsAPI,
+		WebAPI:                   webAPI,
+		AccountInfoURL:           webAPI + "/binding/api/getUserGameRolesByCookie",
+		BBSTasksURL:              bbsAPI + "/apihub/wapi/getUserMissionsState",
+		BBSSignURL:               bbsAPI + "/apihub/app/api/signIn",
+		BBSPostListURL:           bbsAPI + "/post/api/getForumPostList",
+		BBSDetailURL:             bbsAPI + "/post/api/getPostFull",
+		BBSShareURL:              bbsAPI + "/apihub/api/getShareConf",
+		BBSLikeURL:               bbsAPI + "/apihub/sapi/upvotePost",
+		BBSCreateVerificationURL: bbsAPI + "/misc/api/createVerification",
+		BBSVerifyVerificationURL: bbsAPI + "/misc/api/verifyVerification",
 
 		BBSForums: map[int]BBSForum{
 			1:  {ID: "1", ForumID: "1", Name: "崩坏3"},

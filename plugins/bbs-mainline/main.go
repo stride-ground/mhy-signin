@@ -20,18 +20,20 @@ type forum struct {
 }
 
 type profile struct {
-	SaltApp        string           `json:"salt_app"`
-	SaltWeb        string           `json:"salt_web"`
-	SaltX6         string           `json:"salt_x6"`
-	AppVersion     string           `json:"app_version"`
-	AppID          string           `json:"app_id"`
-	BBSTasksURL    string           `json:"bbs_tasks_url"`
-	BBSSignURL     string           `json:"bbs_sign_url"`
-	BBSPostListURL string           `json:"bbs_post_list_url"`
-	BBSDetailURL   string           `json:"bbs_detail_url"`
-	BBSShareURL    string           `json:"bbs_share_url"`
-	BBSLikeURL     string           `json:"bbs_like_url"`
-	Forums         map[string]forum `json:"forums"`
+	SaltApp                  string           `json:"salt_app"`
+	SaltWeb                  string           `json:"salt_web"`
+	SaltX6                   string           `json:"salt_x6"`
+	AppVersion               string           `json:"app_version"`
+	AppID                    string           `json:"app_id"`
+	BBSTasksURL              string           `json:"bbs_tasks_url"`
+	BBSSignURL               string           `json:"bbs_sign_url"`
+	BBSPostListURL           string           `json:"bbs_post_list_url"`
+	BBSDetailURL             string           `json:"bbs_detail_url"`
+	BBSShareURL              string           `json:"bbs_share_url"`
+	BBSLikeURL               string           `json:"bbs_like_url"`
+	BBSCreateVerificationURL string           `json:"bbs_create_verification_url"`
+	BBSVerifyVerificationURL string           `json:"bbs_verify_verification_url"`
+	Forums                   map[string]forum `json:"forums"`
 }
 
 type jsonAPI interface {
@@ -392,6 +394,238 @@ func (r *runner) sharePost(postID string) {
 	_, _, _, _ = r.doJSON("GET", r.p.BBSShareURL+"?"+q.Encode(), r.bbsHeaders(false), "")
 }
 
+// ---- CR-0003 geetest_recovery 两阶段人机协作恢复 ----
+
+func recoveryTaskResult() pluginapi.TaskResult {
+	return pluginapi.TaskResult{Key: "mihoyobbs", Name: "米游社社区签到", Status: "success"}
+}
+
+func recoveryResult(task pluginapi.TaskResult, logs []string) moduleResult {
+	return moduleResult{
+		Failed:            task.Status == "failed",
+		Partial:           task.Status == "partial",
+		Captcha:           task.Status == "captcha",
+		CredentialExpired: task.Status == "credential_expired",
+		Tasks:             []pluginapi.TaskResult{task},
+	}
+}
+
+func (r *runner) signOnce(f forum, extraHeaders map[string]string) (map[string]any, error) {
+	body := fmt.Sprintf(`{"gids":%s}`, f.ID)
+	ts, nonce := nowNonce()
+	h := r.bbsHeaders(false)
+	h["DS"] = dsX6(ts, nonce, "", body, r.p.SaltX6)
+	for key, value := range extraHeaders {
+		h[key] = value
+	}
+	out, _, _, err := r.doJSON("POST", r.p.BBSSignURL, h, body)
+	return out, err
+}
+
+func (r *runner) readbackSignEvidence() bool {
+	j, _, _, err := r.doJSON("GET", r.p.BBSTasksURL+"?point_sn=myb", r.bbsHeaders(true), "")
+	return err == nil && retcode(j) == 0 && parseMissions(j).Sign
+}
+
+func (r *runner) recoveryForum() forum {
+	cfg := r.run.TaskConfig
+	forums := []forum{}
+	for _, id := range intList(cfg, "checkin_list") {
+		if f, ok := r.p.Forums[fmt.Sprint(id)]; ok {
+			forums = append(forums, f)
+		}
+	}
+	if len(forums) == 0 {
+		return r.p.Forums["5"]
+	}
+	return forums[0]
+}
+
+func interactionString(m map[string]any, key string) string {
+	s, _ := m[key].(string)
+	return s
+}
+
+func (r *runner) runRecovery() pluginapi.ResultMessage {
+	if !hasSecret(r.run, "stoken") {
+		task := recoveryTaskResult()
+		markWithCode(&task, "credential_expired", "凭据不完整，需要重新授权", "credential_expired")
+		res := recoveryResult(task, []string{"凭据不完整，无法执行恢复"})
+		return pluginapi.ResultMessage{Status: resultStatus(res), Tasks: res.Tasks, Logs: []string{"凭据不完整，无法执行恢复"}}
+	}
+	if r.run.Interaction.Phase == 2 {
+		return r.recoveryPhase2()
+	}
+	return r.recoveryPhase1()
+}
+
+func (r *runner) recoveryPhase1() pluginapi.ResultMessage {
+	task := recoveryTaskResult()
+	logs := []string{}
+	finish := func() pluginapi.ResultMessage {
+		res := recoveryResult(task, logs)
+		return pluginapi.ResultMessage{Status: resultStatus(res), Tasks: res.Tasks, Logs: logs}
+	}
+	f := r.recoveryForum()
+	out, err := r.signOnce(f, nil)
+	if err != nil {
+		markWithCode(&task, "failed", "签到请求网络失败", "net_failure")
+		logs = append(logs, "签到请求网络失败，请稍后重试")
+		return finish()
+	}
+	switch retcode(out) {
+	case 0:
+		evidence := "write_accepted"
+		if r.readbackSignEvidence() {
+			evidence = "write_confirmed"
+			logs = append(logs, f.Name+"签到成功（已确认）")
+		} else {
+			logs = append(logs, f.Name+"签到成功")
+		}
+		res := recoveryResult(task, logs)
+		return pluginapi.ResultMessage{Status: resultStatus(res), Tasks: res.Tasks, Logs: logs, WriteEvidence: evidence}
+	case -100:
+		markWithCode(&task, "credential_expired", "Cookie 已失效", "credential_expired")
+		logs = append(logs, "登录状态已失效，需要重新扫码授权")
+		return finish()
+	case 1034:
+		logs = append(logs, "社区签到触发验证码")
+	default:
+		markWithCode(&task, "failed", fmt.Sprintf("签到失败 retcode=%d", retcode(out)), fmt.Sprintf("retcode:%d", retcode(out)))
+		return finish()
+	}
+	j, _, _, err := r.doJSON("GET", r.p.BBSCreateVerificationURL+"?is_high=true", r.bbsHeaders(false), "")
+	if err != nil {
+		markWithCode(&task, "failed", "获取验证码挑战网络失败", "net_failure")
+		return finish()
+	}
+	if retcode(j) == -100 {
+		markWithCode(&task, "credential_expired", "Cookie 已失效", "credential_expired")
+		logs = append(logs, "登录状态已失效，需要重新扫码授权")
+		return finish()
+	}
+	if retcode(j) != 0 {
+		markWithCode(&task, "failed", fmt.Sprintf("获取验证码挑战失败 retcode=%d", retcode(j)), fmt.Sprintf("retcode:%d", retcode(j)))
+		return finish()
+	}
+	data := dataMap(j)
+	gt, _ := data["gt"].(string)
+	challenge, _ := data["challenge"].(string)
+	if gt != "" && challenge != "" {
+		newCaptcha := "1"
+		if nc, ok := data["new_captcha"].(bool); ok && !nc {
+			newCaptcha = "0"
+		}
+		markWithCode(&task, "captcha", "需要完成人机验证", "captcha")
+		res := recoveryResult(task, logs)
+		return pluginapi.ResultMessage{
+			Status: resultStatus(res),
+			Tasks:  res.Tasks,
+			Logs:   logs,
+			Interaction: &pluginapi.InteractionOutput{
+				Kind:    "geetest",
+				Version: "v3",
+				Challenge: map[string]any{
+					"gt":          gt,
+					"challenge":   challenge,
+					"new_captcha": newCaptcha,
+				},
+			},
+		}
+	}
+	if captchaID, _ := data["captcha_id"].(string); captchaID != "" {
+		markWithCode(&task, "failed", "当前验证码为极验 v4 形态，本版本暂不支持，请使用官方 App 手动验证", "captcha_v4_unsupported")
+		return finish()
+	}
+	markWithCode(&task, "failed", "验证码挑战形态无法识别，请使用官方 App 手动验证", "captcha_shape_unknown")
+	return finish()
+}
+
+func (r *runner) recoveryPhase2() pluginapi.ResultMessage {
+	task := recoveryTaskResult()
+	logs := []string{}
+	finish := func() pluginapi.ResultMessage {
+		res := recoveryResult(task, logs)
+		return pluginapi.ResultMessage{Status: resultStatus(res), Tasks: res.Tasks, Logs: logs}
+	}
+	challengeEcho := r.run.Interaction.Challenge
+	resolution := r.run.Interaction.Resolution
+	version := interactionString(challengeEcho, "version")
+	if version == "" {
+		version = "v3"
+	}
+	if version != "v3" {
+		markWithCode(&task, "failed", "当前验证码形态本版本暂不支持", "captcha_v4_unsupported")
+		return finish()
+	}
+	storedChallenge := interactionString(challengeEcho, "challenge")
+	validate := interactionString(resolution, "geetest_validate")
+	seccode := interactionString(resolution, "geetest_seccode")
+	userChallenge := interactionString(resolution, "geetest_challenge")
+	if validate == "" || userChallenge == "" {
+		markWithCode(&task, "failed", "验证结果不完整", "resolution_invalid")
+		return finish()
+	}
+	if userChallenge != storedChallenge {
+		markWithCode(&task, "captcha", "验证结果与挑战不匹配，请刷新验证码重试", "challenge_mismatch")
+		return finish()
+	}
+	if seccode == "" {
+		seccode = validate + "|jordan"
+	}
+	verifyBody := jsonBody(map[string]any{
+		"geetest_challenge": userChallenge,
+		"geetest_validate":  validate,
+		"geetest_seccode":   seccode,
+	})
+	verify, _, _, err := r.doJSON("POST", r.p.BBSVerifyVerificationURL, r.bbsHeaders(false), verifyBody)
+	if err != nil {
+		markWithCode(&task, "failed", "提交验证结果网络失败", "net_failure")
+		return finish()
+	}
+	if retcode(verify) == -100 {
+		markWithCode(&task, "credential_expired", "Cookie 已失效", "credential_expired")
+		return finish()
+	}
+	if retcode(verify) != 0 {
+		markWithCode(&task, "captcha", "验证未通过，请刷新验证码重新完成", "verify_rejected")
+		logs = append(logs, fmt.Sprintf("米游社未确认验证结果 retcode=%d", retcode(verify)))
+		return finish()
+	}
+	businessChallenge, _ := dataMap(verify)["challenge"].(string)
+	if businessChallenge == "" {
+		markWithCode(&task, "captcha", "米游社未返回业务 challenge，请刷新验证码重试", "verify_incomplete")
+		return finish()
+	}
+	f := r.recoveryForum()
+	out, err := r.signOnce(f, map[string]string{"x-rpc-challenge": businessChallenge})
+	if err != nil {
+		markWithCode(&task, "failed", "重试签到请求网络失败", "net_failure")
+		return finish()
+	}
+	switch retcode(out) {
+	case 0:
+		evidence := "write_accepted"
+		if r.readbackSignEvidence() {
+			evidence = "write_confirmed"
+			logs = append(logs, f.Name+"签到成功（已确认）")
+		} else {
+			logs = append(logs, f.Name+"签到成功")
+		}
+		res := recoveryResult(task, logs)
+		return pluginapi.ResultMessage{Status: resultStatus(res), Tasks: res.Tasks, Logs: logs, WriteEvidence: evidence}
+	case -100:
+		markWithCode(&task, "credential_expired", "Cookie 已失效", "credential_expired")
+		return finish()
+	case 1034:
+		markWithCode(&task, "captcha", "验证后签到仍触发验证码，请刷新验证码重试", "still_captcha")
+		return finish()
+	default:
+		markWithCode(&task, "failed", fmt.Sprintf("重试签到失败 retcode=%d", retcode(out)), fmt.Sprintf("retcode:%d", retcode(out)))
+		return finish()
+	}
+}
+
 func resultStatus(res moduleResult) string {
 	switch {
 	case res.Reauth:
@@ -415,6 +649,14 @@ func runJob(run pluginapi.RunMessage, host jsonAPI) pluginapi.ResultMessage {
 		return pluginapi.ResultMessage{Status: "failed", Tasks: []pluginapi.TaskResult{{Key: "mihoyobbs", Name: "米游社社区签到", Status: "failed", Reason: "插件 profile 无效", ReasonCode: "plugin_internal"}}, Logs: []string{"插件 profile 无效"}}
 	}
 	r := &runner{run: run, host: host, p: p}
+	if run.Interaction != nil {
+		if run.Interaction.Kind != "geetest_recovery" {
+			task := recoveryTaskResult()
+			markWithCode(&task, "failed", "恢复指令不受支持", "interaction_unsupported")
+			return pluginapi.ResultMessage{Status: "failed", Tasks: []pluginapi.TaskResult{task}, Logs: []string{"恢复指令不受支持"}}
+		}
+		return r.runRecovery()
+	}
 	res := r.runBBS()
 	return pluginapi.ResultMessage{Status: resultStatus(res), Tasks: res.Tasks, Logs: r.logs, DeviceUpdates: nil}
 }

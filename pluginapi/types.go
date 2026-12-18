@@ -12,6 +12,7 @@ const (
 	DefaultMaxLogBytes          = 64 * 1024
 	MaxTasks                    = 64
 	MaxDeviceUpdateBytes        = 4 * 1024
+	MaxInteractionBytes         = 8 * 1024
 	DefaultRunSeconds           = 300
 	DefaultRunSecondsCap        = 600
 	HostRunSecondsHardCap       = 900
@@ -107,17 +108,37 @@ type Meta struct {
 	} `json:"plugin"`
 }
 
+// InteractionInput 是宿主下发给插件的人机协作恢复指令。
+// kind 目前仅定义 "geetest_recovery"；phase=1 表示重试签到并按需创建挑战，
+// phase=2 表示使用用户提交的验证结果完成服务端校验并重试签到。
+type InteractionInput struct {
+	Kind       string         `json:"kind"`
+	Phase      int            `json:"phase"`
+	Challenge  map[string]any `json:"challenge,omitempty"`
+	Resolution map[string]any `json:"resolution,omitempty"`
+}
+
+// InteractionOutput 是插件在 phase=1 探测到验证码后交回的新鲜挑战材料。
+// kind 目前仅定义 "geetest"；challenge 为 v3 {gt,challenge,new_captcha}
+// 或 v4 {captcha_id,risk_type} 的原始键值，宿主不解释其语义。
+type InteractionOutput struct {
+	Kind      string         `json:"kind"`
+	Version   string         `json:"version"`
+	Challenge map[string]any `json:"challenge"`
+}
+
 type RunMessage struct {
-	Type       string          `json:"type"`
-	PluginAPI  int             `json:"plugin_api"`
-	Job        Job             `json:"job"`
-	Account    Account         `json:"account"`
-	SecretRefs []string        `json:"secret_refs"`
-	Device     map[string]any  `json:"device"`
-	TaskConfig map[string]any  `json:"task_config"`
-	Profile    json.RawMessage `json:"profile"`
-	Limits     Limits          `json:"limits"`
-	Meta       Meta            `json:"meta"`
+	Type        string            `json:"type"`
+	PluginAPI   int               `json:"plugin_api"`
+	Job         Job               `json:"job"`
+	Account     Account           `json:"account"`
+	SecretRefs  []string          `json:"secret_refs"`
+	Device      map[string]any    `json:"device"`
+	TaskConfig  map[string]any    `json:"task_config"`
+	Profile     json.RawMessage   `json:"profile"`
+	Limits      Limits            `json:"limits"`
+	Meta        Meta              `json:"meta"`
+	Interaction *InteractionInput `json:"interaction,omitempty"`
 }
 
 type HTTPJSONParams struct {
@@ -170,9 +191,13 @@ type TaskResult struct {
 }
 
 type ResultMessage struct {
-	Type          string         `json:"type"`
-	Status        string         `json:"status"`
-	Tasks         []TaskResult   `json:"tasks"`
-	Logs          []string       `json:"logs,omitempty"`
-	DeviceUpdates map[string]any `json:"device_updates"`
+	Type          string             `json:"type"`
+	Status        string             `json:"status"`
+	Tasks         []TaskResult       `json:"tasks"`
+	Logs          []string           `json:"logs,omitempty"`
+	DeviceUpdates map[string]any     `json:"device_updates"`
+	Interaction   *InteractionOutput `json:"interaction,omitempty"`
+	// WriteEvidence 只在人机协作恢复成功时有意义：
+	// write_accepted（写请求被接受）或 write_confirmed（readback 确认）。
+	WriteEvidence string `json:"write_evidence,omitempty"`
 }

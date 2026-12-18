@@ -1,6 +1,9 @@
 package signin
 
-import "github.com/stride-ground/mhy-signin/internal/mhyproto"
+import (
+	"github.com/stride-ground/mhy-signin/internal/mhyproto"
+	"github.com/stride-ground/mhy-signin/pluginapi"
+)
 
 const (
 	ModuleKindBBS    = "bbs"
@@ -60,11 +63,12 @@ func (v SecretValues) Resolve(name string) string {
 }
 
 type ModuleInput struct {
-	Account    AccountMeta
-	Secrets    SecretSource
-	Device     map[string]any
-	TaskConfig map[string]any
-	Profile    mhyproto.Profile
+	Account     AccountMeta
+	Secrets     SecretSource
+	Device      map[string]any
+	TaskConfig  map[string]any
+	Profile     mhyproto.Profile
+	Interaction *pluginapi.InteractionInput
 }
 
 type ModuleOutput struct {
@@ -75,6 +79,8 @@ type ModuleOutput struct {
 	Implementation    any
 	DeviceUpdates     map[string]any
 	DeviceUpdateError string
+	Interaction       *pluginapi.InteractionOutput
+	WriteEvidence     string
 }
 
 type Module interface {
@@ -127,10 +133,19 @@ func standardModuleOutput(res moduleResult, logs []string) ModuleOutput {
 	return out
 }
 
+// NewBuiltinBBSModule 返回内置 BBS 模块，供恢复编排等需要绕过
+// 标准双模块流程的调用方显式使用。
+func NewBuiltinBBSModule(client *Client) Module {
+	return builtinBBSModule{client: client}
+}
+
 type builtinBBSModule struct{ client *Client }
 
 func (m builtinBBSModule) Kind() string { return ModuleKindBBS }
 func (m builtinBBSModule) Run(input ModuleInput) ModuleOutput {
+	if input.Interaction != nil {
+		return m.client.runBBSRecovery(input)
+	}
 	res, logs := m.client.captureModuleRun(func() moduleResult {
 		return m.client.runBBS(input.legacyContext(), input.Profile)
 	})

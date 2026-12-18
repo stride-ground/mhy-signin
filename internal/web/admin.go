@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -312,6 +313,23 @@ func (s *Server) adminUserByID(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, userOut(updated))
 }
 
+// normalizePublicBaseURL 校验并规范化公开访问地址：必须 http/https、
+// 无 userinfo/query/fragment，去除尾部斜杠。空字符串表示未配置（禁用恢复链接）。
+func normalizePublicBaseURL(raw string) (string, string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return "", "public_base_url 必须是合法的 http/https 地址"
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", "public_base_url 不能包含用户信息、查询或 fragment"
+	}
+	return strings.TrimRight(u.Scheme+"://"+u.Host+u.Path, "/"), ""
+}
+
 type notificationSettingsIn struct {
 	SMTPHost                       *string `json:"smtp_host"`
 	SMTPPort                       *int    `json:"smtp_port"`
@@ -326,10 +344,11 @@ type notificationSettingsIn struct {
 	AdminNotifyOnCredentialExpired *bool   `json:"admin_notify_on_credential_expired"`
 	AdminNotifyDigest              *bool   `json:"admin_notify_digest"`
 	RateLimitMinutes               *int    `json:"rate_limit_minutes"`
+	PublicBaseURL                  *string `json:"public_base_url"`
 }
 
 func settingsOut(v store.NotificationSettings) map[string]any {
-	return map[string]any{"smtp_host": v.SMTPHost, "smtp_port": v.SMTPPort, "smtp_username": v.SMTPUsername, "smtp_from": v.SMTPFrom, "smtp_use_tls": v.SMTPUseTLS, "has_smtp_password": v.SMTPPasswordEnc != "", "admin_notify_enabled": v.AdminNotifyEnabled, "admin_notify_email": v.AdminNotifyEmail, "admin_notify_on_failure": v.AdminNotifyOnFailure, "admin_notify_on_captcha": v.AdminNotifyOnCaptcha, "admin_notify_on_credential_expired": v.AdminNotifyOnCredentialExpired, "admin_notify_digest": v.AdminNotifyDigest, "rate_limit_minutes": v.RateLimitMinutes}
+	return map[string]any{"smtp_host": v.SMTPHost, "smtp_port": v.SMTPPort, "smtp_username": v.SMTPUsername, "smtp_from": v.SMTPFrom, "smtp_use_tls": v.SMTPUseTLS, "has_smtp_password": v.SMTPPasswordEnc != "", "admin_notify_enabled": v.AdminNotifyEnabled, "admin_notify_email": v.AdminNotifyEmail, "admin_notify_on_failure": v.AdminNotifyOnFailure, "admin_notify_on_captcha": v.AdminNotifyOnCaptcha, "admin_notify_on_credential_expired": v.AdminNotifyOnCredentialExpired, "admin_notify_digest": v.AdminNotifyDigest, "rate_limit_minutes": v.RateLimitMinutes, "public_base_url": v.PublicBaseURL}
 }
 func (s *Server) notificationSettings(w http.ResponseWriter, r *http.Request) {
 	sess, ok := s.requireAdmin(w, r)
@@ -396,6 +415,14 @@ func (s *Server) notificationSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		v.RateLimitMinutes = *in.RateLimitMinutes
+	}
+	if in.PublicBaseURL != nil {
+		normalized, errText := normalizePublicBaseURL(*in.PublicBaseURL)
+		if errText != "" {
+			writeError(w, 422, errText)
+			return
+		}
+		v.PublicBaseURL = normalized
 	}
 	if in.SMTPPassword != nil {
 		if *in.SMTPPassword != "" {
