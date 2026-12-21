@@ -275,6 +275,12 @@ func auditLogOut(row store.AuditLog) map[string]any {
 	return map[string]any{"id": row.ID, "actor": row.Actor, "action": row.Action, "target_type": row.TargetType, "target_id": row.TargetID, "ip": row.IP, "created_at": row.CreatedAt, "detail": jsonMap(row.DetailJSONSafe, map[string]any{})}
 }
 
+func auditPrivilegedLogOut(row store.AuditLog) map[string]any {
+	out := auditLogOut(row)
+	out["detail_privileged"] = jsonMap(row.DetailJSONPrivileged, map[string]any{})
+	return out
+}
+
 func notificationLogOut(row store.NotificationEvent, names map[int64]string) map[string]any {
 	return map[string]any{"id": row.ID, "account_id": nullableInt64(row.AccountID), "account_display_name": names[row.AccountID], "event_type": row.EventType, "recipient": row.Recipient, "status": row.Status, "error_message_safe": nullable(row.ErrorMessageSafe), "not_before": nullable(row.NotBefore), "processed_at": nullable(row.ProcessedAt), "created_at": row.CreatedAt}
 }
@@ -326,6 +332,14 @@ func (s *Server) queryAuthorizedLogs(token store.LogAccessToken, types []string,
 			}
 			for _, row := range rows {
 				items = append(items, auditLogOut(row))
+			}
+		case "audit_logs_privileged":
+			rows, err := s.db.ListAuditLogsRange(limit, fromUTC, toUTC)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				items = append(items, auditPrivilegedLogOut(row))
 			}
 		case "notification_events":
 			rows, err := s.db.ListNotificationEventsRange(limit, fromUTC, toUTC)
@@ -509,11 +523,13 @@ func (s *Server) logsQueryCapability() agentCapability {
 			{Title: "查询授权范围内全部类型的最近记录", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs\""},
 			{Title: "查询某天签到运行与插件观测投影", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=run_records,plugin_observations&date_from=2026-12-13&date_to=2026-12-13&limit=100\""},
 			{Title: "精确复查一个 run 的原始插件调试 transcript", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=plugin_debug_transcripts&run_id=84\""},
+			{Title: "复查通知设置公开地址的规范化前后值", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=audit_logs_privileged&date_from=2026-12-21&date_to=2026-12-21\""},
 		},
 		Notes: []string{
 			"参数校验通过后、执行查询前会先原子消耗一次使用次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。请先确认参数合法再发起请求。",
 			"一次性 token（usage_limit=1）只能成功查询一次；日常查询建议省略 types 一次拿全授权范围，包含 plugin_debug_transcripts 时优先用 run_id 精确复查，避免浪费次数。",
 			"该接口只覆盖 SQLite 中的结构化运营记录，不包含服务器 stdout/systemd journal。",
+			"audit_logs_privileged 是管理员显式授权的高权限审计详情类型：与普通 audit_logs 返回同一批审计行，但额外输出 detail_privileged；当前只用于白名单非秘密配置原值（现阶段为 public_base_url 的规范化前后值），用于排查配置错写。Cookie/SToken/LToken/ticket/云游戏 token/SMTP 密码/加密密钥/日志 token 等秘密不得进入该字段。items[] 形状在 audit_logs 基础上增加 detail_privileged。",
 			"plugin_diagnostics 按运行暴露插件诊断子集：status、runtime_error、stderr_safe 摘录；不含 transcript。",
 			"plugin_observations 是日常运维/归因投影：从 transcript 派生插件日志、capability 摘要、device/fp 存在性、challenge/mission 白名单事实和 signin_evidence；不包含上游 body 原文、请求/响应头原文、设备 ID/fp 原值或 gt/challenge 原值。",
 			"plugin_observations.items[] 形状：{id,run_id,kind,plugin_id,version,sha256,status,created_at,projector_version,transcript:{present,parse_error,truncated_entries,entry_count},logs[],logs_truncated,capability_calls[],device_observations,signin_evidence,challenge_observations?,mission_observations?}。logs 最多 80 条/8000 rune。",

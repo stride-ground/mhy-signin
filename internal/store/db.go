@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 8
+const SchemaVersion = 9
 
 const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
@@ -100,6 +100,9 @@ func migrateExisting(db *sql.DB) error {
 		name    string
 		columns []struct{ column, ddl string }
 	}{
+		{"audit_logs", []struct{ column, ddl string }{
+			{"detail_json_privileged", "ALTER TABLE audit_logs ADD COLUMN detail_json_privileged TEXT NOT NULL DEFAULT '{}'"},
+		}},
 		{"notification_events", []struct{ column, ddl string }{
 			{"subject", "ALTER TABLE notification_events ADD COLUMN subject TEXT NOT NULL DEFAULT ''"},
 			{"body", "ALTER TABLE notification_events ADD COLUMN body TEXT NOT NULL DEFAULT ''"},
@@ -333,7 +336,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
  target_id TEXT NOT NULL DEFAULT '',
  ip TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL,
- detail_json_safe TEXT NOT NULL DEFAULT '{}'
+ detail_json_safe TEXT NOT NULL DEFAULT '{}',
+ detail_json_privileged TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS notification_events (
  id INTEGER PRIMARY KEY AUTOINCREMENT,

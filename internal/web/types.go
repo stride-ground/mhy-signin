@@ -104,6 +104,11 @@ func (s *Server) audit(sess auth.Session, r *http.Request, action, targetType, t
 	b, _ := json.Marshal(detail)
 	_ = s.db.Audit(sess.Username, action, targetType, targetID, auth.ClientIP(r), string(b))
 }
+func (s *Server) auditPrivileged(sess auth.Session, r *http.Request, action, targetType, targetID string, detail, privilegedDetail map[string]any) {
+	b, _ := json.Marshal(detail)
+	privileged, _ := json.Marshal(privilegedDetail)
+	_ = s.db.AuditWithPrivilegedDetail(sess.Username, action, targetType, targetID, auth.ClientIP(r), string(b), string(privileged))
+}
 
 func DefaultTaskConfig() map[string]any {
 	return map[string]any{

@@ -13,7 +13,7 @@ var ErrLogAccessTokenRevoked = errors.New("log access token revoked")
 var ErrLogAccessTokenExhausted = errors.New("log access token exhausted")
 var ErrLogAccessTokenInvalid = errors.New("log access token invalid")
 
-var LogAccessTypes = []string{"run_records", "audit_logs", "notification_events", "schedule_jobs", "login_sessions", "plugin_diagnostics", "plugin_observations", "plugin_debug_transcripts"}
+var LogAccessTypes = []string{"run_records", "audit_logs", "audit_logs_privileged", "notification_events", "schedule_jobs", "login_sessions", "plugin_diagnostics", "plugin_observations", "plugin_debug_transcripts"}
 
 func ValidLogAccessType(value string) bool {
 	for _, item := range LogAccessTypes {
@@ -180,15 +180,15 @@ func timeRangeFilter(column, fromUTC, toUTC string) (string, []any) {
 func (db *DB) ListAuditLogsRange(limit int, fromUTC, toUTC string) ([]AuditLog, error) {
 	where, args := timeRangeFilter("created_at", fromUTC, toUTC)
 	args = append(args, logLimit(limit))
-	rows, err := db.Query("SELECT id,actor,action,target_type,target_id,ip,created_at,detail_json_safe FROM audit_logs WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
+	rows, err := db.Query("SELECT "+auditCols+" FROM audit_logs WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []AuditLog{}
 	for rows.Next() {
-		var a AuditLog
-		if err := rows.Scan(&a.ID, &a.Actor, &a.Action, &a.TargetType, &a.TargetID, &a.IP, &a.CreatedAt, &a.DetailJSONSafe); err != nil {
+		a, err := scanAuditLog(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, a)

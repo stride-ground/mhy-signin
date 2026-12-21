@@ -339,3 +339,21 @@
 - 替代方案：商业/自托管 solver——费用、solver key 秘密模型、第三方共享与契约冲突，且 solver 农场信号在风控眼里更可疑，未采用；服务器端 headless/远程浏览器执行 Geetest——工程复杂度高、自动化指纹可疑、违背单静态二进制部署形态，未采用；可重复使用 2 小时 bearer 链接——重放面大且不必要：session cookie 已覆盖同浏览器误关/刷新/重复点击，跨设备由重发兜底，未采用；自然日 24 点失效——有效期随签发时刻极度不均且受通知投递节流影响，改为固定 TTL，未采用；插件进程同步阻塞等待用户——会占用串行 runner 阻塞后续账号，改为两阶段，未采用；维持只引导官方 App——用户摩擦大，保留为兜底而非主路径。
 - 影响：captcha 事件用户路径、通知邮件内容（首次含链接）、认证边界（新增一次性操作授权凭证类别）、执行架构（交互式两阶段恢复）、PLUGIN_CONTRACT 附录 C 指引语义与交互机制、数据库 schema（新增恢复状态表）均发生实质变化，权威范围与不变量以 CR-0003 为准；实施时需同步修订 `SECURITY.md`（magic link 凭证类别）、`docs/ARCHITECTURE.md`（恢复数据流）、`docs/PLUGIN_CONTRACT.md`、`internal/guidance/registry.json` 指引文案。部署形态不变（单二进制 + SQLite），但前端首次引入运行时加载的第三方官方 Geetest JS，需在恢复页以独立 CSP 最小化放行。不改变凭据 custody/加密边界、签到串行不变量、国际服/云游戏延期边界。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。magic link 不是米哈游密码登录主流程的反向代理，不触及核心不变量第 8 条。
+
+### D-0033：通知设置审计拆分为普通布尔层与显式授权的非秘密配置详情层
+
+- 状态：approved
+- 日期：2026-12-21
+- 批准证据：用户在复盘 `public_base_url` 首次生效时间无法由审计证明后，明确要求“另开一个分支”修复，并指定“普通层记录true和false即可。但是需要一个高权限的审计层，记录这种真实的非机密配置信息。用来排除是否是错配了url导致的一系列故障。也符合现在两层日志的架构。”
+- 关联变更：[CR-0004](changes/CR-0004.md)
+- 决策：
+  1. SQLite schema v9 为 `audit_logs` 增加 `detail_json_privileged`，与既有 `detail_json_safe` 在同一审计行内分离保存；普通审计读取链路继续只使用 `detail_json_safe`，既有行默认 `{}`。
+  2. 通知设置成功保存写 `settings.notifications.update` 审计时，普通层只记录布尔状态：`public_base_url_present`（请求是否携带字段）、`public_base_url_configured`（保存后的有效值是否非空）、`public_base_url_changed`（规范化前后值是否变化）。比较使用规范化后的有效值，尾部斜杠和首尾空白不构成逻辑变化。
+  3. 高权限层在同一审计行记录白名单非秘密配置原值；当前唯一白名单字段是 `public_base_url` 的规范化 `before`/`after`。即使 PATCH 未携带该字段，也记录保存后仍生效的当前值，以便判断其他通知设置保存是否意外改变它。
+  4. agent 日志接口新增 `audit_logs_privileged` 类型：必须管理员单独显式勾选，不随“全部常规类型”自动授权；它返回与普通 `audit_logs` 相同的审计行并额外输出 `detail_privileged`。普通 `audit_logs` 永不输出 `detail_privileged`；既有 token 不自动获得新增类型。
+  5. 管理员 WebUI/管理 API 属于全权限操作面，可把普通详情与高权限详情并排展示给管理员；委托给 agent 时仍必须由 token 类型显式授权。该模式沿用插件调试 transcript 的日常/高权限双层思想，但不把非秘密配置原值等同于高风险协议原文。
+  6. `detail_json_privileged` 不是秘密通道：SMTP 密码、Cookie/SToken/LToken/ticket/云游戏 token、加密密钥、日志 token 和其他凭据秘密永远不得写入。后续若要扩大非秘密配置白名单，必须先评审该字段的私密性并同步 SECURITY/ARCHITECTURE/TEST_PLAN 与 agent 文档。
+  7. 422 校验失败不改变配置，本次仍不写成功审计，也不新增失败尝试审计；是否审计失败尝试是独立语义变化，需另行决策。
+- 替代方案：只在普通审计 detail 中记录真实 URL——会把配置原值暴露给所有既有 `audit_logs` token，违背最小授权，未采用；另建独立敏感审计表——理论上隔离更强，但需要额外的关联写入和查询；在本威胁模型下数据库文件本身已是受限资产，同行双列与同事务两行对 agent 输出授权没有实质差别，同行双列迁移和查询更简单，未采用；记录全部通知配置原值——SMTP 用户名、邮箱和 host 超出本次排障必要性且可能暴露更多运营元数据，未采用；审计 422 失败尝试——有助于诊断输入错误但会扩大审计语义并需定义失败动作/限流噪声，本次不单方面扩大。
+- 影响：SQLite schema v9；`audit_logs` 普通输出契约保持布尔化，新增显式授权 `audit_logs_privileged` 类型；管理端令牌 UI、创建后使用说明、管理员审计展示、公开 `/api/agent` 同源文档、SECURITY/ARCHITECTURE/PRD/TEST_PLAN/CHANGELOG 均需同步。既有 token 不 retroactively 扩大权限，既有审计行也不 retroactively 补齐配置历史。凭据 custody、加密边界、签到串行、通知投递和恢复链路语义不变。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。

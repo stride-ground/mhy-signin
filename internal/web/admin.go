@@ -376,6 +376,7 @@ func (s *Server) notificationSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 422, "请求格式不正确")
 		return
 	}
+	previousPublicBaseURL := v.PublicBaseURL
 	if in.SMTPHost != nil {
 		v.SMTPHost = *in.SMTPHost
 	}
@@ -441,7 +442,16 @@ func (s *Server) notificationSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, err.Error())
 		return
 	}
-	s.audit(sess, r, "settings.notifications.update", "notification_settings", "1", map[string]any{})
+	s.auditPrivileged(sess, r, "settings.notifications.update", "notification_settings", "1", map[string]any{
+		"public_base_url_present":    in.PublicBaseURL != nil,
+		"public_base_url_configured": updated.PublicBaseURL != "",
+		"public_base_url_changed":    previousPublicBaseURL != updated.PublicBaseURL,
+	}, map[string]any{
+		"public_base_url": map[string]any{
+			"before": previousPublicBaseURL,
+			"after":  updated.PublicBaseURL,
+		},
+	})
 	writeJSON(w, 200, settingsOut(updated))
 }
 

@@ -42,12 +42,12 @@
 
 - 有效期默认 1/2/12/24 小时，可自定义整小时数，最短 1 小时；
 - 使用次数支持一次性和有效期内不限次数；
-- 可授权查询全部或部分结构化日志类型：签到运行记录、用户行为审计、通知发送记录、调度任务记录、脱敏扫码会话状态、插件运行诊断、插件运维观测、插件调试 transcript；
+- 可授权查询全部或部分结构化日志类型：签到运行记录、用户行为审计、高权限审计详情、通知发送记录、调度任务记录、脱敏扫码会话状态、插件运行诊断、插件运维观测、插件调试 transcript；
 - 可限制查询日期范围或允许全部日期；日期按服务调度时区解释；
 - agent 使用 Bearer token 调用只读日志接口分析问题和 debug，不获得服务器 shell、数据库文件或管理员 Web session；
 - token 明文只显示一次，服务端只存哈希，管理员可撤销；agent 查询会被计数并写入审计。
 
-该能力只覆盖 SQLite 中已有的结构化运营记录，不包含服务器 stdout/systemd journal；常规类型不暴露通知邮件正文、扫码 ticket/二维码、设备 ID 和任何凭据明文/密文。`plugin_debug_transcripts` 是后续 D-0031 批准的高风险调试类型例外，见下节；凭据秘密在任何类型中都不暴露。
+该能力只覆盖 SQLite 中已有的结构化运营记录，不包含服务器 stdout/systemd journal；常规类型不暴露通知邮件正文、扫码 ticket/二维码、设备 ID 和任何凭据明文/密文。`audit_logs_privileged` 是 D-0033 批准的高权限审计详情类型，`plugin_debug_transcripts` 是 D-0031 批准的高风险调试类型例外，见下节；凭据秘密在任何类型中都不暴露。
 
 ### agent 服务发现文档与公告（D-0022，2026-12-09）
 
@@ -64,6 +64,12 @@
 - `signin_evidence` 保守区分真实写通过和已签假绿：`write_confirmed` 只授予“预查未签 → signIn retcode 0 → 回读已签”；`write_accepted` 表示写被接受但无完整回读；`already_signed`/推断已签不得当写通过；证据不足为 `unknown`。
 - `plugin_debug_transcripts` 是管理员单独显式授权的高风险开发调试类型，返回已存储 transcript 中除凭据秘密外的原始协议事实，可包含上游 body、设备 ID/fp、gt/challenge 和账号相关内容/标识；必须单独勾选，不随“全部常规类型”自动授权，包含该类型时单次最多 20 条并支持 `run_id` 精确复查。
 - token 有效期维持 D-0021：管理员可自定义整小时数，本次不新增 24 小时硬上限；高风险 token 的有效期/次数/日期范围由管理员按排查任务显式把控。
+
+### 审计详情双层授权（D-0033，2026-12-21）
+
+- 通知设置成功保存的普通审计详情只记录布尔状态：`public_base_url_present`（请求是否携带字段）、`public_base_url_configured`（保存后是否有效配置）、`public_base_url_changed`（规范化前后值是否变化）；普通 `audit_logs` 不暴露配置原值。
+- `audit_logs_privileged` 是管理员单独显式授权的高权限审计详情类型：返回同一批审计行并额外输出 `detail_privileged`，当前仅记录白名单非秘密配置 `public_base_url` 的规范化 before/after，用于排查公开访问地址错配；必须单独勾选，不随“全部常规类型”自动授权，既有 token 不自动获得。
+- `detail_json_privileged` 不是秘密通道；SMTP 密码、Cookie/SToken/Token、加密密钥、日志 token 和其他凭据秘密永远不得写入。后续扩大非秘密配置白名单必须同步评审安全边界。
 
 ## 第一版明确延期范围
 
