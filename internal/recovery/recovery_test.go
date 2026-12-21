@@ -87,6 +87,39 @@ func TestSessionValidRequiresActiveAndToken(t *testing.T) {
 	if SessionValid(r, token, now) {
 		t.Fatal("issued (pre-exchange) recovery has no valid session")
 	}
+	r.State = StateExpired
+	if SessionValid(r, token, now) {
+		t.Fatal("expired recovery has no valid session")
+	}
+}
+
+func TestSessionValidTerminalStatesReadable(t *testing.T) {
+	now := time.Now().UTC()
+	token := NewToken()
+	// CR-0003 会话能力包含“查看最终结果”：终态（success/failed/superseded）
+	// 下会话必须仍可读，否则用户在轮询中永远看不到恢复结果。
+	for _, state := range []string{StateSuccess, StateFailed, StateSuperseded} {
+		r := &store.CaptchaRecovery{
+			State:            state,
+			SessionTokenHash: HashToken(token),
+			SessionExpiresAt: future(2),
+		}
+		if !SessionValid(r, token, now) {
+			t.Fatalf("terminal state %q must keep session readable", state)
+		}
+		if SessionValid(r, NewToken(), now) {
+			t.Fatalf("terminal state %q must still reject wrong token", state)
+		}
+	}
+	// 终态下会话时间耗尽后同样不可读。
+	r := &store.CaptchaRecovery{
+		State:            StateSuccess,
+		SessionTokenHash: HashToken(token),
+		SessionExpiresAt: past(1),
+	}
+	if SessionValid(r, token, now) {
+		t.Fatal("terminal state with expired session time must not be readable")
+	}
 }
 
 func TestEvaluateExpiryBeforeExchange(t *testing.T) {

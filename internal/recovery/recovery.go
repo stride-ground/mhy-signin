@@ -165,9 +165,21 @@ func EvaluateExpiry(r *store.CaptchaRecovery, now time.Time) bool {
 	return true
 }
 
+// sessionReadableStates 是恢复会话仍可被使用的状态集合：active 为正常
+// 操作期；success/failed/superseded 为终态，用户凭会话只读查看最终结果
+// （CR-0003 会话能力包含“查看最终结果”）。终态下的写操作由 web 层状态机
+// 前置校验拒绝，不依赖会话失效。issued/expired 不在集合内：issued 表示
+// 尚未兑换或已被重发重置（会话材料已清空），expired 的会话按定义已过期。
+var sessionReadableStates = map[string]bool{
+	StateActive:     true,
+	StateSuccess:    true,
+	StateFailed:     true,
+	StateSuperseded: true,
+}
+
 // SessionValid 校验请求侧会话材料是否匹配且未过期。
 func SessionValid(r *store.CaptchaRecovery, sessionToken string, now time.Time) bool {
-	if r.State != StateActive || sessionToken == "" || r.SessionTokenHash == "" {
+	if !sessionReadableStates[r.State] || sessionToken == "" || r.SessionTokenHash == "" {
 		return false
 	}
 	if HashToken(sessionToken) != r.SessionTokenHash {

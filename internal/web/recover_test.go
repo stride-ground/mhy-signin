@@ -283,6 +283,66 @@ func TestRecoverySubmitValidation(t *testing.T) {
 	}
 }
 
+func TestRecoveryTerminalStatesKeepSessionReadable(t *testing.T) {
+	// 回归：恢复进入终态后，用户必须仍能通过会话轮询看到最终结果
+	// （生产事故：success 后 SessionValid 失效，页面误显示“链接已失效”）。
+	for _, terminal := range []string{recovery.StateSuccess, recovery.StateFailed, recovery.StateSuperseded} {
+		t.Run(terminal, func(t *testing.T) {
+			ts, db := testServer(t)
+			defer ts.Close()
+			defer db.Close()
+			rec, token := recoveryFixture(t, db)
+			_, out, cookie := exchangeOnce(t, ts.URL, rec.ID, token)
+			csrf, _ := out["csrf_token"].(string)
+
+			// 手工驱动到终态（模拟 runner 写回结果）。
+			rec2, _ := db.GetCaptchaRecovery(rec.ID)
+			rec2.State = terminal
+			rec2.ExecState = recovery.ExecIdle
+			rec2.ResultDetailSafe = "测试终态明细"
+			if terminal == recovery.StateSuccess {
+				rec2.ResultStatus = recovery.ResultWriteConfirmed
+			}
+			if err := db.UpdateCaptchaRecovery(rec2); err != nil {
+				t.Fatal(err)
+			}
+
+			// 会话读 status：必须认证成功且暴露终态与结果。
+			status, stateOut := recoveryGet(t, ts.URL, fmt.Sprintf("/recover/api/%d/status", rec.ID), cookie)
+			if status != 200 || stateOut["authenticated"] != true {
+				t.Fatalf("terminal %s status=%d out=%#v", terminal, status, stateOut)
+			}
+			if stateOut["state"] != terminal {
+				t.Fatalf("state=%v want %s", stateOut["state"], terminal)
+			}
+			if terminal == recovery.StateSuccess && stateOut["result_status"] != recovery.ResultWriteConfirmed {
+				t.Fatalf("result_status=%v", stateOut["result_status"])
+			}
+
+			// 终态写操作仍必须拒绝：start/submit 均 409。
+			status, _, _ = recoveryPostRaw(t, ts.URL, fmt.Sprintf("/recover/api/%d/start", rec.ID), cookie, csrf, nil)
+			if status != 409 {
+				t.Fatalf("terminal start status=%d", status)
+			}
+			status, _, _ = recoveryPostRaw(t, ts.URL, fmt.Sprintf("/recover/api/%d/submit", rec.ID), cookie, csrf, map[string]any{
+				"version": "v3", "geetest_challenge": "c", "geetest_validate": "v", "geetest_seccode": "s",
+			})
+			if status != 409 {
+				t.Fatalf("terminal submit status=%d", status)
+			}
+
+			// 无会话者仍不得看到任何状态细节。
+			_, anonOut := recoveryGet(t, ts.URL, fmt.Sprintf("/recover/api/%d/status", rec.ID), "")
+			if anonOut["authenticated"] != false {
+				t.Fatal("anonymous must not read terminal state")
+			}
+			if _, leaked := anonOut["state"]; leaked {
+				t.Fatal("anonymous response must not leak state")
+			}
+		})
+	}
+}
+
 func TestRecoveryResendFlow(t *testing.T) {
 	ts, db := testServer(t)
 	defer ts.Close()
@@ -409,6 +469,11 @@ func TestRecoverStaticGeetestIntegrationRegression(t *testing.T) {
 		"https: true",
 		"geetestLoading = false",
 		"abortLoad",
+		// 加载反馈：组件加载期间必须渲染占位提示，挂载成功通过 widgetAppended 标记。
+		"renderCaptchaLoading",
+		"captcha-loading",
+		"widgetAppended = true",
+		"验证码组件加载中",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("recover.js missing %q", want)
@@ -421,8 +486,11 @@ func TestRecoverStaticGeetestIntegrationRegression(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(page), "/static/recover.js?v=recover-2") {
+	if !strings.Contains(string(page), "/static/recover.js?v=recover-3") {
 		t.Fatal("recover.html must bump the recover.js cache-buster")
+	}
+	if !strings.Contains(string(page), ".captcha-loading") {
+		t.Fatal("recover.html must style the captcha loading placeholder")
 	}
 }
 

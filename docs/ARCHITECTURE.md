@@ -133,7 +133,8 @@ BBS 社区签到硬 `1034` 的两阶段非阻塞恢复链路：
 - 恢复执行复用串行 runner 队列但与普通签到互相独立成 run 记录（`trigger=captcha_recovery`）；两次阶段执行之间状态机在数据库中演进，不占用 worker。
 - 每次恢复会话最多 3 次挑战刷新（首次创建不计）；每次恢复最多 3 次重发邮件。
 - 恢复状态机：`issued -> active -> success/failed/expired/superseded`；`superseded` 由同账号更新的 captcha 通知触发，保证只有最新恢复可用。
-- 重发邮件重置状态机到 `issued` 并清空阶段执行关联；此后到达的旧执行结果由 stale-run 防护（run id 比对）丢弃。
+- 恢复会话在 `active` 与终态 `success/failed/superseded` 下均保持可读（CR-0003 会话能力含“查看最终结果”）；终态只读，start/submit 等写操作由 web 层状态机前置校验拒绝。`issued`/`expired` 或会话材料被清空（重发重置）/会话时间耗尽时会话失效；无会话匿名查询只返回 `authenticated: false`，不泄露任何状态细节。
+- 重发邮件重置状态机到 `issued` 并清空阶段执行关联；此后到达的旧执行结果由 stale-run 防护（run id 比对）丢弃。重发按恢复维度限流（10 分钟 1 次），对已终态或不存在/不可重发的恢复统一静默 200 空操作，不产生邮件也不写审计，避免泄露恢复存在性与状态。
 - 模块契约侧是加法演进（`run.interaction`/`result.interaction`/`write_evidence`，见 PLUGIN_CONTRACT §6.6）；未升级的旧版插件遇到恢复执行时按 `interaction_unsupported` 失败结束，不影响普通签到。
 - 服务端配置 `public_base_url` 决定邮件中链接的 host；未配置时通知邮件不含恢复链接只含指引。
 
