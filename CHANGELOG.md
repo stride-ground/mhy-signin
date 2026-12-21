@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.12.0 - 2026-12-21
 
-BBS 社区签到硬 1034 的人机协作验证码恢复。数据库 schema 升级为 v8（新增 `captcha_recoveries` 表，`notification_settings` 新增 `public_base_url`）。`bbs-mainline` 插件升级为 1.1.0（契约加法演进，见 PLUGIN_CONTRACT §6.6）；`game-cn-mainline` 因共享 `pluginapi` ABI 变化同步提升为 1.0.2（无行为变化）。
+BBS 社区签到硬 1034 的人机协作验证码恢复；面向线上试运行环境发布，稳定性不做保障。本次只发布宿主-only 包（不含 `plus/`），不重新发布插件或 full 包。数据库 schema 升级为 v8+v9（新增 `captcha_recoveries` 表、`notification_settings.public_base_url`、审计详情双层列），启动时自动迁移，升级前必须备份数据库，回滚需同时回滚二进制与数据库备份。`bbs-mainline` 插件源码升级为 1.1.0（契约加法演进，见 PLUGIN_CONTRACT §6.6），`game-cn-mainline` 因共享 `pluginapi` ABI 变化同步提升为 1.0.2（无行为变化）；两个 reference 插件的独立 release 需另行授权发布，未发布前已部署旧版 reference 插件的签到功能不受影响，但恢复执行只有 builtin 实现与支持两阶段交互契约的插件可用。
 
 ### Added
 
@@ -17,6 +17,8 @@ BBS 社区签到硬 1034 的人机协作验证码恢复。数据库 schema 升�
 
 - 通知邮件改为 `multipart/alternative`（纯文本 + HTML），验证码恢复链接等 URL 可在邮件客户端渲染为可点击超链接，同时保留纯文本兜底。
 - 修复恢复页 Geetest v3 组件无法显示的问题：改用仍可用的版本化 `gt.0.5.0.js`，不再使用对 `appendTo` 无效的 `bind` 隐形模式，并补齐 Geetest 样式与备用域名所需的 CSP 放行。
+- 修复恢复到达终态后恢复页必然误显“链接已失效或已被使用”的问题：恢复会话原来只在 `active` 状态有效，进入 success/failed/superseded 终态瞬间轮询即失去认证，用户不可能看到签到成功结果，且被误导点击对终态恢复必然静默空操作的重发邮件；现按 CR-0003 批准的会话能力（含“查看最终结果”）保持终态只读可读，终态写操作仍全部拒绝。
+- 恢复页验证码组件加载期间新增“验证码组件加载中，请稍候…”占位与提示，避免秒级加载被误认为页面卡死而反复重启恢复、浪费挑战刷新次数；superseded 终态明确提示使用最新邮件中的链接，不再显示必然空操作的重发按钮；重发应答补注到达延迟与 10 分钟限流说明。
 
 ### Security
 
@@ -28,7 +30,7 @@ BBS 社区签到硬 1034 的人机协作验证码恢复。数据库 schema 升�
 ### Known limitations
 
 - Geetest v4 形态（`captcha_id` 无 `gt` 响应）当前保守失败并引导官方 App；v4 链路未验证前不猜测实现。
-- 未连接真实米哈游环境验证；混合链路（服务端业务请求 + 用户浏览器真人验证）的实际风控通过率需试点观察，不承诺降低风控。
+- 2026-12-21 已在生产完成一次真实恢复链路端到端验证（captcha 邮件 → 恢复链接 → Geetest 真人验证 → 签到 write_confirmed），但混合链路（服务端业务请求 + 用户浏览器真人验证）的普遍风控通过率仍需持续观察，不承诺降低风控。
 - 仅限 BBS 社区签到硬 1034；游戏签到验证码与其他场景不在范围内。
 - solver/打码集成与 `direct_network` 仍是明确非目标。
 
