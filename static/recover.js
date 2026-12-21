@@ -22,6 +22,7 @@
   var csrfToken = window.sessionStorage.getItem('recover_csrf_' + recoveryId) || '';
   var pollTimer = null;
   var captchaRendered = false;
+  var captchaGeneration = 0;
   var exchangeInFlight = false;
 
   function apiBase() {
@@ -155,6 +156,16 @@
     resendUI();
   }
 
+  function renderCaptchaFailure() {
+    captchaRendered = false;
+    captchaBox.innerHTML = '';
+    setStatus('验证码组件加载失败，请刷新验证码重试。');
+    clearActions();
+    addButton('刷新验证码', true, function () {
+      startRecovery();
+    });
+  }
+
   function renderChallenge(state) {
     if (!state.challenge) {
       captchaBox.innerHTML = '';
@@ -179,41 +190,69 @@
       return;
     }
     captchaRendered = true;
+    captchaGeneration += 1;
+    var generation = captchaGeneration;
+    var callbackCalled = false;
+    function failIfCurrent() {
+      if (generation === captchaGeneration && captchaRendered) {
+        renderCaptchaFailure();
+      }
+    }
     loadGeetest(function () {
-      if (!window.initGeetest) {
-        captchaRendered = false;
-        setStatus('验证码组件加载失败。');
-        clearActions();
-        addButton('刷新验证码', true, function () {
-          startRecovery();
-        });
+      if (generation !== captchaGeneration || !captchaRendered) {
         return;
       }
-      window.initGeetest({
-        gt: state.challenge.gt,
-        challenge: state.challenge.challenge,
-        new_captcha: !!state.challenge.new_captcha,
-        product: 'bind',
-        offline: false,
-        width: '100%'
-      }, function (captchaObj) {
-        captchaObj.appendTo(captchaBox);
-        captchaObj.onSuccess(function () {
-          var validate = captchaObj.getValidate();
-          if (!validate || !validate.geetest_validate) {
+      if (!window.initGeetest) {
+        renderCaptchaFailure();
+        return;
+      }
+      try {
+        window.initGeetest({
+          gt: state.challenge.gt,
+          challenge: state.challenge.challenge,
+          new_captcha: !!state.challenge.new_captcha,
+          product: 'popup',
+          offline: false,
+          https: true,
+          width: '100%',
+          onError: failIfCurrent
+        }, function (captchaObj) {
+          callbackCalled = true;
+          if (generation !== captchaGeneration || !captchaRendered) {
             return;
           }
-          captchaRendered = false;
-          captchaBox.innerHTML = '';
-          submitResolution({
-            version: 'v3',
-            geetest_challenge: validate.geetest_challenge,
-            geetest_validate: validate.geetest_validate,
-            geetest_seccode: validate.geetest_seccode
-          });
+          try {
+            captchaObj.appendTo(captchaBox);
+            if (captchaObj.onError) {
+              captchaObj.onError(failIfCurrent);
+            }
+            captchaObj.onSuccess(function () {
+              var validate = captchaObj.getValidate();
+              if (!validate || !validate.geetest_validate || generation !== captchaGeneration) {
+                return;
+              }
+              captchaRendered = false;
+              captchaBox.innerHTML = '';
+              submitResolution({
+                version: 'v3',
+                geetest_challenge: validate.geetest_challenge,
+                geetest_validate: validate.geetest_validate,
+                geetest_seccode: validate.geetest_seccode
+              });
+            });
+          } catch (e) {
+            failIfCurrent();
+          }
         });
-      });
+      } catch (e) {
+        failIfCurrent();
+      }
     });
+    setTimeout(function () {
+      if (generation === captchaGeneration && captchaRendered && (!callbackCalled || captchaBox.children.length === 0)) {
+        renderCaptchaFailure();
+      }
+    }, 15000);
   }
 
   var geetestLoading = false;
@@ -229,17 +268,29 @@
     }
     geetestLoading = true;
     var script = document.createElement('script');
-    script.src = 'https://static.geetest.com/static/js/gt.js';
-    script.onload = function () {
+    var loadSettled = false;
+    script.src = 'https://static.geetest.com/static/js/gt.0.5.0.js';
+    script.async = true;
+    function finishLoad() {
+      if (loadSettled) {
+        return;
+      }
+      loadSettled = true;
+      window.clearTimeout(loadTimeout);
+      geetestLoading = false;
       var cbs = geetestCallbacks.slice();
       geetestCallbacks = [];
       cbs.forEach(function (fn) { fn(); });
-    };
-    script.onerror = function () {
-      var cbs = geetestCallbacks.slice();
-      geetestCallbacks = [];
-      cbs.forEach(function (fn) { fn(); });
-    };
+    }
+    function abortLoad() {
+      if (script.parentNode) {
+        script.parentNode.removeChild(script);
+      }
+      finishLoad();
+    }
+    script.onload = finishLoad;
+    script.onerror = abortLoad;
+    var loadTimeout = window.setTimeout(abortLoad, 12000);
     document.head.appendChild(script);
   }
 

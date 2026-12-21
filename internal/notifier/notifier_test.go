@@ -1,7 +1,12 @@
 package notifier
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/mail"
 	"os"
 	"strings"
 	"testing"
@@ -71,6 +76,72 @@ func TestFailureGuidanceCombinesIssueKeysWithoutRepeatingRetryState(t *testing.T
 	}
 	if strings.Contains(body, "过程态") || strings.Contains(body, "终态") {
 		t.Fatalf("guidance exposes internal workflow jargon:\n%s", body)
+	}
+}
+
+func TestBuildEmailMessageMultipartAlternativeLinkifiesURLs(t *testing.T) {
+	body := "第一行 <>&\n验证码恢复链接：\nhttps://example.test/recover/12#k=abc_DEF-123。\n点击链接按页面提示完成验证。"
+	msg, err := buildEmailMessage("signin@example.test", "user@example.test", "签到提醒", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := mail.ReadMessage(bytes.NewReader(msg))
+	if err != nil {
+		t.Fatalf("message is not parseable RFC5322: %v\n%s", err, msg)
+	}
+	mediaType, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/alternative" || params["boundary"] == "" {
+		t.Fatalf("unexpected root content type %q params=%v err=%v", mediaType, params, err)
+	}
+	if strings.Count(string(msg), "Content-Transfer-Encoding: quoted-printable") != 2 {
+		t.Fatalf("expected quoted-printable encoding on both alternatives:\n%s", msg)
+	}
+	reader := multipart.NewReader(parsed.Body, params["boundary"])
+	parts := map[string]string{}
+	order := []string{}
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		partType, _, err := mime.ParseMediaType(part.Header.Get("Content-Type"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		order = append(order, partType)
+		parts[partType] = string(content)
+	}
+	if len(order) != 2 || order[0] != "text/plain" || order[1] != "text/html" {
+		t.Fatalf("unexpected multipart order: %v", order)
+	}
+	plainPart := parts["text/plain"]
+	if !strings.Contains(plainPart, "https://example.test/recover/12#k=abc_DEF-123。") {
+		t.Fatalf("plain part must retain original text link:\n%s", plainPart)
+	}
+	if strings.Contains(plainPart, "<a href=") {
+		t.Fatalf("plain part must not contain HTML markup:\n%s", plainPart)
+	}
+
+	htmlPart := parts["text/html"]
+	anchor := `<a href="https://example.test/recover/12#k=abc_DEF-123">https://example.test/recover/12#k=abc_DEF-123</a>`
+	if !strings.Contains(htmlPart, anchor) {
+		t.Fatalf("html part missing clickable link %q:\n%s", anchor, htmlPart)
+	}
+	if !strings.Contains(htmlPart, "第一行 &lt;&gt;&amp;<br>") {
+		t.Fatalf("html part must escape plaintext HTML metacharacters:\n%s", htmlPart)
+	}
+	if strings.Contains(htmlPart, "第一行 <>&") {
+		t.Fatalf("html part contains unescaped plaintext:\n%s", htmlPart)
+	}
+	if !strings.Contains(htmlPart, "</a>。<br>") {
+		t.Fatalf("html link should exclude trailing Chinese punctuation:\n%s", htmlPart)
 	}
 }
 

@@ -69,7 +69,7 @@
 - 验证材料（Geetest `validate`/`seccode`/`captcha_output`/`pass_token`）按秘密级处理：只允许在恢复执行所需的内存与数据库 resolution 暂存中存在，终态后立即清除；不得出现在 run 日志、通知邮件、审计详情或 API 响应中。
 - 浏览器页面任何时刻不接触 Cookie、SToken 或业务签名材料：挑战创建、验证提交、签到重试全部在服务端以既有凭据完成。
 - 重发恢复邮件不需要会话，但邮件只发往账号注册邮箱；重发会作废旧会话、旧密钥与未消耗的挑战材料，此后到达的旧执行结果由 stale-run 防护丢弃。
-- 恢复页面 CSP 仅放行 `static.geetest.com` 等 Geetest 必需源，禁止被 iframe 嵌入，`Cache-Control: no-store`。
+- 恢复页面 CSP 仅放行自身与官方 Geetest 组件必需的 `geetest.com` / `geevisit.com` 脚本、API、图片、样式、字体和 frame 源，禁止被 iframe 嵌入，`Cache-Control: no-store`。
 
 ## 部署建议
 

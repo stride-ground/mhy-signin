@@ -25,6 +25,16 @@
 
 ## 验证快照
 
+分支 `fix/captcha-recovery-mail-ui` 验证码恢复邮件/组件修复验证观察（2026-12-21 14:25 Asia/Shanghai，notebook 本机 linked worktree，尚未合并，未开 PR）：
+
+- 已修复两类用户可见问题：通知邮件改为 `multipart/alternative`（纯文本 + HTML），HTML 部分由服务端对纯文本做 HTML 转义后生成并把 `http/https` URL 渲染为可点击链接；恢复页 Geetest v3 改用仍可用的版本化 `gt.0.5.0.js`、可见 `popup` 组件和 `https: true`，增加脚本加载超时、初始化异常、渲染超时和 `onError` 的“刷新验证码”兜底，CSP 补齐官方 Geetest fallback 域名与样式/图片/字体/blob 必需源，`recover.js` cache-buster 已提升。
+- 自动化验证通过：`go test ./...`、`go vet ./...`、`gofmt -l .` 无输出、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin`（临时产物已删除）、`node --check static/recover.js`、`node --check static/app.js`、`git diff --check`。
+- 新增/更新回归覆盖：notifier 测试用 RFC5322/MIME parser 验证 multipart 根类型、纯文本/HTML 顺序、quoted-printable、HTML 转义、链接可点击且中文句读不进入 anchor；恢复页测试覆盖 CSP 必需源、版本化 loader、`popup`/`https` 配置、加载中止逻辑和 cache-buster。
+- 外部资源观察：未版本化 `https://static.geetest.com/static/js/gt.js` 实测返回 404，版本化 `gt.0.5.0.js` 返回 200；官方 loader 的 `gettype` 响应包含 `static.geevisit.com` fallback，真实 Geetest loader 在本机受控页面中可在更新后的 CSP 下加载并渲染 offline fallback 控件。
+- 受控浏览器 smoke（本机 127.0.0.1、实际 `recover.html`/`recover.js`、与生产一致的恢复页 CSP、fake backend/fake `initGeetest`、无真实米哈游流量/真实挑战材料）通过：开始恢复后按 `product=popup`、`https=true` 初始化并渲染控件；点击控件后携带会话 CSRF 提交 v3 validate 并进入成功终态；`onError` 路径显示“验证码组件加载失败”和“刷新验证码”，点击刷新会重新 start/init；`initGeetest` 永不回调时 15 秒渲染超时同样进入可重试失败态。
+- 文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main`、`check_plugin_versions.py`；Windows console 中部分中文输出显示为乱码，但退出码为 0。
+- 未覆盖/限制：未使用真实新鲜 Geetest 挑战完成真人交互，未向真实 SMTP/邮箱客户端发送 multipart 邮件，未连接真实米哈游服务器；修复需部署新二进制与 `static/` 后才影响线上恢复页，已发出的恢复链接在部署后访问时会使用新静态资源。
+
 分支 `research/captcha-solver` CR-0003 实现与冒烟观察（2026-12-18 12:57 Asia/Shanghai，notebook 本机 linked worktree，尚未合并，未开 PR）：
 
 - 已实现 CR-0003 全部范围：schema v8（`captcha_recoveries` 表 + `notification_settings.public_base_url`）、恢复域包（一次性 token/哈希/状态机/惰性过期）、插件契约加法演进（`run.interaction`/`result.interaction`/`write_evidence`，PLUGIN_CONTRACT §6.6）、pluginhost 校验、builtin 与 bbs-mainline 1.1.0 两阶段恢复、runner 两阶段非阻塞编排（发送时生成明文密钥、supersede、stale-run 防护、终态清除 resolution）、恢复 Web API（兑换/session/CSRF/限流/重发）、恢复页面（Geetest v3 组件、v4 保守降级、刷新、重发入口）、admin `public_base_url` 设置与校验、guidance 文案同步。

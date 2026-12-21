@@ -12,6 +12,11 @@ BBS 社区签到硬 1034 的人机协作验证码恢复。数据库 schema 升�
 - 管理端通知设置新增 `public_base_url` 配置项；未配置时通知邮件不含恢复链接。
 - 操作指引：captcha 场景文案优先引导恢复链接，保留官方 App 手动验证兜底。
 
+### Fixed
+
+- 通知邮件改为 `multipart/alternative`（纯文本 + HTML），验证码恢复链接等 URL 可在邮件客户端渲染为可点击超链接，同时保留纯文本兜底。
+- 修复恢复页 Geetest v3 组件无法显示的问题：改用仍可用的版本化 `gt.0.5.0.js`，不再使用对 `appendTo` 无效的 `bind` 隐形模式，并补齐 Geetest 样式与备用域名所需的 CSP 放行。
+
 ### Security
 
 - bootstrap 密钥一次性、至少 128 bit、服务端只存哈希、兑换即作废、10 次失败尝试后作废；恢复会话为 `HttpOnly; Secure; SameSite=Lax` 窄权限 cookie，不进入正常 WebUI 会话体系，不能访问任何账号管理或凭据接口。
