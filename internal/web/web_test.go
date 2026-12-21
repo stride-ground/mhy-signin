@@ -42,8 +42,17 @@ func testServer(t *testing.T) (*httptest.Server, *store.DB) {
 	return httptest.NewServer(srv), db
 }
 func post(t *testing.T, base, path, cookie, csrf string, body any) (int, map[string]any) {
+	return requestJSON(t, http.MethodPost, base, path, cookie, csrf, body)
+}
+
+func patch(t *testing.T, base, path, cookie, csrf string, body any) (int, map[string]any) {
+	return requestJSON(t, http.MethodPatch, base, path, cookie, csrf, body)
+}
+
+func requestJSON(t *testing.T, method, base, path, cookie, csrf string, body any) (int, map[string]any) {
+	t.Helper()
 	b, _ := json.Marshal(body)
-	req, _ := http.NewRequest("POST", base+path, bytes.NewReader(b))
+	req, _ := http.NewRequest(method, base+path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	if cookie != "" {
 		req.Header.Set("Cookie", cookie)

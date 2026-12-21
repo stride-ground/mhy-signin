@@ -121,7 +121,7 @@ func (s *Server) agentDiscoveryDoc() map[string]any {
 			"date_semantics":   "日期参数格式 YYYY-MM-DD，按上述调度时区解释，起止日期均为闭区间。",
 			"timestamp_format": "响应中的时间戳为 UTC，ISO-8601/RFC3339 风格字符串，例如 2026-12-09T03:00:00+00:00。",
 			"cache_control":    "agent 接口响应均为 Cache-Control: no-store，不要缓存响应。",
-			"data_boundary":    "agent 接口默认返回脱敏后的结构化运营记录；凭据明文/密文、通知邮件正文、扫码 ticket/二维码和完整 token 永远不会出现在响应中。plugin_debug_transcripts 是管理员显式授权的高风险调试类型，可包含 transcript 中除凭据秘密外的原始协议字段（含设备 ID/fp、挑战材料和上游 body），不要把它当作日常监控默认权限。",
+			"data_boundary":    "agent 接口默认返回脱敏后的结构化运营记录；凭据明文/密文、通知邮件正文、扫码 ticket/二维码和完整 token 永远不会出现在响应中。audit_logs_privileged 是管理员显式授权的高权限审计详情类型，只输出白名单非秘密配置原值（如 public_base_url）；plugin_debug_transcripts 是管理员显式授权的高风险调试类型，可包含 transcript 中除凭据秘密外的原始协议字段（含设备 ID/fp、挑战材料和上游 body），都不要把它们当作日常监控默认权限。",
 		},
 		"capabilities": s.agentCaps,
 	}

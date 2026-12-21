@@ -805,11 +805,15 @@ function parseDetailJson(value) {
   try { return JSON.parse(value); } catch { return value; }
 }
 
-function auditDetailCell(value) {
+function auditDetailCell(value, privilegedValue) {
   const parsed = parseDetailJson(value);
-  const compact = JSON.stringify(parsed ?? {});
+  const privileged = parseDetailJson(privilegedValue);
+  const privilegedCompact = JSON.stringify(privileged ?? {});
+  const hasPrivileged = privilegedCompact && privilegedCompact !== '{}' && privilegedCompact !== '""';
+  const display = hasPrivileged ? {detail: parsed, detail_privileged: privileged} : parsed;
+  const compact = JSON.stringify(display ?? {});
   if (!compact || compact === '{}' || compact === '""') return '<small>—</small>';
-  return `<details class="json-details"><summary><small>${escapeHtml(truncateText(compact, 90))}</small></summary><pre>${escapeHtml(JSON.stringify(parsed, null, 2))}</pre></details>`;
+  return `<details class="json-details"><summary><small>${escapeHtml(truncateText(compact, 90))}</small></summary><pre>${escapeHtml(JSON.stringify(display, null, 2))}</pre></details>`;
 }
 
 function adminLogPages(total) {
@@ -877,7 +881,7 @@ async function loadAuditLogs() {
   } else {
     tbody.innerHTML = rows.map((row) => `<tr>
       <td><small>${escapeHtml(formatUtc8(row.created_at))}</small></td><td>${escapeHtml(row.actor)}</td><td>${escapeHtml(row.action)}</td>
-      <td>${escapeHtml(row.target_label || row.target_type || '—')}</td><td>${escapeHtml(row.ip || '—')}</td><td>${auditDetailCell(row.detail)}</td>
+      <td>${escapeHtml(row.target_label || row.target_type || '—')}</td><td>${escapeHtml(row.ip || '—')}</td><td>${auditDetailCell(row.detail, row.detail_privileged)}</td>
     </tr>`).join('');
   }
   renderAdminLogPagination('audit', auditLogState);
@@ -1048,6 +1052,7 @@ async function changeNotificationLogPage(delta) {
 const LOG_TYPE_LABELS = {
   run_records: '签到运行',
   audit_logs: '行为审计',
+  audit_logs_privileged: '高权限审计详情',
   notification_events: '通知记录',
   schedule_jobs: '调度任务',
   login_sessions: '扫码会话',
@@ -1060,8 +1065,10 @@ function selectedLogTypes() {
   return Array.from(document.querySelectorAll('.logTypeItem:checked')).map((input) => input.value);
 }
 
+const HIGH_PRIVILEGE_LOG_TYPES = new Set(['audit_logs_privileged', 'plugin_debug_transcripts']);
+
 function regularLogTypeInputs() {
-  return Array.from(document.querySelectorAll('.logTypeItem')).filter((input) => input.value !== 'plugin_debug_transcripts');
+  return Array.from(document.querySelectorAll('.logTypeItem')).filter((input) => !HIGH_PRIVILEGE_LOG_TYPES.has(input.value));
 }
 
 function syncLogTypeAllState() {
@@ -1164,6 +1171,7 @@ function buildLogTokenBriefing(created) {
     '4. 安全规则：',
     '   - 令牌是秘密，只能放在 Authorization: Bearer 请求头中，不得放入 URL、日志、截图、issue 或 PR；',
     '   - 仅在 HTTPS 上使用；',
+    ...((created.log_types || []).includes('audit_logs_privileged') ? ['   - 本令牌包含高权限审计详情权限：公开访问地址等非秘密配置原值可见；只允许交给当前配置排障所需的受信任 agent。'] : []),
     ...((created.log_types || []).includes('plugin_debug_transcripts') ? ['   - 本令牌包含高风险插件调试 transcript 权限：上游原始回执、设备标识和挑战材料可见；只允许交给当前开发排查所需的受信任 agent。'] : []),
     '   - 令牌过期、被撤销或次数用尽后接口返回 401，请联系管理员重新申请。',
   ].join('\n');

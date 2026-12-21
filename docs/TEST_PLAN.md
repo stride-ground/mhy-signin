@@ -103,11 +103,13 @@
 - `types` 支持逗号分隔多类型和 `all`；省略 `types` 时默认按 token 授权的全部类型处理，且不得放大到未授权类型；常规类型 `limit` 限制在 1-500，包含 `plugin_debug_transcripts` 时显式 limit 限制在 1-20，未显式指定时默认降为 20。
 - `run_id` 只支持 run_records 与插件诊断/观测/transcript 类型，非法值或不支持类型返回 422 且不消耗次数。
 - 日期范围按调度时区转换为 UTC 边界，起止日期闭区间；边界前后的记录必须准确包含/排除。
-- 常规 agent 响应不得包含通知邮件 subject/body、扫码 ticket、二维码 URL、设备 ID、凭据明文/密文或完整日志 token。
+- 常规 agent 响应不得包含通知邮件 subject/body、扫码 ticket、二维码 URL、设备 ID、凭据明文/密文、完整日志 token 或 `detail_privileged`。
+- 通知设置成功保存审计的普通层必须只含 `public_base_url_present/configured/changed` 布尔状态；高权限层必须只在 `detail_privileged` 中包含 `public_base_url` 规范化 before/after。SMTP 密码 canary 不得出现在任一层；422 校验失败不得写成功审计。
+- `audit_logs_privileged` 只允许显式授权 token 查询；普通 `audit_logs` token 查询该类型返回 403，普通响应不泄露公开地址 canary 或 `detail_privileged` 键；显式 token 可看到 before/after。
 - `plugin_observations` 不输出设备 ID/fp/gt/challenge 原值、上游 body 原文或请求/响应头原文；`signin_evidence` 对预查未签→写成功→回读已签、已签 retcode、预查已签、1034/aigis、写拒绝、任务推断、无写尝试、多板块混合和证据不足给出保守分类。
 - `plugin_debug_transcripts` 只允许显式授权 token 查询；响应可保留上游 body、设备 ID/fp、gt/challenge 等原始协议字段，但 canary Cookie/SToken/LToken/ticket/凭据密文/完整日志 token 必须被 redacted，秘密引用占位符应保留以便判断注入形状。
-- 管理端“全部常规类型”不得自动勾选 `plugin_debug_transcripts`；该类型必须单独勾选，且创建后的使用说明应包含高风险提示。
-- 浏览器 smoke test 覆盖管理员登录、令牌表单控件、两种新增类型 checkbox、全部常规类型不误选 debug 类型、一次性令牌生成、首次/二次 agent 查询和列表状态更新；表单类流程必须真实提交并用生成 token 实际调用对应 agent API。
+- 管理端“全部常规类型”不得自动勾选 `audit_logs_privileged` 或 `plugin_debug_transcripts`；两种类型必须单独勾选，且创建后的使用说明应包含对应高权限/高风险提示。
+- 浏览器 smoke test 覆盖管理员登录、令牌表单控件、高权限审计详情与调试 transcript checkbox、全部常规类型不误选高权限/高风险类型、一次性令牌生成、首次/二次 agent 查询和列表状态更新；表单类流程必须真实提交并用生成 token 实际调用对应 agent API。
 
 ### 9. agent 服务发现文档与公告
 

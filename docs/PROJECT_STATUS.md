@@ -25,6 +25,16 @@
 
 ## 验证快照
 
+分支 `fix/audit-config-detail` 审计详情双层拆分验证观察（2026-12-21 15:51 Asia/Shanghai，notebook 本机 linked worktree，尚未合并，未开 PR）：
+
+- 已形成 D-0033 与 `docs/changes/CR-0004.md`，并实现 schema v9：`audit_logs` 新增 `detail_json_privileged`，与既有 `detail_json_safe` 在同一审计行内分离保存；schema v8 形状旧库可迁移，既有行默认 `{}`，重复打开迁移保持幂等。
+- 通知设置成功保存时，普通审计层只记录 `public_base_url_present/configured/changed` 布尔状态；高权限层只记录白名单非秘密配置 `public_base_url` 的规范化 `before`/`after`。新增显式授权 agent 日志类型 `audit_logs_privileged`，普通 `audit_logs` 不输出 `detail_privileged`；管理员 WebUI/管理 API 作为全权限操作面并排展示两层详情。
+- 新增/更新回归覆盖：首次设置、字段缺失 PATCH、尾部斜杠规范化后未变化、清空 URL、SMTP 密码 canary 不进入任一审计层、422 非法 URL 不写成功审计、普通 token 不泄露配置原值/未授权高权限类型 403、显式 token 读取 before/after 且 `types=all` 不丢失该显式授权、agent 发现文档同源说明。
+- 自动化验证通过：`go test ./...`、`go vet ./...`、`gofmt -l .` 无输出、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin`（临时产物已删除）、`node --check static/app.js`、`node --check static/recover.js`、`git diff --check`。
+- 受控浏览器 smoke（headless Edge CDP、独立 fake SQLite、假 Fernet key、127.0.0.1、本机真实 admin UI、无真实米哈游流量/真实凭据）22/22 通过：管理员登录；高权限审计详情 checkbox 存在；“全部常规类型”不误选高权限审计详情或插件调试 transcript；真实创建高权限/普通日志 token 并用生成 token 调 agent API；创建后使用说明含高权限提示；公开访问地址经 UI 保存并去除尾部斜杠；管理员审计表同时显示布尔层与 `detail_privileged`；高权限响应包含规范化 before/after；普通响应不含配置原值或 `detail_privileged` 键但保留布尔层；普通 token 查询高权限类型返回 403；令牌列表 scope 正确；页面无 JS 异常或 console.error。
+- 文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main`、`check_plugin_versions.py`；Windows console 中部分中文输出显示为乱码，但退出码为 0。
+- 未覆盖/限制：未连接生产数据库或真实 HTTPS 部署；不能 retroactively 补齐既有审计行缺失的配置历史；422 校验失败尝试仍不审计（CR-0004 明确为后续独立决策）；当前高权限配置白名单仅 `public_base_url`。
+
 分支 `fix/captcha-recovery-mail-ui` 验证码恢复邮件/组件修复验证观察（2026-12-21 14:25 Asia/Shanghai，notebook 本机 linked worktree，尚未合并，未开 PR）：
 
 - 已修复两类用户可见问题：通知邮件改为 `multipart/alternative`（纯文本 + HTML），HTML 部分由服务端对纯文本做 HTML 转义后生成并把 `http/https` URL 渲染为可点击链接；恢复页 Geetest v3 改用仍可用的版本化 `gt.0.5.0.js`、可见 `popup` 组件和 `https: true`，增加脚本加载超时、初始化异常、渲染超时和 `onError` 的“刷新验证码”兜底，CSP 补齐官方 Geetest fallback 域名与样式/图片/字体/blob 必需源，`recover.js` cache-buster 已提升。

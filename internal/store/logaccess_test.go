@@ -1,8 +1,10 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -144,4 +146,72 @@ func TestRunScopedLogQueries(t *testing.T) {
 	if len(debugRows) != 1 || debugRows[0].RunID != run2.ID {
 		t.Fatalf("plugin debug filter=%#v", debugRows)
 	}
+}
+
+func TestAuditPrivilegedDetailRoundtrip(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.AuditWithPrivilegedDetail("admin", "settings.notifications.update", "notification_settings", "1", "127.0.0.1", `{"configured":true}`, `{"public_base_url":{"after":"https://audit.example.com"}}`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ListAuditLogs(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].DetailJSONSafe != `{"configured":true}` || rows[0].DetailJSONPrivileged != `{"public_base_url":{"after":"https://audit.example.com"}}` {
+		t.Fatalf("audit detail roundtrip=%#v", rows)
+	}
+}
+
+func TestAuditPrivilegedDetailMigrationFromV8Shape(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old-v8.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`CREATE TABLE audit_logs (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ actor TEXT NOT NULL,
+ action TEXT NOT NULL,
+ target_type TEXT NOT NULL DEFAULT '',
+ target_id TEXT NOT NULL DEFAULT '',
+ ip TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ detail_json_safe TEXT NOT NULL DEFAULT '{}'
+)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec("INSERT INTO audit_logs(actor,action,target_type,target_id,ip,created_at,detail_json_safe) VALUES('admin','legacy','','','','2026-12-21T00:00:00+00:00','{}')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ListAuditLogs(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].DetailJSONPrivileged != "{}" {
+		t.Fatalf("legacy audit privileged default rows=%#v", rows)
+	}
+	if err := db.AuditWithPrivilegedDetail("admin", "new", "", "", "", "{}", `{"after":"x"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
 }

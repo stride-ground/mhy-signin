@@ -51,6 +51,7 @@
 - 签发时应按任务选择最小日志类型、最小日期范围、最短可用有效期和一次性/不限次数模式；自定义有效期没有硬编码上限，管理员对高风险授权的持续时间和撤销时机负责。通用“全部常规类型 + 全部日期 + 不限次数”只适合明确需要的排障。
 - agent 日志接口不提供写操作，但会记录使用次数、最近使用 IP 并写审计；管理员发现误发或泄露后应立即在 WebUI 撤销对应 token。
 - 常规 agent 响应不得包含通知邮件 subject/body、扫码 ticket、二维码 URL、设备 ID、Cookie/SToken/Token/SMTP 密码或任何凭据密文/明文；`plugin_observations` 只提供投影事实和哈希，不提供设备 ID/fp/gt/challenge 原值或上游 body 原文。
+- `audit_logs_privileged` 是管理员单独显式授权的高权限审计详情类型，可在普通审计布尔状态之外返回白名单非秘密配置原值（当前仅 `public_base_url` 的规范化前后值），用于排查配置错写。它不是凭据秘密通道：Cookie/SToken/LToken/ticket/云游戏 token/SMTP 密码/加密密钥/日志 token、邮箱密码和其他秘密仍不得进入 `detail_json_privileged` 或 agent 响应；该类型必须单独勾选，不随“全部常规类型”自动授权。
 - `plugin_debug_transcripts` 是管理员单独显式授权的高风险调试类型，可包含 transcript 中除凭据秘密外的原始协议字段（包括上游 body、设备 ID/fp、gt/challenge、挑战材料和账号相关内容/标识）；Cookie/SToken/LToken/ticket/云游戏 token/SMTP 密码/加密密钥/日志 token 等凭据秘密仍不得输出。该类型必须单独勾选，不随“全部常规类型”自动授权；不含秘密值的秘密引用占位符可为判断注入形状而保留。
 
 ## agent 发现文档与公告边界

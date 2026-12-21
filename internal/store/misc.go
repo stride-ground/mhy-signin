@@ -6,16 +6,25 @@ import (
 )
 
 func (db *DB) Audit(actor, action, targetType, targetID, ip, detailJSON string) error {
+	return db.AuditWithPrivilegedDetail(actor, action, targetType, targetID, ip, detailJSON, "{}")
+}
+
+func (db *DB) AuditWithPrivilegedDetail(actor, action, targetType, targetID, ip, detailJSON, privilegedDetailJSON string) error {
 	if detailJSON == "" {
 		detailJSON = "{}"
 	}
-	_, err := db.Exec("INSERT INTO audit_logs(actor,action,target_type,target_id,ip,created_at,detail_json_safe) VALUES(?,?,?,?,?,?,?)", actor, action, targetType, targetID, ip, Now(), detailJSON)
+	if privilegedDetailJSON == "" {
+		privilegedDetailJSON = "{}"
+	}
+	_, err := db.Exec("INSERT INTO audit_logs(actor,action,target_type,target_id,ip,created_at,detail_json_safe,detail_json_privileged) VALUES(?,?,?,?,?,?,?,?)", actor, action, targetType, targetID, ip, Now(), detailJSON, privilegedDetailJSON)
 	return err
 }
 
+const auditCols = "id,actor,action,target_type,target_id,ip,created_at,detail_json_safe,detail_json_privileged"
+
 func scanAuditLog(row interface{ Scan(...any) error }) (AuditLog, error) {
 	var a AuditLog
-	err := row.Scan(&a.ID, &a.Actor, &a.Action, &a.TargetType, &a.TargetID, &a.IP, &a.CreatedAt, &a.DetailJSONSafe)
+	err := row.Scan(&a.ID, &a.Actor, &a.Action, &a.TargetType, &a.TargetID, &a.IP, &a.CreatedAt, &a.DetailJSONSafe, &a.DetailJSONPrivileged)
 	return a, err
 }
 
@@ -23,7 +32,7 @@ func (db *DB) ListAuditLogs(limit int) ([]AuditLog, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := db.Query("SELECT id,actor,action,target_type,target_id,ip,created_at,detail_json_safe FROM audit_logs ORDER BY id DESC LIMIT ?", limit)
+	rows, err := db.Query("SELECT "+auditCols+" FROM audit_logs ORDER BY id DESC LIMIT ?", limit)
 	if err != nil {
 		return nil, err
 	}

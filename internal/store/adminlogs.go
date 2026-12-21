@@ -47,7 +47,7 @@ func (db *DB) ListAuditLogsFiltered(filter AuditLogFilter) ([]AuditLog, int, err
 	}
 	limit, offset := adminLogPage(filter.Limit, filter.Offset)
 	queryArgs := append(append([]any{}, args...), limit, offset)
-	rows, err := db.Query("SELECT id,actor,action,target_type,target_id,ip,created_at,detail_json_safe FROM audit_logs WHERE 1=1"+where+" ORDER BY id DESC LIMIT ? OFFSET ?", queryArgs...)
+	rows, err := db.Query("SELECT "+auditCols+" FROM audit_logs WHERE 1=1"+where+" ORDER BY id DESC LIMIT ? OFFSET ?", queryArgs...)
 	if err != nil {
 		return nil, 0, err
 	}

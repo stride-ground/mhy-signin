@@ -93,14 +93,15 @@ type LoginSession struct {
 }
 
 type AuditLog struct {
-	ID             int64  `json:"id"`
-	Actor          string `json:"actor"`
-	Action         string `json:"action"`
-	TargetType     string `json:"target_type"`
-	TargetID       string `json:"target_id"`
-	IP             string `json:"ip"`
-	CreatedAt      string `json:"created_at"`
-	DetailJSONSafe string `json:"detail"`
+	ID                   int64  `json:"id"`
+	Actor                string `json:"actor"`
+	Action               string `json:"action"`
+	TargetType           string `json:"target_type"`
+	TargetID             string `json:"target_id"`
+	IP                   string `json:"ip"`
+	CreatedAt            string `json:"created_at"`
+	DetailJSONSafe       string `json:"detail"`
+	DetailJSONPrivileged string `json:"detail_privileged"`
 }
 
 type NotificationEvent struct {

@@ -90,7 +90,7 @@ func TestAgentDiscoveryJSONPublicAndComplete(t *testing.T) {
 				t.Fatalf("types default doc mismatch %#v", param)
 			}
 			description, _ := param["description"].(string)
-			for _, logType := range []string{"plugin_observations", "plugin_debug_transcripts"} {
+			for _, logType := range []string{"audit_logs_privileged", "plugin_observations", "plugin_debug_transcripts"} {
 				if !strings.Contains(description, logType) {
 					t.Fatalf("types doc missing %s: %#v", logType, param)
 				}
@@ -122,7 +122,7 @@ func TestAgentDiscoveryJSONPublicAndComplete(t *testing.T) {
 	for _, item := range notes {
 		notesText += item.(string) + "\n"
 	}
-	for _, want := range []string{"plugin_observations", "plugin_debug_transcripts", "write_confirmed", "write_accepted", "already_signed", "unknown"} {
+	for _, want := range []string{"audit_logs_privileged", "plugin_observations", "plugin_debug_transcripts", "write_confirmed", "write_accepted", "already_signed", "unknown"} {
 		if !strings.Contains(notesText, want) {
 			t.Fatalf("logs notes missing %q: %s", want, notesText)
 		}

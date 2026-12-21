@@ -243,6 +243,7 @@
                 <label class="checkline"><input id="logTypeAll" type="checkbox"> 全部常规类型</label>
                 <label class="checkline"><input class="logTypeItem" type="checkbox" value="run_records"> 签到运行记录</label>
                 <label class="checkline"><input class="logTypeItem" type="checkbox" value="audit_logs"> 用户行为审计</label>
+                <label class="checkline"><input class="logTypeItem" type="checkbox" value="audit_logs_privileged"> 高权限审计详情（非秘密配置原值）</label>
                 <label class="checkline"><input class="logTypeItem" type="checkbox" value="notification_events"> 通知发送记录</label>
                 <label class="checkline"><input class="logTypeItem" type="checkbox" value="schedule_jobs"> 调度任务记录</label>
                 <label class="checkline"><input class="logTypeItem" type="checkbox" value="login_sessions"> 扫码会话状态</label>
@@ -250,7 +251,7 @@
                 <label class="checkline"><input class="logTypeItem" type="checkbox" value="plugin_observations"> 插件运维观测</label>
                 <label class="checkline"><input class="logTypeItem" type="checkbox" value="plugin_debug_transcripts"> 插件调试 transcript（高风险）</label>
               </div>
-              <small class="muted">“插件调试 transcript”包含上游原始回执、设备标识和挑战材料，不包含在“全部常规类型”中，必须单独显式勾选；仅用于短期开发排查。Cookie/SToken/token 等凭据秘密仍会脱敏。有效期和权限范围由管理员按排查需要显式把控。</small>
+              <small class="muted">“高权限审计详情”可见公开访问地址等非秘密配置原值，“插件调试 transcript”包含上游原始回执、设备标识和挑战材料；两者都不包含在“全部常规类型”中，必须单独显式勾选，仅用于短期排查。Cookie/SToken/token/SMTP 密码等凭据秘密仍会脱敏。有效期和权限范围由管理员按排查需要显式把控。</small>
             </div>
             <div class="actions span-all">
               <button type="submit">生成日志令牌</button>
@@ -409,6 +410,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </main>
-  <script src="/static/app.js?v=admin-ui-polish-1" defer></script>
+  <script src="/static/app.js?v=admin-audit-detail-1" defer></script>
 </body>
 </html>
