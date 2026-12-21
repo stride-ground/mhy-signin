@@ -382,6 +382,12 @@ func (s *Server) recoverSubmit(w http.ResponseWriter, r *http.Request, id int64)
 	if !ok {
 		return
 	}
+	// 终态会话仍可读最终结果，但任何写操作都必须拒绝；
+	// 防御性显式拦截（exec_state 检查本身也会拦住，这里给出准确语义）。
+	if recovery.Terminal(rec.State) {
+		writeError(w, 409, "恢复已结束")
+		return
+	}
 	if rec.ExecState != recovery.ExecAwaitingUser || rec.ChallengePayload == "" {
 		writeError(w, 409, "当前没有待提交的验证挑战")
 		return

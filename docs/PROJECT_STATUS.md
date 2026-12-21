@@ -25,6 +25,20 @@
 
 ## 验证快照
 
+分支 `fix/recovery-ui-feedback` 恢复页结果反馈与加载提示修复验证观察（2026-12-21 16:10 Asia/Shanghai，notebook 本机 linked worktree，基点含 PR #56，尚未合并，未开 PR）：
+
+- 修复生产确认的恢复结果不可见缺陷：`SessionValid` 原要求 `state=active`，恢复进入 success 终态后 `/status` 永远返回 `authenticated:false`，页面必然落入“链接已失效或已被使用”+重发入口，用户从技术上不可能看到成功页。按 CR-0003 既定会话能力（含“查看最终结果”）将会话可读状态放宽为 `active/success/failed/superseded`（`issued/expired`、重发重置清空材料、会话时间耗尽仍失效；终态 start/submit 写操作仍被状态机前置校验 409 拒绝，匿名查询仍不泄露任何状态细节）。
+- 前端恢复页增加验证码组件加载反馈：挑战渲染后立即在 captchaBox 显示“验证码组件加载中，请稍候…”占位与耐心提示，`initGeetest` 回调挂载组件时清除占位；15 秒渲染超时、脚本加载失败与 `onError` 仍进入“刷新验证码”兜底，文案补充多次失败可刷新页面。
+- 终态文案修正：`superseded` 明确提示“已被更新的恢复邮件取代，请使用最新邮件链接”，不再显示对 superseded 必然空操作的重发按钮；重发应答文案补注邮件可能延迟几分钟到达、10 分钟内只能重发一次。
+- 重发行为已捋清（生产 audit 佐证）：重发端点对 `success/superseded`/次数用尽的恢复统一静默 200 空操作——不发邮件、不写审计（防枚举设计），但限流预算（10 分钟 1 次）在状态检查前已扣除，导致用户第一次空操作点击后第二次点击必现 429。本次修复通过消除错误入口规避该困惑；限流前置消耗语义未改动。
+- 生产日志佐证时间线（2026-12-21，recovery id=2）：exchange→phase1→challenge_created(v3)→35 秒后 phase2→success(write_confirmed)；全程无 `captcha_recovery.resent` 审计与 `captcha_recovery` 类型通知事件，证实重发点击为空操作。
+- 自动化验证通过：`go test ./...`、`go vet ./...`、`gofmt -l .` 无输出、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin`（临时产物已删除）、`node --check static/recover.js`、`git diff --check`。
+- 新增回归覆盖：域层终态会话可读/错误 token 拒绝/时间耗尽失效矩阵；web 层三终态 status 认证可读+终态写 409+匿名无泄露；静态回归补充加载占位/widget 挂载标记/cache-buster 与 CSP 样式。
+- 受控浏览器 smoke（本机 127.0.0.1、真实 Go 服务+临时 SQLite+headless Chrome CDP+fake initGeetest、缺凭据 reauth 账号保证零真实米哈游/极验流量）15/15 通过：phase2 轮询在服务端写回 success 后渲染成功终态（含 write_confirmed 文案、无重发按钮、无“链接已失效”误报）；加载占位在 init 挂起期间持续可见、widget 挂载后占位消失、求解后自动提交并清空组件；superseded 渲染新文案且无重发按钮。
+- 阴性对照（同一 smoke 脚本跑未修复 main 二进制+静态资源）：成功终态永不渲染（轮询超时）、页面错误显示“链接已失效”、无加载占位、superseded 显示误导性重发按钮——精确复现生产事故并佐证修复有效。
+- 文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main`、`check_plugin_versions.py`。
+- 未覆盖/限制：未用真实新鲜 Geetest 挑战完成真人交互；修复需部署新二进制与 `static/` 后才影响线上恢复页；跨设备/清 cookie 场景下终态恢复仍显示通用“链接已失效或已被使用”（防枚举设计取舍，详见 ARCHITECTURE 恢复章节）。
+
 分支 `fix/audit-config-detail` 审计详情双层拆分验证观察（2026-12-21 15:51 Asia/Shanghai，notebook 本机 linked worktree，尚未合并，未开 PR）：
 
 - 已形成 D-0033 与 `docs/changes/CR-0004.md`，并实现 schema v9：`audit_logs` 新增 `detail_json_privileged`，与既有 `detail_json_safe` 在同一审计行内分离保存；schema v8 形状旧库可迁移，既有行默认 `{}`，重复打开迁移保持幂等。

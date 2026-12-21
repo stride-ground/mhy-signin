@@ -117,7 +117,7 @@
         if (res.status === 429) {
           setStatus(esc(res.data.detail || '重发过于频繁，请稍后再试'));
         } else {
-          setStatus('如果该恢复链接仍然有效，新的恢复邮件将发送到账号注册邮箱，请查收。');
+          setStatus('如果该恢复链接仍然有效，新的恢复邮件将发送到账号注册邮箱，可能需要几分钟到达，请查收。注意：10 分钟内只能重发一次。');
         }
         clearActions();
       }).catch(function () {
@@ -152,6 +152,10 @@
       }
       return;
     }
+    if (state.state === 'superseded') {
+      setStatus('<span class="recover-fail">本次恢复链接已被取代。</span>系统已为该账号发送了更新的验证码恢复邮件，请使用最新邮件中的链接完成验证；本链接不能再使用。');
+      return;
+    }
     setStatus('恢复链接已失效。');
     resendUI();
   }
@@ -159,11 +163,16 @@
   function renderCaptchaFailure() {
     captchaRendered = false;
     captchaBox.innerHTML = '';
-    setStatus('验证码组件加载失败，请刷新验证码重试。');
+    setStatus('验证码组件加载失败。请点击「刷新验证码」重试；多次失败请刷新本页面。');
     clearActions();
     addButton('刷新验证码', true, function () {
       startRecovery();
     });
+  }
+
+  function renderCaptchaLoading() {
+    captchaBox.innerHTML = '<div class="captcha-loading"><span class="recover-spinner"></span>验证码组件加载中，请稍候…' +
+      '<div class="captcha-loading-sub">首次加载极验组件可能需要几秒钟，请耐心等待，不要关闭或刷新页面。</div></div>';
   }
 
   function renderChallenge(state) {
@@ -192,12 +201,13 @@
     captchaRendered = true;
     captchaGeneration += 1;
     var generation = captchaGeneration;
-    var callbackCalled = false;
+    var widgetAppended = false;
     function failIfCurrent() {
       if (generation === captchaGeneration && captchaRendered) {
         renderCaptchaFailure();
       }
     }
+    renderCaptchaLoading();
     loadGeetest(function () {
       if (generation !== captchaGeneration || !captchaRendered) {
         return;
@@ -217,12 +227,13 @@
           width: '100%',
           onError: failIfCurrent
         }, function (captchaObj) {
-          callbackCalled = true;
           if (generation !== captchaGeneration || !captchaRendered) {
             return;
           }
           try {
+            captchaBox.innerHTML = '';
             captchaObj.appendTo(captchaBox);
+            widgetAppended = true;
             if (captchaObj.onError) {
               captchaObj.onError(failIfCurrent);
             }
@@ -249,7 +260,7 @@
       }
     });
     setTimeout(function () {
-      if (generation === captchaGeneration && captchaRendered && (!callbackCalled || captchaBox.children.length === 0)) {
+      if (generation === captchaGeneration && captchaRendered && (!widgetAppended || captchaBox.children.length === 0)) {
         renderCaptchaFailure();
       }
     }, 15000);

@@ -19,6 +19,8 @@
     .recover-fail { color: #b91c1c; font-weight: 650; }
     .recover-spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #cbd5e1; border-top-color: #2563eb; border-radius: 50%; animation: recover-spin 0.8s linear infinite; vertical-align: -2px; margin-right: 6px; }
     @keyframes recover-spin { to { transform: rotate(360deg); } }
+    .captcha-loading { padding: 14px 12px; border: 1px dashed #cbd5e1; border-radius: 8px; background: #f8fafc; font-size: 14px; color: #334155; }
+    .captcha-loading-sub { font-size: 12px; color: #64748b; margin-top: 6px; }
   </style>
 </head>
 <body>
@@ -35,6 +37,6 @@
       <p class="recover-note">安全提示：本页面不会要求输入任何密码，也不会显示或要求提供 Cookie、SToken 等凭据。验证由极验官方组件在你的浏览器中完成，验证结果只用于本次签到恢复。</p>
     </section>
   </main>
-  <script src="/static/recover.js?v=recover-2"></script>
+  <script src="/static/recover.js?v=recover-3"></script>
 </body>
 </html>
