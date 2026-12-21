@@ -1,9 +1,15 @@
 package notifier
 
 import (
+	"bytes"
 	"crypto/tls"
 	"fmt"
+	"html"
+	"mime/multipart"
+	"mime/quotedprintable"
 	"net/smtp"
+	"net/textproto"
+	"regexp"
 	"strings"
 	"time"
 
@@ -170,13 +176,83 @@ func or(v, f string) string {
 	return f
 }
 
+var emailURLPattern = regexp.MustCompile(`https?://[^\s<>"']+`)
+
+func escapeEmailHTMLText(s string) string {
+	return strings.ReplaceAll(html.EscapeString(s), "\n", "<br>\n")
+}
+
+func splitEmailURLTrailing(raw string) (string, string) {
+	trimmed := strings.TrimRight(raw, ".,;:!?)}]，。；：！？）】")
+	return trimmed, raw[len(trimmed):]
+}
+
+func plainTextToHTML(body string) string {
+	var out strings.Builder
+	out.WriteString(`<!doctype html><html><body><div style="font-family:Arial,'Microsoft YaHei',sans-serif;font-size:14px;line-height:1.65;color:#111827">`)
+	last := 0
+	for _, loc := range emailURLPattern.FindAllStringIndex(body, -1) {
+		out.WriteString(escapeEmailHTMLText(body[last:loc[0]]))
+		link, trailing := splitEmailURLTrailing(body[loc[0]:loc[1]])
+		escapedLink := html.EscapeString(link)
+		out.WriteString(`<a href="` + escapedLink + `">` + escapedLink + `</a>`)
+		out.WriteString(escapeEmailHTMLText(trailing))
+		last = loc[1]
+	}
+	out.WriteString(escapeEmailHTMLText(body[last:]))
+	out.WriteString(`</div></body></html>`)
+	return out.String()
+}
+
+func writeEmailPart(writer *multipart.Writer, contentType, content string) error {
+	part, err := writer.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {contentType},
+		"Content-Transfer-Encoding": {"quoted-printable"},
+	})
+	if err != nil {
+		return err
+	}
+	var encoded bytes.Buffer
+	qw := quotedprintable.NewWriter(&encoded)
+	if _, err := qw.Write([]byte(content)); err != nil {
+		return err
+	}
+	if err := qw.Close(); err != nil {
+		return err
+	}
+	_, err = part.Write(encoded.Bytes())
+	return err
+}
+
+func buildEmailMessage(sender, recipient, subject, body string) ([]byte, error) {
+	var payload bytes.Buffer
+	writer := multipart.NewWriter(&payload)
+	boundary := writer.Boundary()
+	if err := writeEmailPart(writer, "text/plain; charset=utf-8", body); err != nil {
+		return nil, err
+	}
+	if err := writeEmailPart(writer, "text/html; charset=utf-8", plainTextToHTML(body)); err != nil {
+		return nil, err
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	var msg bytes.Buffer
+	fmt.Fprintf(&msg, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%q\r\n\r\n", sender, recipient, subject, boundary)
+	msg.Write(payload.Bytes())
+	return msg.Bytes(), nil
+}
+
 func SendEmail(settings store.NotificationSettings, password, recipient, subject, body string) error {
 	if settings.SMTPHost == "" || settings.SMTPFrom == "" || recipient == "" {
 		return fmt.Errorf("smtp 配置不完整")
 	}
 	addr := fmt.Sprintf("%s:%d", settings.SMTPHost, settings.SMTPPort)
 	auth := smtp.PlainAuth("", settings.SMTPUsername, password, settings.SMTPHost)
-	msg := []byte("From: " + settings.SMTPFrom + "\r\nTo: " + recipient + "\r\nSubject: " + subject + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body)
+	msg, err := buildEmailMessage(settings.SMTPFrom, recipient, subject, body)
+	if err != nil {
+		return err
+	}
 	if settings.SMTPUseTLS {
 		conn, err := tls.Dial("tcp", addr, &tls.Config{ServerName: settings.SMTPHost, MinVersion: tls.VersionTLS12})
 		if err != nil {

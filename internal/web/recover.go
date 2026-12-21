@@ -80,7 +80,7 @@ func recoveryActionFromPath(path, prefix string) string {
 }
 
 func recoveryCSP() string {
-	return "default-src 'self'; script-src 'self' https://static.geetest.com https://*.geetest.com; connect-src 'self' https://*.geetest.com; img-src 'self' data: https://*.geetest.com; frame-src https://*.geetest.com; style-src 'self' 'unsafe-inline'; font-src 'self' https://*.geetest.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	return "default-src 'self'; script-src 'self' https://static.geetest.com https://*.geetest.com https://*.geevisit.com; connect-src 'self' https://*.geetest.com https://*.geevisit.com; img-src 'self' data: blob: https://*.geetest.com https://*.geevisit.com; frame-src https://*.geetest.com https://*.geevisit.com; style-src 'self' 'unsafe-inline' https://*.geetest.com https://*.geevisit.com; font-src 'self' data: https://*.geetest.com https://*.geevisit.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 }
 
 func (s *Server) recoverPage(w http.ResponseWriter, r *http.Request) {

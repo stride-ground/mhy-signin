@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -379,8 +380,10 @@ func TestRecoverPageServesWithCSP(t *testing.T) {
 		t.Fatalf("page status=%d", resp.StatusCode)
 	}
 	csp := resp.Header.Get("Content-Security-Policy")
-	if !strings.Contains(csp, "geetest.com") {
-		t.Fatalf("CSP missing geetest: %s", csp)
+	for _, want := range []string{"geetest.com", "geevisit.com", "style-src 'self' 'unsafe-inline' https://*.geetest.com https://*.geevisit.com"} {
+		if !strings.Contains(csp, want) {
+			t.Fatalf("CSP missing %q: %s", want, csp)
+		}
 	}
 	if resp.Header.Get("X-Frame-Options") != "DENY" {
 		t.Fatal("X-Frame-Options missing")
@@ -391,6 +394,35 @@ func TestRecoverPageServesWithCSP(t *testing.T) {
 	// GET 页面无副作用：不存在的恢复也只是渲染页面。
 	if resp.Request.URL.Path != "/recover/123" {
 		t.Fatal("no redirect expected")
+	}
+}
+
+func TestRecoverStaticGeetestIntegrationRegression(t *testing.T) {
+	js, err := os.ReadFile("../../static/recover.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(js)
+	for _, want := range []string{
+		"https://static.geetest.com/static/js/gt.0.5.0.js",
+		"product: 'popup'",
+		"https: true",
+		"geetestLoading = false",
+		"abortLoad",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("recover.js missing %q", want)
+		}
+	}
+	if strings.Contains(text, "product: 'bind'") || strings.Contains(text, "/static/js/gt.js'") {
+		t.Fatal("recover.js must not use invisible bind mode or the removed unversioned gt.js endpoint")
+	}
+	page, err := os.ReadFile("../../static/recover.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), "/static/recover.js?v=recover-2") {
+		t.Fatal("recover.html must bump the recover.js cache-buster")
 	}
 }
 
