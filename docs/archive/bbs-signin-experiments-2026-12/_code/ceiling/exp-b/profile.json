@@ -1,0 +1,58 @@
+{
+  "webview_chrome_version": "103.0.5060.129",
+  "salt_x6": "t0qEgfub6cvueAPgR5m9aQWWVciEer7v",
+  "app_version": "2.120.0",
+  "app_id": "bll8iq97cem8",
+  "csm_source": "home",
+  "bbs_sign_url": "https://bbs-api.miyoushe.com/apihub/app/api/signIn",
+  "bbs_status_url": "https://bbs-api.miyoushe.com/apihub/api/querySignInStatus",
+  "forums": {
+    "1": {
+      "id": "1",
+      "forum_id": "1",
+      "name": "崩坏3"
+    },
+    "2": {
+      "id": "2",
+      "forum_id": "26",
+      "name": "原神"
+    },
+    "3": {
+      "id": "3",
+      "forum_id": "30",
+      "name": "崩坏2"
+    },
+    "4": {
+      "id": "4",
+      "forum_id": "37",
+      "name": "未定事件簿"
+    },
+    "5": {
+      "id": "5",
+      "forum_id": "34",
+      "name": "大别野"
+    },
+    "6": {
+      "id": "6",
+      "forum_id": "52",
+      "name": "崩坏：星穹铁道"
+    },
+    "8": {
+      "id": "8",
+      "forum_id": "57",
+      "name": "绝区零"
+    },
+    "9": {
+      "id": "9",
+      "forum_id": "948",
+      "name": "崩坏：因缘精灵"
+    },
+    "10": {
+      "id": "10",
+      "forum_id": "950",
+      "name": "星布谷地"
+    }
+  },
+  "bbs_create_verification_url": "https://bbs-api.miyoushe.com/misc/api/createVerification",
+  "bbs_verify_verification_url": "https://bbs-api.miyoushe.com/misc/api/verifyVerification"
+}

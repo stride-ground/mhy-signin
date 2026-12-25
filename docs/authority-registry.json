@@ -150,7 +150,8 @@
       "docs/**/*.md"
     ],
     "exclude": [
-      "docs/changes/**"
+      "docs/changes/**",
+      "docs/archive/**"
     ]
   }
 }

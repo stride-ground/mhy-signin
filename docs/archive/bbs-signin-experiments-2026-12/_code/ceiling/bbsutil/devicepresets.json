@@ -1,0 +1,12 @@
+{
+  "presets": [
+    {"source": "miyoqian", "label": "Xiaomi 14", "brand": "Xiaomi", "model": "23127PN0CC", "os_version": "14", "board": "pineapple"},
+    {"source": "miyoqian", "label": "Xiaomi 13", "brand": "Xiaomi", "model": "2211133C", "os_version": "13", "board": "kalama"},
+    {"source": "miyoqian", "label": "Redmi K70", "brand": "Redmi", "model": "2311DRK48C", "os_version": "14", "board": "kalama"},
+    {"source": "miyoqian", "label": "Redmi K60", "brand": "Redmi", "model": "23013RK75C", "os_version": "13", "board": "cape"},
+    {"source": "miyoqian", "label": "OnePlus 12", "brand": "OnePlus", "model": "PJD110", "os_version": "14", "board": "pineapple"},
+    {"source": "miyoqian", "label": "OPPO Find X7", "brand": "OPPO", "model": "PHZ110", "os_version": "14", "board": "mt6989"},
+    {"source": "miyoqian", "label": "vivo X100", "brand": "vivo", "model": "V2309A", "os_version": "14", "board": "mt6989"},
+    {"source": "miyoqian", "label": "Samsung Galaxy S23", "brand": "samsung", "model": "SM-S9110", "os_version": "13", "board": "kalama"}
+  ]
+}

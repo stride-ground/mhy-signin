@@ -61,6 +61,7 @@
 | 安全边界、敏感数据、泄漏响应 | [SECURITY](SECURITY.md) | 安全边界变化时更新 |
 | 签到插件契约与插件化迭代路线 | [PLUGIN_CONTRACT](docs/PLUGIN_CONTRACT.md)、[PLUGIN_PLAN](docs/PLUGIN_PLAN.md)、[CR-0001](docs/changes/CR-0001.md) | 契约条文或阶段计划变化时更新；决策与残余风险同步 DECISIONS |
 | 凭据/协议安全领域规则 | [security](docs/agent-rules/security.md) | 领域约束变化时更新；上升为全局约束需用户批准 |
+| 已收尾实验的冻结证据 | `docs/archive/` 只读归档（不演进，豁免权威扫描） | 新归档经用户批准后建立；归档内容冻结不更新 |
 
 <!-- CONSTRAINTS:BEGIN -->
 ## 核心不变量
