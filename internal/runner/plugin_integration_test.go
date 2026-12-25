@@ -19,6 +19,23 @@ import (
 	"github.com/stride-ground/mhy-signin/pluginapi"
 )
 
+func referencePluginVersion(t *testing.T, sourceDir string) string {
+	t.Helper()
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(repo, "plugins", sourceDir, "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest pluginapi.Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	return manifest.Version
+}
+
 func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
 	t.Helper()
 	repo, err := filepath.Abs(filepath.Join("..", ".."))
@@ -29,7 +46,8 @@ func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
 	if runtime.GOOS == "windows" {
 		entry = "plugin-windows-amd64.exe"
 	}
-	dir := filepath.Join(root, "bbs", "bbs-mainline", "1.1.0")
+	version := referencePluginVersion(t, "bbs-mainline")
+	dir := filepath.Join(root, "bbs", "bbs-mainline", version)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +85,7 @@ func buildReferencePackage(t *testing.T, root string) *pluginhost.Package {
 	if err := os.WriteFile(manifestPath, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := pluginhost.FindPackage(root, "bbs", "bbs-mainline", "1.1.0")
+	pkg, err := pluginhost.FindPackage(root, "bbs", "bbs-mainline", version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +152,7 @@ func buildPluginPackage(t *testing.T, root, kind, sourceDir, pluginID, version s
 }
 
 func buildGameReferencePackage(t *testing.T, root string) *pluginhost.Package {
-	return buildPluginPackage(t, root, "game.cn", "game-cn-mainline", "game-cn-mainline", "1.0.2")
+	return buildPluginPackage(t, root, "game.cn", "game-cn-mainline", "game-cn-mainline", referencePluginVersion(t, "game-cn-mainline"))
 }
 
 func TestExternalBBSPluginExecutionPersistsImplAndDebug(t *testing.T) {
@@ -153,10 +171,15 @@ func TestExternalBBSPluginExecutionPersistsImplAndDebug(t *testing.T) {
 	defer manager.Close()
 	manager.ConfigurePlugins(pluginRoot, "test-host")
 	manager.pluginHost = &pluginhost.Host{HostVersion: "test-host", HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Path != "/apihub/wapi/getUserMissionsState" {
+		switch req.URL.Path {
+		case "/apihub/wapi/getUserMissionsState":
+			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{"can_get_points":0,"already_received_points":120,"total_points":120}}`), nil
+		case "/apihub/api/querySignInStatus":
+			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{"is_signed":true}}`), nil
+		default:
 			t.Errorf("unexpected plugin request: %s", req.URL.String())
+			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{}}`), nil
 		}
-		return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{"can_get_points":0,"already_received_points":120,"total_points":120}}`), nil
 	})}}
 	if err := db.UpsertGlobalPluginSelection("bbs", pkg.ID, pkg.Version, pkg.EntrySHA256, "test"); err != nil {
 		t.Fatal(err)
@@ -223,6 +246,8 @@ func TestExternalBBSPluginLargePostListDoesNotBreakProtocol(t *testing.T) {
 		switch req.URL.Path {
 		case "/apihub/wapi/getUserMissionsState":
 			return fakeJSONResponse(unsigned), nil
+		case "/apihub/api/querySignInStatus":
+			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{"is_signed":true}}`), nil
 		case "/apihub/app/api/signIn":
 			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{}}`), nil
 		case "/post/api/getForumPostList":
@@ -364,11 +389,14 @@ func TestAccountOverrideWinsOverGlobalSelection(t *testing.T) {
 	}
 	pluginRoot := t.TempDir()
 	globalPkg := buildReferencePackage(t, pluginRoot)
-	canaryPkg := copyReferencePackageVersion(t, pluginRoot, "1.1.0", "1.1.1")
+	canaryPkg := copyReferencePackageVersion(t, pluginRoot, globalPkg.Version, "999.0.0")
 	manager := NewManager(db, box, "Asia/Shanghai", "")
 	defer manager.Close()
 	manager.ConfigurePlugins(pluginRoot, "test-host")
 	manager.pluginHost = &pluginhost.Host{HostVersion: "test-host", HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/apihub/api/querySignInStatus" {
+			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{"is_signed":true}}`), nil
+		}
 		return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{"can_get_points":0,"already_received_points":120,"total_points":120}}`), nil
 	})}}
 	if err := db.UpsertGlobalPluginSelection("bbs", globalPkg.ID, globalPkg.Version, globalPkg.EntrySHA256, "test"); err != nil {
@@ -389,7 +417,7 @@ func TestAccountOverrideWinsOverGlobalSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(finished.SummaryJSON, `"version":"1.1.1"`) {
+	if !strings.Contains(finished.SummaryJSON, `"version":"999.0.0"`) {
 		t.Fatalf("override version not used: %s", finished.SummaryJSON)
 	}
 }

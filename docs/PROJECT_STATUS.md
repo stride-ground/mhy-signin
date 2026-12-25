@@ -25,6 +25,15 @@
 
 ## 验证快照
 
+分支 `feat/bbs-mainline-precheck` B 行为模型移植 bbs-mainline 验证观察（2026-12-26 06:55 Asia/Shanghai，notebook 本机 linked worktree，基点 origin/main `3934416` 含归档 PR #61，尚未合并，未开 PR）：
+
+- 本分支为 D-0034 转正实施：`bbs-mainline` 1.1.0→1.2.0，签到管线改为逐板块 querySignInStatus 预查→已签/不确定不写→写后回读→挑战即停（1034 body/aigis 头/HTTP 403-429 泛化检测）；新增 `bbs_status_url` profile 端点；提交体改字符串形态 gids；任务列表失败/退化不再阻断签到只降级帖子任务；帖子任务能力保留但挑战/凭据/任务列表退化时全部跳过；恢复通道 readback 由任务列表推断切换为同款逐板块布尔直查。builtin 内置实现按"永驻回退、行为不受契约约束"架构定位刻意不改。
+- 证据链兼容已核验：宿主 `signin_evidence` 投影器（internal/web/pluginobservations.go）原生识别 precheck→signIn→readback 序列并产出 write_confirmed 高置信分类，无需宿主改动。
+- 自动化验证通过：`go test ./...` 全绿（插件单测 26 例：预查已签跳过/未签写+回读确认/字符串 gids 断言/预查拒绝/形态不明/网络失败/凭据过期各不写、1034+aigis+403 挑战即停且帖子任务零写、提交网络失败与回读未确认均不重发且停止后续板块、1008 回读确认、多板块、任务列表失败解耦、帖子任务执行/全完成不拉列表/checkin 关闭不碰签到端点；恢复两阶段 7 例；宿主集成测试含真实插件构建执行）、`go vet ./...`、`gofmt -l plugins internal` 无输出、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin` 与插件 linux 构建（临时产物已删除）、`git diff --check`。
+- 宿主集成测试基建改进：reference 插件版本从源 plugin.json 动态读取替代硬编码（版本提升不再打破集成测试），canary 复制目标改用固定测试版本 999.0.0；三处上游 mock 补 querySignInStatus 夹具。
+- 文档/治理验证通过：`check_plugin_versions.py --base origin/main`（1.1.0→1.2.0 合规提升）、`check_markdown_links.py`、`check_doc_authority.py`、`check_secrets.py`、`check_git_policy.py`、`check_project_status.py`、`check_doc_lifecycle.py`、`check_agents_mutation.py`（未改约束区）；Windows console 中文输出乱码但退出码为 0。
+- 未覆盖/限制：未对真实米游社服务器执行（生产切换属后续部署阶段）；fp/设备身份头形态保持 mainline 现状未动（实验已证无风控效应，非本次范围）；设备 id 空引导修复经评估为非授权范围刻意排除。
+
 分支 `docs/bbs-exp-archive` 实验收尾归档验证观察（2026-12-26 00:50 Asia/Shanghai，notebook 本机 linked worktree，基点 origin/main `cdd42c6`，尚未合并，未开 PR）：
 
 - 本分支为文档/证据归档变更：新增 `docs/archive/bbs-signin-experiments-2026-12/`（README 索引与匿名化结论、VARIANT_DESIGN/EXPLAINER/OPS/RESEARCH 终版、2026-12-09 调查完整版、`_code/` 冻结实验插件源码快照 33 文件）；RESEARCH.md 并入变体对照调研（原 `docs/captcha-impl-compare` 分支 §12）并新增实验结论章节；DECISIONS.md 新增 D-0034；authority-registry/INFORMATION_AUTHORITY/AGENTS.md 文档地图登记冻结归档区并豁免权威扫描。EXPLOG 按用户裁决不进仓库。

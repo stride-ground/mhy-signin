@@ -3,7 +3,7 @@
   "id": "bbs-mainline",
   "kind": "bbs",
   "name": "米游社社区签到（主线实现）",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "plugin_api": 2,
   "entry": {
     "linux/amd64": "plugin-linux-amd64",
@@ -37,7 +37,7 @@
   "timeouts": {
     "run_seconds": 300
   },
-  "description": "对齐上游主线版本的社区签到实现",
+  "description": "社区签到主线实现：逐板块预查、写后回读确认、挑战即停；含米游币帖子任务",
   "tasks": {
     "groups": [
       {

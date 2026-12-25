@@ -20,17 +20,15 @@ func recoveryRunMessage(phase int, challenge, resolution map[string]any) func(*t
 	}
 }
 
-const unsignedMissionsRecovery = `{"retcode":0,"message":"OK","data":{"can_get_points":10,"already_received_points":0,"total_points":100,"states":[{"mission_id":58,"is_get_award":false},{"mission_id":59,"is_get_award":true},{"mission_id":60,"is_get_award":true},{"mission_id":61,"is_get_award":true}]}}`
-const signedMissionsRecovery = `{"retcode":0,"message":"OK","data":{"can_get_points":0,"already_received_points":20,"total_points":100,"states":[{"mission_id":58,"is_get_award":true}]}}`
+const readbackSignedRecovery = `{"retcode":0,"message":"OK","data":{"is_signed":true}}`
 
 func TestRecoveryPhase1CreatesChallengeOn1034(t *testing.T) {
 	oldSleep := sleep
 	sleep = func() {}
 	defer func() { sleep = oldSleep }()
 	host := &pluginapi.FakeHost{Responses: map[string]string{
-		"/apihub/app/api/signIn":            `{"retcode":1034,"message":"captcha","data":{}}`,
-		"/misc/api/createVerification":      `{"retcode":0,"message":"OK","data":{"gt":"gt-value","challenge":"challenge-value","new_captcha":true}}`,
-		"/apihub/wapi/getUserMissionsState": unsignedMissionsRecovery,
+		"/apihub/app/api/signIn":       `{"retcode":1034,"message":"captcha","data":{}}`,
+		"/misc/api/createVerification": `{"retcode":0,"message":"OK","data":{"gt":"gt-value","challenge":"challenge-value","new_captcha":true}}`,
 	}}
 	out := runJob(recoveryRunMessage(1, nil, nil)(t), host)
 	if out.Status != "captcha" {
@@ -52,8 +50,8 @@ func TestRecoveryPhase1DirectSuccess(t *testing.T) {
 	sleep = func() {}
 	defer func() { sleep = oldSleep }()
 	host := &pluginapi.FakeHost{Responses: map[string]string{
-		"/apihub/app/api/signIn":            `{"retcode":0,"message":"OK","data":{}}`,
-		"/apihub/wapi/getUserMissionsState": signedMissionsRecovery,
+		"/apihub/app/api/signIn":        `{"retcode":0,"message":"OK","data":{}}`,
+		"/apihub/api/querySignInStatus": readbackSignedRecovery,
 	}}
 	out := runJob(recoveryRunMessage(1, nil, nil)(t), host)
 	if out.Status != "success" {
@@ -98,9 +96,9 @@ func TestRecoveryPhase2VerifyAndRetrySuccess(t *testing.T) {
 	sleep = func() {}
 	defer func() { sleep = oldSleep }()
 	host := &pluginapi.FakeHost{Responses: map[string]string{
-		"/misc/api/verifyVerification":      `{"retcode":0,"message":"OK","data":{"challenge":"business-challenge"}}`,
-		"/apihub/app/api/signIn":            `{"retcode":0,"message":"OK","data":{}}`,
-		"/apihub/wapi/getUserMissionsState": signedMissionsRecovery,
+		"/misc/api/verifyVerification":  `{"retcode":0,"message":"OK","data":{"challenge":"business-challenge"}}`,
+		"/apihub/app/api/signIn":        `{"retcode":0,"message":"OK","data":{}}`,
+		"/apihub/api/querySignInStatus": readbackSignedRecovery,
 	}}
 	challenge := map[string]any{"version": "v3", "gt": "gt-value", "challenge": "challenge-value", "new_captcha": "1"}
 	resolution := map[string]any{"geetest_challenge": "challenge-value", "geetest_validate": "validate-value", "geetest_seccode": "validate-value|jordan"}
