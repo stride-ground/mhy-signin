@@ -23,6 +23,7 @@
 | 许可证 | 公开分发许可与版权归属 | `LICENSE`、[DECISIONS](DECISIONS.md) |
 | 阶段审核门 | 阶段结构与裁剪理由 | [STAGE_GATES](STAGE_GATES.md) |
 | 初始化事实 | 项目类型、证据、风险、治理谓词 | [PROJECT_DISCOVERY](PROJECT_DISCOVERY.md) |
+| 冻结历史证据 | 已收尾实验的设计/调研/源码快照（只读归档，不演进，豁免权威扫描） | `docs/archive/`（逐归档目录自带 README 索引） |
 
 ## 使用规则
 

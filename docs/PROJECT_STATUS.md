@@ -25,6 +25,14 @@
 
 ## 验证快照
 
+分支 `docs/bbs-exp-archive` 实验收尾归档验证观察（2026-12-26 00:50 Asia/Shanghai，notebook 本机 linked worktree，基点 origin/main `cdd42c6`，尚未合并，未开 PR）：
+
+- 本分支为文档/证据归档变更：新增 `docs/archive/bbs-signin-experiments-2026-12/`（README 索引与匿名化结论、VARIANT_DESIGN/EXPLAINER/OPS/RESEARCH 终版、2026-12-09 调查完整版、`_code/` 冻结实验插件源码快照 33 文件）；RESEARCH.md 并入变体对照调研（原 `docs/captcha-impl-compare` 分支 §12）并新增实验结论章节；DECISIONS.md 新增 D-0034；authority-registry/INFORMATION_AUTHORITY/AGENTS.md 文档地图登记冻结归档区并豁免权威扫描。EXPLOG 按用户裁决不进仓库。
+- 生产日志归因分析（2026-12-25 现场查询，令牌授权范围内 run_records 170 条/plugin_observations 187 条）：12-13 至 12-25 共 13 个批量日四种实现完美同步翻转；恢复验证不复位次日状态；fp 无效应；证据表已匿名化写入归档 README 与 RESEARCH 结论章节。
+- 自动化验证通过：`go test ./...`、`go vet ./...`、`gofmt -l .` 无输出、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin`（临时产物已删除）、`git diff --check` 无空白错误；`go list ./...` 确认 `_code` 归档目录不进入包列表（下划线目录 Go 工具链默认跳过），归档源码 gofmt 干净。
+- 文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`（archive 排除后）、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main`、`check_plugin_versions.py`；Windows console 部分中文输出显示为乱码但退出码为 0。AGENTS.md 约束区经字节级比对与 origin/main 完全一致（仅文档地图新增一行，非约束区）。
+- 未改任何 Go/JS 运行时代码、UI、签到逻辑或安全模型；浏览器 smoke 不适用。归档源码为冻结证据，未经本轮重新编译（与原分支验证状态见 VARIANT_OPS 记录）。
+
 分支 `fix/recovery-ui-feedback` 恢复页结果反馈与加载提示修复验证观察（2026-12-21 16:10 Asia/Shanghai，notebook 本机 linked worktree，基点含 PR #56，尚未合并，未开 PR）：
 
 - 修复生产确认的恢复结果不可见缺陷：`SessionValid` 原要求 `state=active`，恢复进入 success 终态后 `/status` 永远返回 `authenticated:false`，页面必然落入“链接已失效或已被使用”+重发入口，用户从技术上不可能看到成功页。按 CR-0003 既定会话能力（含“查看最终结果”）将会话可读状态放宽为 `active/success/failed/superseded`（`issued/expired`、重发重置清空材料、会话时间耗尽仍失效；终态 start/submit 写操作仍被状态机前置校验 409 拒绝，匿名查询仍不泄露任何状态细节）。
