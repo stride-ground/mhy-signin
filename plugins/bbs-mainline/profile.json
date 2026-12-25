@@ -6,6 +6,7 @@
   "app_id": "bll8iq97cem8",
   "bbs_tasks_url": "https://bbs-api.miyoushe.com/apihub/wapi/getUserMissionsState",
   "bbs_sign_url": "https://bbs-api.miyoushe.com/apihub/app/api/signIn",
+  "bbs_status_url": "https://bbs-api.miyoushe.com/apihub/api/querySignInStatus",
   "bbs_post_list_url": "https://bbs-api.miyoushe.com/post/api/getForumPostList",
   "bbs_detail_url": "https://bbs-api.miyoushe.com/post/api/getPostFull",
   "bbs_share_url": "https://bbs-api.miyoushe.com/apihub/api/getShareConf",
