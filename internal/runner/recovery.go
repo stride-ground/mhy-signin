@@ -112,7 +112,16 @@ func (m *Manager) executeRecovery(runID int64, rec store.CaptchaRecovery) {
 	_ = json.Unmarshal([]byte(account.TaskConfigJSON), &task)
 	client := m.newClient()
 	execCtx := signin.Context{AccountID: account.ID, DisplayName: account.DisplayName, Enabled: account.Enabled, CNCookie: cookie, SToken: stoken, OSCookie: osCookie, UID: account.UID, STUID: account.STUID, MID: account.MID, Device: device, TaskConfig: task}
-	prepared := client.PrepareSession(execCtx)
+	networkPlan := m.buildAccountNetworkPlan(account.ID, task)
+	defer networkPlan.cleanup()
+	secrets = append(secrets, networkPlan.redactionValues()...)
+	prepClient, sessionPrepOK := networkPlan.sessionPrepClient(client)
+	prepared := signin.PreparedSession{Context: execCtx}
+	if sessionPrepOK {
+		prepared = prepClient.PrepareSession(execCtx)
+	} else {
+		prepared.Logs = append(prepared.Logs, "会话补齐代理配置无效，已跳过凭据补齐")
+	}
 	if prepared.UpdatedCookie != "" && prepared.UpdatedCookie != cookie {
 		if enc, err := m.box.EncryptSecret(prepared.UpdatedCookie); err == nil {
 			account.CNCookieEnc = enc
@@ -144,7 +153,10 @@ func (m *Manager) executeRecovery(runID int64, rec store.CaptchaRecovery) {
 		TaskConfig:  nestedTaskConfig(ctx.TaskConfig),
 		Profile:     signinProfile(client),
 		Interaction: interaction,
+		Redaction:   networkPlan.redactionValues(),
 	}
+	bbsModule = networkPlan.wrapModule(signin.ModuleKindBBS, bbsModule)
+	input.HTTP = networkPlan.moduleHTTP()[signin.ModuleKindBBS]
 	out := bbsModule.Run(input)
 
 	secrets = append(secrets, prepared.UpdatedCookie)
@@ -159,7 +171,7 @@ func (m *Manager) executeRecovery(runID int64, rec store.CaptchaRecovery) {
 	if len(tasks) == 0 {
 		tasks = []signin.TaskResult{{Key: "mihoyobbs", Name: "米游社社区签到", Status: out.Status}}
 	}
-	summary := map[string]any{"impl": signin.ImplBuiltin, "recovery": map[string]any{"id": rec.ID, "phase": phase}, "task_results": tasks}
+	summary := map[string]any{"impl": signin.ImplBuiltin, "recovery": map[string]any{"id": rec.ID, "phase": phase}, "task_results": tasks, "network": networkPlan.summary()}
 	if out.Implementation != nil {
 		summary["impl"] = out.Implementation
 	}

@@ -17,20 +17,21 @@ import (
 )
 
 type Server struct {
-	cfg             config.Config
-	db              *store.DB
-	box             *sec.SecretBox
-	auth            *auth.Manager
-	runner          *runner.Manager
-	scheduler       *sched.Scheduler
-	qr              *qrlogin.Client
-	mux             *http.ServeMux
-	agentCaps       []agentCapability
-	recoveryLimiter *recoveryRateLimiter
+	cfg              config.Config
+	db               *store.DB
+	box              *sec.SecretBox
+	auth             *auth.Manager
+	runner           *runner.Manager
+	scheduler        *sched.Scheduler
+	qr               *qrlogin.Client
+	mux              *http.ServeMux
+	agentCaps        []agentCapability
+	recoveryLimiter  *recoveryRateLimiter
+	proxyTestLimiter *recoveryRateLimiter
 }
 
 func NewServer(cfg config.Config, db *store.DB, box *sec.SecretBox, authm *auth.Manager, rm *runner.Manager, sc *sched.Scheduler) *Server {
-	s := &Server{cfg: cfg, db: db, box: box, auth: authm, runner: rm, scheduler: sc, qr: qrlogin.NewClient(), mux: http.NewServeMux(), recoveryLimiter: newRecoveryRateLimiter()}
+	s := &Server{cfg: cfg, db: db, box: box, auth: authm, runner: rm, scheduler: sc, qr: qrlogin.NewClient(), mux: http.NewServeMux(), recoveryLimiter: newRecoveryRateLimiter(), proxyTestLimiter: newRecoveryRateLimiter()}
 	s.routes()
 	return s
 }
@@ -140,32 +141,40 @@ type credentialsIn struct {
 	CloudZZZCN     *string `json:"cloud_zzz_cn_token"`
 	CloudGenshinOS *string `json:"cloud_genshin_os_token"`
 }
+type proxyAssignmentIn struct {
+	Mode          string `json:"mode"`
+	ProxyID       *int64 `json:"proxy_id"`
+	FailurePolicy string `json:"failure_policy"`
+}
+
 type accountCreateIn struct {
-	DisplayName               string         `json:"display_name"`
-	Enabled                   *bool          `json:"enabled"`
-	Credentials               *credentialsIn `json:"credentials"`
-	Device                    map[string]any `json:"device"`
-	TaskConfig                map[string]any `json:"task_config"`
-	NotifyEmailEnabled        *bool          `json:"notify_email_enabled"`
-	NotifyEmail               string         `json:"notify_email"`
-	NotifyOnFailure           *bool          `json:"notify_on_failure"`
-	NotifyOnCaptcha           *bool          `json:"notify_on_captcha"`
-	NotifyOnCredentialExpired *bool          `json:"notify_on_credential_expired"`
-	NotifyOnSuccess           *bool          `json:"notify_on_success"`
+	DisplayName               string                       `json:"display_name"`
+	Enabled                   *bool                        `json:"enabled"`
+	Credentials               *credentialsIn               `json:"credentials"`
+	Device                    map[string]any               `json:"device"`
+	TaskConfig                map[string]any               `json:"task_config"`
+	ProxyAssignments          map[string]proxyAssignmentIn `json:"proxy_assignments"`
+	NotifyEmailEnabled        *bool                        `json:"notify_email_enabled"`
+	NotifyEmail               string                       `json:"notify_email"`
+	NotifyOnFailure           *bool                        `json:"notify_on_failure"`
+	NotifyOnCaptcha           *bool                        `json:"notify_on_captcha"`
+	NotifyOnCredentialExpired *bool                        `json:"notify_on_credential_expired"`
+	NotifyOnSuccess           *bool                        `json:"notify_on_success"`
 }
 type accountPatchIn struct {
-	DisplayName               *string        `json:"display_name"`
-	Enabled                   *bool          `json:"enabled"`
-	Credentials               *credentialsIn `json:"credentials"`
-	CredentialsConfirmed      bool           `json:"credentials_confirmed"`
-	Device                    map[string]any `json:"device"`
-	TaskConfig                map[string]any `json:"task_config"`
-	NotifyEmailEnabled        *bool          `json:"notify_email_enabled"`
-	NotifyEmail               *string        `json:"notify_email"`
-	NotifyOnFailure           *bool          `json:"notify_on_failure"`
-	NotifyOnCaptcha           *bool          `json:"notify_on_captcha"`
-	NotifyOnCredentialExpired *bool          `json:"notify_on_credential_expired"`
-	NotifyOnSuccess           *bool          `json:"notify_on_success"`
+	DisplayName               *string                      `json:"display_name"`
+	Enabled                   *bool                        `json:"enabled"`
+	Credentials               *credentialsIn               `json:"credentials"`
+	CredentialsConfirmed      bool                         `json:"credentials_confirmed"`
+	Device                    map[string]any               `json:"device"`
+	TaskConfig                map[string]any               `json:"task_config"`
+	ProxyAssignments          map[string]proxyAssignmentIn `json:"proxy_assignments"`
+	NotifyEmailEnabled        *bool                        `json:"notify_email_enabled"`
+	NotifyEmail               *string                      `json:"notify_email"`
+	NotifyOnFailure           *bool                        `json:"notify_on_failure"`
+	NotifyOnCaptcha           *bool                        `json:"notify_on_captcha"`
+	NotifyOnCredentialExpired *bool                        `json:"notify_on_credential_expired"`
+	NotifyOnSuccess           *bool                        `json:"notify_on_success"`
 }
 
 type loginIn struct {

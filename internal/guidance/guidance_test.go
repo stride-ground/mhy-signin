@@ -25,7 +25,7 @@ func TestRegistryShape(t *testing.T) {
 	if registry.Issues[len(registry.Issues)-1].Key != "generic_failure" {
 		t.Fatal("generic_failure must be the final fallback issue")
 	}
-	for _, key := range []string{"captcha_community", "captcha_generic", "credential_expired", "network", "tasklist_api", "sign_api", "game_sign_info", "game_sign_rate", "game_sign_api", "post_task", "game_roles"} {
+	for _, key := range []string{"captcha_community", "captcha_generic", "credential_expired", "proxy_invalid", "proxy_unavailable", "network", "tasklist_api", "sign_api", "game_sign_info", "game_sign_rate", "game_sign_api", "post_task", "game_roles"} {
 		if !seen[key] {
 			t.Fatalf("missing issue %s", key)
 		}
@@ -54,6 +54,15 @@ func TestClassifyTask(t *testing.T) {
 		if got := ClassifyTask(tc.key, tc.status, tc.reason); got != tc.want {
 			t.Fatalf("ClassifyTask(%q,%q,%q)=%q want %q", tc.key, tc.status, tc.reason, got, tc.want)
 		}
+	}
+}
+
+func TestClassifyProxyReasonCodes(t *testing.T) {
+	if got := ClassifyTaskWithCode("mihoyobbs", "failed", "代理配置无效、缺失或已停用，未执行网络请求", "proxy_invalid"); got != "proxy_invalid" {
+		t.Fatalf("proxy_invalid classified as %s", got)
+	}
+	if got := ClassifyTaskWithCode("games.cn.genshin", "failed", "签到网络失败（显式代理不可用）", "proxy_unavailable"); got != "proxy_unavailable" {
+		t.Fatalf("proxy_unavailable classified as %s", got)
 	}
 }
 

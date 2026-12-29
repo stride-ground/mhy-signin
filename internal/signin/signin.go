@@ -48,12 +48,16 @@ type Result struct {
 	DeviceUpdateError string
 }
 
+type clientLogSink struct {
+	lines []string
+}
+
 type Client struct {
 	HTTP      *http.Client
 	QR        *qrlogin.Client
 	RandSleep bool
 	Profile   *mhyproto.Profile
-	logs      []string
+	logs      *clientLogSink
 }
 
 func NewClient() *Client {
@@ -87,8 +91,32 @@ func (c *Client) wait() {
 	}
 	time.Sleep(time.Duration(2+rand.Intn(7)) * time.Second)
 }
+func (c *Client) logSink() *clientLogSink {
+	if c.logs == nil {
+		c.logs = &clientLogSink{}
+	}
+	return c.logs
+}
+
 func (c *Client) push(format string, args ...any) {
-	c.logs = append(c.logs, fmt.Sprintf(format, args...))
+	sink := c.logSink()
+	sink.lines = append(sink.lines, fmt.Sprintf(format, args...))
+}
+
+func (c *Client) resetLogs(lines []string) {
+	c.logs = &clientLogSink{lines: append([]string(nil), lines...)}
+}
+
+func (c *Client) WithHTTP(client *http.Client) *Client {
+	if client == nil || client == c.HTTP {
+		return c
+	}
+	c.logSink()
+	clone := *c
+	clone.HTTP = client
+	profile := c.profile()
+	clone.QR = &qrlogin.Client{HTTP: client, Profile: &profile}
+	return &clone
 }
 
 func nested(m map[string]any, keys ...string) map[string]any {

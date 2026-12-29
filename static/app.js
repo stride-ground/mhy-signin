@@ -1,5 +1,7 @@
 let csrfToken = '';
 let accounts = [];
+let proxyOptions = [];
+let adminProxies = [];
 let currentRole = null;
 let currentUsername = '';
 const isAdminPage = window.location.pathname === '/admin';
@@ -91,10 +93,11 @@ async function loadCurrentView() {
   const tasks = [];
   if (hasSigninUi()) {
     await loadTaskSchema();
+    await loadProxyOptions();
     tasks.push(loadAccounts());
   }
   if (hasAdminUi() && isAdminPage && currentRole === 'admin') {
-    tasks.push(loadNotificationSettings(), loadUsers(), loadNotificationAccountOptions(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
+    tasks.push(loadNotificationSettings(), loadUsers(), loadAdminProxies(), loadNotificationAccountOptions(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
   }
   await Promise.all(tasks);
 }
@@ -205,6 +208,30 @@ function renderPluginDebug(runDetail) {
   }).join('')}</div>`;
 }
 
+function networkEntryText(label, item) {
+  if (!item) return '';
+  const source = item.source === 'derived' && item.derived_from ? `，跟随${item.derived_from === 'bbs' ? '社区签到' : '游戏签到'}` : '';
+  if (item.status === 'invalid') return `${label}：代理配置无效、缺失或已停用${source}`;
+  if (item.mode === 'proxy') {
+    const policy = item.failure_policy === 'fail_closed' ? '失败则停止' : '失败可回退严格直连';
+    const fallback = item.fallback_used ? '，本次已回退严格直连' : '';
+    return `${label}：显式代理「${item.proxy_name || item.proxy_id || '未知'}」（${policy}${fallback}）${source}`;
+  }
+  if (item.mode === 'direct') return `${label}：严格直连${source}`;
+  return `${label}：系统默认${source}`;
+}
+
+function renderNetworkSummary(network) {
+  if (!network || typeof network !== 'object') return '';
+  const rows = [
+    ['session_prep', '凭据补齐'],
+    ['bbs', '社区签到'],
+    ['game.cn', '游戏签到'],
+  ].map(([key, label]) => networkEntryText(label, network[key])).filter(Boolean);
+  if (!rows.length) return '';
+  return `<div class="muted network-summary"><strong>本次网络出口：</strong>${rows.map((row) => `<div>${escapeHtml(row)}</div>`).join('')}</div>`;
+}
+
 function renderAccountDetails(account) {
   const run = account.latest_run || {};
   const tasks = Array.isArray(run.task_results) ? run.task_results : [];
@@ -214,6 +241,7 @@ function renderAccountDetails(account) {
     <div class="run-detail-panel">
       <div class="run-detail-meta">运行记录 #${escapeHtml(run.id || '')} · ${trigger} · 完成时间：${finished}</div>
       ${renderTaskDetailItems(tasks, run.status === 'running')}
+      ${renderNetworkSummary(run.network)}
       ${currentRole === 'admin' && run.impl ? `<div class="muted">本次实际执行实现：${escapeHtml(pluginImplementationText(run.impl))}</div>` : ''}
       ${operationGuidance(account)}
       ${renderPluginDebug(account._runDetail)}
@@ -235,7 +263,7 @@ function renderAccounts() {
       <td><strong>${escapeHtml(account.display_name)}</strong><br>
         <small>${account.enabled ? '已启用' : '已停用'} · ${escapeHtml(account.stuid_masked || account.uid_masked || '未绑定UID')} · 创建者：${escapeHtml(account.created_by || '未知')}</small>${next}
       </td>
-      <td>${credentialBadges(account)}</td>
+      <td>${credentialBadges(account)}${proxyAssignmentLine(account)}</td>
       <td>${statusBadge(account)}</td>
       <td>
         <div class="account-actions"><button class="small" title="真实执行一次签到；结果稍后写入最近签到结果" onclick="runAccount(${account.id})">立即签到</button>
@@ -262,6 +290,109 @@ window.toggleAccountDetails = function toggleAccountDetails(id) {
 async function loadAccounts() {
   accounts = await api('/api/accounts');
   renderAccounts();
+}
+
+function accountProxyKinds() {
+  return [
+    {kind: 'bbs', prefix: 'bbs', label: '米游社社区签到'},
+    {kind: 'game.cn', prefix: 'game', label: '国服游戏签到'},
+  ];
+}
+
+function fillProxySelect(kind, selectedID, selectedName) {
+  const item = accountProxyKinds().find((entry) => entry.kind === kind);
+  const select = $(`${item.prefix}ProxySelect`);
+  if (!select) return;
+  const selected = selectedID ? String(selectedID) : '';
+  const options = proxyOptions.map((proxy) => {
+    const suffix = proxy.enabled ? '' : '（已停用）';
+    return `<option value="${proxy.id}">${escapeHtml(proxy.name)}${suffix}</option>`;
+  });
+  if (selected && !proxyOptions.some((proxy) => String(proxy.id) === selected)) {
+    const label = selectedName ? `${selectedName}（不存在或已删除）` : `代理 #${selected}（不存在或已删除）`;
+    options.push(`<option value="${escapeHtml(selected)}">${escapeHtml(label)}</option>`);
+  }
+  select.innerHTML = '<option value="">请选择代理</option>' + options.join('');
+  select.value = selected;
+}
+
+function syncProxyAssignmentControls() {
+  if (!$('bbsProxyMode')) return;
+  accountProxyKinds().forEach(({prefix}) => {
+    const mode = $(`${prefix}ProxyMode`).value;
+    const explicit = mode === 'proxy';
+    $(`${prefix}ProxySelect`).disabled = !explicit;
+    $(`${prefix}ProxyFailurePolicy`).disabled = !explicit;
+  });
+  const enabledCount = proxyOptions.filter((proxy) => proxy.enabled).length;
+  if ($('proxySelectionHint')) {
+    const availability = enabledCount ? `当前代理池有 ${enabledCount} 个可用代理。` : '当前代理池没有可用代理；如需使用显式代理，请联系管理员先在管理员设置中配置。';
+    $('proxySelectionHint').textContent = `${availability} 只有代理连接建立阶段失败才会回退严格直连；连接建立后的请求失败不会重放，避免重复签到和混合出口。`;
+  }
+}
+
+function fillProxyAssignmentForm(account) {
+  if (!$('bbsProxyMode')) return;
+  accountProxyKinds().forEach(({kind, prefix}) => {
+    const assignment = account?.proxy_assignments?.[kind] || {};
+    fillProxySelect(kind, assignment.proxy_id || '', assignment.proxy_name || '');
+    $(`${prefix}ProxyMode`).value = ['system', 'direct', 'proxy'].includes(assignment.mode) ? assignment.mode : 'system';
+    $(`${prefix}ProxyFailurePolicy`).value = ['fallback_direct', 'fail_closed'].includes(assignment.failure_policy) ? assignment.failure_policy : 'fallback_direct';
+  });
+  syncProxyAssignmentControls();
+}
+
+async function loadProxyOptions() {
+  if (!hasSigninUi()) return;
+  try {
+    proxyOptions = await api('/api/proxies/options');
+  } catch {
+    proxyOptions = [];
+  }
+  if ($('bbsProxySelect') && !$('accountId').value) fillProxyAssignmentForm(null);
+  else syncProxyAssignmentControls();
+}
+
+function proxyAssignmentProblem() {
+  if (!$('bbsProxyMode')) return '';
+  for (const {prefix, label} of accountProxyKinds()) {
+    if ($(`${prefix}ProxyMode`).value !== 'proxy') continue;
+    const id = Number($(`${prefix}ProxySelect`).value || 0);
+    if (!id) return `请为${label}选择一个代理，或改用系统默认/严格直连。`;
+    const proxy = proxyOptions.find((item) => item.id === id);
+    if (!proxy) return `${label}当前绑定的代理已不存在，请重新选择。`;
+    if (!proxy.enabled) return `${label}选择的代理「${proxy.name}」已停用，请改用其他代理或出口模式。`;
+  }
+  return '';
+}
+
+function buildProxyAssignments() {
+  const out = {};
+  accountProxyKinds().forEach(({kind, prefix}) => {
+    const mode = $(`${prefix}ProxyMode`).value;
+    const item = {mode, failure_policy: $(`${prefix}ProxyFailurePolicy`).value || 'fallback_direct'};
+    if (mode === 'proxy') item.proxy_id = Number($(`${prefix}ProxySelect`).value || 0);
+    out[kind] = item;
+  });
+  return out;
+}
+
+function proxyAssignmentText(label, assignment) {
+  const item = assignment || {};
+  if (item.mode === 'proxy') {
+    const name = item.proxy_name || (item.proxy_id ? `代理 #${item.proxy_id}` : '未选择代理');
+    const invalid = item.invalid ? '（不可用）' : '';
+    return `${label}: ${name}${invalid}`;
+  }
+  if (item.mode === 'direct') return `${label}: 严格直连`;
+  return `${label}: 系统默认`;
+}
+
+function proxyAssignmentLine(account) {
+  const assignments = account.proxy_assignments || {};
+  const text = accountProxyKinds().map(({kind, label}) => proxyAssignmentText(label, assignments[kind])).join(' · ');
+  const invalid = accountProxyKinds().some(({kind}) => assignments[kind]?.invalid);
+  return `<br><small class="${invalid ? 'proxy-test-error' : ''}">网络出口：${escapeHtml(text)}</small>`;
 }
 
 function checked(id) { return $(id).checked; }
@@ -336,6 +467,7 @@ const FORM_STATE_IDS = [
   'notifyFailure', 'notifyCaptcha', 'notifyCredential', 'notifySuccess',
   'taskBbs', 'taskCn', 'taskOs', 'osGenshin', 'osHonkai3rd', 'osTears', 'osHonkaiSr', 'osZzz', 'osPlanet',
   'cloudCn', 'cloudCnGenshin', 'cloudCnZzz', 'cloudOs', 'cloudOsGenshin', 'webActivity',
+  'bbsProxyMode', 'bbsProxySelect', 'bbsProxyFailurePolicy', 'gameProxyMode', 'gameProxySelect', 'gameProxyFailurePolicy',
   'uid', 'stuid', 'mid', 'stoken', 'cnCookie', 'osCookie', 'cloudGenshinCn', 'cloudZzzCn', 'cloudGenshinOs',
   'confirmCredentialChange',
 ];
@@ -406,6 +538,7 @@ async function loadTaskSchema() {
     globalTaskSchema = FALLBACK_TASK_SCHEMA;
   }
   renderDynamicTaskItems(globalTaskSchema);
+  if (!$('accountId') || !$('accountId').value) fillDynamicTaskForm(currentSavedTaskConfig);
 }
 
 function syncTaskGroupState() {
@@ -575,6 +708,7 @@ function resetAccountForm() {
   currentSavedTaskConfig = {};
   renderDynamicTaskItems(globalTaskSchema);
   fillDynamicTaskForm({});
+  fillProxyAssignmentForm(null);
   $('notifyFailure').checked = true;
   $('notifyCaptcha').checked = true;
   $('notifyCredential').checked = true;
@@ -612,6 +746,7 @@ function fillAccountForm(account) {
   setChecked('cloudOs', task.cloud_games?.os?.enable);
   setChecked('cloudOsGenshin', task.cloud_games?.os?.genshin?.enable);
   setChecked('webActivity', task.web_activity?.enable);
+  fillProxyAssignmentForm(account);
   syncTaskGroupState();
   editSnapshot = snapshotAccountForm();
 }
@@ -1328,6 +1463,125 @@ window.resetUserPassword = async function resetUserPassword(id) {
   } catch (error) { toast(error.message, 'error'); }
 };
 
+function proxyEndpointText(proxy) {
+  return `${proxy.scheme}://${proxy.host}:${proxy.port}`;
+}
+
+function proxyLastTestHtml(proxy) {
+  if (!proxy.last_test_at) return '<span class="badge off">未测试</span>';
+  const cls = proxy.last_test_ok ? 'ok' : 'err';
+  const text = proxy.last_test_ok ? '可用' : '失败';
+  const error = proxy.last_test_error_safe ? `<br><small class="proxy-test-error">${escapeHtml(proxy.last_test_error_safe)}</small>` : '';
+  return `<span class="badge ${cls}">${text}</span><br><small>${escapeHtml(formatUtc8(proxy.last_test_at))}</small>${error}`;
+}
+
+function renderAdminProxies(rows) {
+  const tbody = $('proxyRows');
+  if (!tbody) return;
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="6">还没有代理。添加后，普通用户才能在账号代理配置中选择。</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map((proxy) => {
+    const auth = proxy.username ? `用户 ${escapeHtml(proxy.username)}${proxy.has_password ? ' + 密码' : '（无密码）'}` : '无认证';
+    const status = `<span class="badge ${proxy.enabled ? 'ok' : 'err'}">${proxy.enabled ? '启用' : '停用'}</span>`;
+    const actions = `<details class="row-actions-menu">
+      <summary>操作</summary>
+      <div class="row-actions-items">
+        <button class="small secondary" onclick="testProxy(${proxy.id})">测试连通性</button>
+        <button class="small secondary" onclick="editProxy(${proxy.id})">编辑</button>
+        <button class="small secondary" onclick="toggleProxy(${proxy.id}, ${proxy.enabled ? 'false' : 'true'})">${proxy.enabled ? '停用' : '启用'}</button>
+        <button class="small danger" onclick="deleteProxy(${proxy.id})">删除</button>
+      </div>
+    </details>`;
+    return `<tr>
+      <td><strong>${escapeHtml(proxy.name)}</strong><br><small>#${proxy.id}</small></td>
+      <td><span class="proxy-endpoint">${escapeHtml(proxyEndpointText(proxy))}</span></td>
+      <td>${auth}</td>
+      <td>${status}</td>
+      <td>${proxyLastTestHtml(proxy)}</td>
+      <td>${actions}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function loadAdminProxies() {
+  if (!hasAdminUi() || currentRole !== 'admin' || !$('proxyRows')) return;
+  adminProxies = await api('/api/admin/proxies');
+  renderAdminProxies(adminProxies);
+}
+
+function resetProxyForm() {
+  if (!$('proxyForm')) return;
+  $('proxyForm').reset();
+  $('proxyId').value = '';
+  $('proxyEnabled').checked = true;
+  $('proxyPassword').placeholder = '编辑时留空表示不修改';
+  $('proxyClearPassword').checked = false;
+  $('proxyClearPasswordLabel').classList.add('hidden');
+  $('saveProxyBtn').textContent = '添加代理';
+  $('cancelProxyEdit').classList.add('hidden');
+}
+
+window.editProxy = function editProxy(id) {
+  const proxy = adminProxies.find((item) => item.id === id);
+  if (!proxy) return;
+  $('proxyId').value = proxy.id;
+  $('proxyName').value = proxy.name;
+  $('proxyScheme').value = proxy.scheme;
+  $('proxyHost').value = proxy.host;
+  $('proxyPort').value = proxy.port;
+  $('proxyUsername').value = proxy.username || '';
+  $('proxyPassword').value = '';
+  $('proxyPassword').placeholder = proxy.has_password ? '留空表示不修改；可勾选清除已保存密码' : '留空表示不设置密码';
+  $('proxyEnabled').checked = proxy.enabled;
+  $('proxyClearPassword').checked = false;
+  $('proxyClearPasswordLabel').classList.toggle('hidden', !proxy.has_password);
+  $('saveProxyBtn').textContent = '保存代理修改';
+  $('cancelProxyEdit').classList.remove('hidden');
+  $('proxyName').focus();
+};
+
+window.toggleProxy = async function toggleProxy(id, enabled) {
+  try {
+    await api(`/api/admin/proxies/${id}`, {method: 'PATCH', body: JSON.stringify({enabled})});
+    toast(enabled ? '代理已启用，账号现在可以选择它' : '代理已停用；已绑定账号会在下次运行时视为配置无效', 'success');
+    await loadAdminProxies();
+  } catch (error) { toast(error.message, 'error'); }
+};
+
+window.deleteProxy = async function deleteProxy(id) {
+  const proxy = adminProxies.find((item) => item.id === id);
+  if (!confirm(`确定删除代理「${proxy ? proxy.name : id}」吗？如果仍有账号绑定，服务端会拒绝删除。`)) return;
+  try {
+    await api(`/api/admin/proxies/${id}`, {method: 'DELETE'});
+    toast('代理已删除', 'success');
+    if ($('proxyId') && Number($('proxyId').value) === id) resetProxyForm();
+    await loadAdminProxies();
+  } catch (error) { toast(error.message, 'error'); }
+};
+
+function renderProxyTestResult(data) {
+  const box = $('proxyTestResult');
+  if (!box) return;
+  const rows = Array.isArray(data.results) ? data.results : [];
+  box.innerHTML = `<strong>连通性测试${data.ok ? '通过' : '失败'}</strong><ul>${rows.map((item) => {
+    const status = item.ok ? `<span class="badge ok">HTTP ${escapeHtml(item.status_code || '')}</span>` : `<span class="badge err">失败</span>`;
+    const error = item.error_safe ? `<br><span class="proxy-test-error">${escapeHtml(item.error_safe)}</span>` : '';
+    return `<li>${status} ${escapeHtml(item.label || item.kind)}（${escapeHtml(item.host || '')}） · ${escapeHtml(item.duration_ms)}ms${error}</li>`;
+  }).join('')}</ul>`;
+  box.classList.remove('hidden');
+}
+
+window.testProxy = async function testProxy(id) {
+  try {
+    const data = await api(`/api/admin/proxies/${id}/test`, {method: 'POST', body: JSON.stringify({kind: 'both'})});
+    renderProxyTestResult(data);
+    toast(data.ok ? '代理连通性测试通过' : '代理连通性测试失败，请查看页面中的安全错误摘要', data.ok ? 'success' : 'error');
+    await loadAdminProxies();
+  } catch (error) { toast(error.message, 'error'); }
+};
+
 
 let qrTimer = null;
 async function pollQr(id) {
@@ -1357,6 +1611,7 @@ async function pollQr(id) {
           display_name: $('displayName').value.trim() || context.displayName,
           enabled: checked('accountEnabled'),
           task_config: buildTaskConfig(),
+          proxy_assignments: buildProxyAssignments(),
           notify_email_enabled: checked('notifyEnabled'),
           notify_email: valueOrUndefined('notifyEmail'),
           notify_on_failure: checked('notifyFailure'),
@@ -1517,6 +1772,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         toast('米游社社区签到已启用，请至少勾选一个社区板块；如不需要社区签到，请取消勾选该模块后再生成二维码。', 'error');
         return;
       }
+      const proxyProblem = proxyAssignmentProblem();
+      if (proxyProblem) {
+        toast(proxyProblem, 'error');
+        return;
+      }
       const data = await api('/api/auth/mihoyo/qr', {method: 'POST', body: JSON.stringify(body)});
       $('qrImage').src = `/api/auth/mihoyo/qr/${data.session_id}/image`;
       $('qrPanel').classList.remove('hidden');
@@ -1557,6 +1817,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     setCredentialInputsEnabled(checked('confirmCredentialChange'));
   });
   Object.keys(TASK_GROUPS).forEach((id) => { if ($(id)) $(id).addEventListener('change', syncTaskGroupState); });
+  ['bbsProxyMode', 'gameProxyMode'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncProxyAssignmentControls); });
 
   if ($('accountForm')) $('accountForm').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1565,11 +1826,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       toast('米游社社区签到已启用，请至少勾选一个社区板块；如不需要社区签到，请取消勾选该模块。', 'error');
       return;
     }
+    const proxyProblem = proxyAssignmentProblem();
+    if (proxyProblem) {
+      toast(proxyProblem, 'error');
+      return;
+    }
     const payload = {
       display_name: $('displayName').value.trim(),
       enabled: checked('accountEnabled'),
       credentials: buildCredentials(),
       task_config: buildTaskConfig(),
+      proxy_assignments: buildProxyAssignments(),
       notify_email_enabled: checked('notifyEnabled'),
       notify_email: valueOrUndefined('notifyEmail'),
       notify_on_failure: checked('notifyFailure'),
@@ -1612,6 +1879,40 @@ document.addEventListener('DOMContentLoaded', async () => {
       await loadUsers();
     } catch (error) { toast(error.message, 'error'); }
   });
+
+  if ($('proxyForm')) $('proxyForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = Number($('proxyId').value || 0);
+    const password = $('proxyPassword').value;
+    if (password && !$('proxyUsername').value.trim()) {
+      toast('设置代理密码时必须同时填写用户名', 'error');
+      return;
+    }
+    const payload = {
+      name: $('proxyName').value.trim(),
+      scheme: $('proxyScheme').value,
+      host: $('proxyHost').value.trim(),
+      port: Number($('proxyPort').value || 0),
+      username: $('proxyUsername').value.trim(),
+      enabled: checked('proxyEnabled'),
+    };
+    if (!id || password) payload.password = password;
+    else if (checked('proxyClearPassword')) payload.password = '';
+    try {
+      if (id) {
+        await api(`/api/admin/proxies/${id}`, {method: 'PATCH', body: JSON.stringify(payload)});
+        toast('代理修改已保存', 'success');
+      } else {
+        await api('/api/admin/proxies', {method: 'POST', body: JSON.stringify(payload)});
+        toast('代理已添加；普通用户现在可以在账号代理配置中选择它', 'success');
+      }
+      resetProxyForm();
+      if ($('proxyTestResult')) $('proxyTestResult').classList.add('hidden');
+      await loadAdminProxies();
+    } catch (error) { toast(error.message, 'error'); }
+  });
+  if ($('refreshProxies')) $('refreshProxies').addEventListener('click', loadAdminProxies);
+  if ($('cancelProxyEdit')) $('cancelProxyEdit').addEventListener('click', resetProxyForm);
 
   if ($('notificationForm')) $('notificationForm').addEventListener('submit', async (event) => {
     event.preventDefault();

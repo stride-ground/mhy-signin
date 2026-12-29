@@ -32,6 +32,7 @@ func (s *Server) taskSchemaForAccount(accountID int64) map[string]any {
 func (s *Server) accountOutWithSchema(account store.Account) map[string]any {
 	out := accountOut(s.box, account)
 	out["task_schema"] = s.taskSchemaForAccount(account.ID)
+	out["proxy_assignments"] = s.accountProxyAssignmentsOut(account.ID)
 	return out
 }
 
