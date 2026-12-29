@@ -199,7 +199,18 @@ func (rt *fallbackRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 		return nil, err
 	}
 	rt.used.Store(true)
-	return rt.direct.RoundTrip(req)
+	replay := req.Clone(req.Context())
+	if req.Body != nil && req.Body != http.NoBody {
+		if req.GetBody == nil {
+			return nil, err
+		}
+		body, bodyErr := req.GetBody()
+		if bodyErr != nil {
+			return nil, err
+		}
+		replay.Body = body
+	}
+	return rt.direct.RoundTrip(replay)
 }
 
 func closeIdleConnections(transport http.RoundTripper) {

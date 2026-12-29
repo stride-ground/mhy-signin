@@ -151,6 +151,7 @@ func (m *Manager) execute(runID int64) {
 		prepared.Logs = append(prepared.Logs, "会话补齐代理配置无效，已跳过凭据补齐")
 	}
 	prepared.ModuleHTTP = networkPlan.moduleHTTP()
+	prepared.Redaction = networkPlan.redactionValues()
 	credentialFacts := pluginhost.CredentialFacts{Schema: account.CredentialSchema, HasCNCookie: cookie != "", HasSToken: stoken != "", HasOSCookie: osCookie != "", HasMID: account.MID != "", DeviceJSON: account.DeviceJSON}
 	var bbsModule signin.Module
 	if m.accountNeedsReauth(account, signin.ModuleKindBBS, credentialFacts) {

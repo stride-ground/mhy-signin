@@ -72,6 +72,7 @@ type ModuleInput struct {
 	Profile     mhyproto.Profile
 	Interaction *pluginapi.InteractionInput
 	HTTP        *http.Client
+	Redaction   []string
 }
 
 type ModuleOutput struct {

@@ -153,6 +153,7 @@ func (m *Manager) executeRecovery(runID int64, rec store.CaptchaRecovery) {
 		TaskConfig:  nestedTaskConfig(ctx.TaskConfig),
 		Profile:     signinProfile(client),
 		Interaction: interaction,
+		Redaction:   networkPlan.redactionValues(),
 	}
 	bbsModule = networkPlan.wrapModule(signin.ModuleKindBBS, bbsModule)
 	input.HTTP = networkPlan.moduleHTTP()[signin.ModuleKindBBS]

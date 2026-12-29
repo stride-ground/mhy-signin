@@ -216,6 +216,26 @@ func (m *pluginModule) runtimeFailure(message string, secrets map[string]string)
 	}
 }
 
+func pluginRedaction(input signin.ModuleInput, secrets map[string]string) map[string]string {
+	redaction := map[string]string{}
+	for key, value := range secrets {
+		redaction[key] = value
+	}
+	for i, value := range input.Redaction {
+		if value != "" {
+			redaction[fmt.Sprintf("network_%d", i)] = value
+		}
+	}
+	if input.Interaction != nil {
+		for key, value := range input.Interaction.Resolution {
+			if text, ok := value.(string); ok && len(text) >= 6 {
+				redaction["resolution_"+key] = text
+			}
+		}
+	}
+	return redaction
+}
+
 func (m *pluginModule) Run(input signin.ModuleInput) signin.ModuleOutput {
 	secrets, refs := secretValues(input)
 	pkg, err := pluginhost.FindPackage(m.manager.pluginRoot, m.kind, m.selection.PluginID, m.selection.Version)
@@ -238,24 +258,14 @@ func (m *pluginModule) Run(input signin.ModuleInput) signin.ModuleOutput {
 		host = &hostWithNetwork
 	}
 	account := pluginapi.Account{ID: input.Account.ID, DisplayName: input.Account.DisplayName, UID: input.Account.UID, STUID: input.Account.STUID, MID: input.Account.MID}
-	redaction := map[string]string{}
-	for key, value := range secrets {
-		redaction[key] = value
-	}
-	if input.Interaction != nil {
-		for key, value := range input.Interaction.Resolution {
-			if text, ok := value.(string); ok && len(text) >= 6 {
-				redaction["resolution_"+key] = text
-			}
-		}
-	}
+	redaction := pluginRedaction(input, secrets)
 	out := host.Execute(pkg, pluginhost.ExecInput{RunID: m.runID, Kind: m.kind, Trigger: m.trigger, Account: account, SecretRefs: refs, Secrets: secrets, Device: input.Device, TaskConfig: input.TaskConfig, Interaction: input.Interaction})
 	transcript := pluginhost.DebugTranscript(out.Transcript, redaction)
 	status := out.Status
 	if out.RuntimeError != "" {
 		status = "plugin_runtime"
 	}
-	m.persistPluginDebug(store.RunPluginDebug{RunID: m.runID, Kind: m.kind, PluginID: out.PluginID, Version: out.PluginVersion, SHA256: out.PluginSHA256, Status: status, RuntimeError: out.RuntimeError, TranscriptJSON: transcript, StderrSafe: out.Stderr}, secrets)
+	m.persistPluginDebug(store.RunPluginDebug{RunID: m.runID, Kind: m.kind, PluginID: out.PluginID, Version: out.PluginVersion, SHA256: out.PluginSHA256, Status: status, RuntimeError: out.RuntimeError, TranscriptJSON: transcript, StderrSafe: out.Stderr}, redaction)
 	impl := map[string]any{"type": "plugin", "id": out.PluginID, "version": out.PluginVersion, "sha256": out.PluginSHA256}
 	if out.RuntimeError != "" {
 		return signin.ModuleOutput{

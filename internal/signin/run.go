@@ -15,6 +15,7 @@ type PreparedSession struct {
 	UpdatedCookie string
 	Logs          []string
 	ModuleHTTP    map[string]*http.Client
+	Redaction     []string
 }
 
 func initialSummary() map[string]any {
@@ -70,8 +71,8 @@ func (c *Client) ExecutePreparedWithModules(prepared PreparedSession, bbsOverrid
 	profile := c.profile()
 	secrets := SecretValues{CNCookie: ctx.CNCookie, SToken: ctx.SToken, OSCookie: ctx.OSCookie}
 	account := AccountMeta{ID: ctx.AccountID, DisplayName: ctx.DisplayName, Enabled: ctx.Enabled, UID: ctx.UID, STUID: ctx.STUID, MID: ctx.MID}
-	bbsInput := ModuleInput{Account: account, Secrets: secrets, Device: ctx.Device, TaskConfig: nested(ctx.TaskConfig, "mihoyobbs"), Profile: profile, HTTP: prepared.ModuleHTTP[ModuleKindBBS]}
-	gameInput := ModuleInput{Account: account, Secrets: secrets, Device: ctx.Device, TaskConfig: nested(ctx.TaskConfig, "games", "cn"), Profile: profile, HTTP: prepared.ModuleHTTP[ModuleKindGameCN]}
+	bbsInput := ModuleInput{Account: account, Secrets: secrets, Device: ctx.Device, TaskConfig: nested(ctx.TaskConfig, "mihoyobbs"), Profile: profile, HTTP: prepared.ModuleHTTP[ModuleKindBBS], Redaction: prepared.Redaction}
+	gameInput := ModuleInput{Account: account, Secrets: secrets, Device: ctx.Device, TaskConfig: nested(ctx.TaskConfig, "games", "cn"), Profile: profile, HTTP: prepared.ModuleHTTP[ModuleKindGameCN], Redaction: prepared.Redaction}
 
 	var bbsModule Module = builtinBBSModule{client: c}
 	var gameModule Module = builtinGameCNModule{client: c}

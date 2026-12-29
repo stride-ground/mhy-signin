@@ -28,6 +28,7 @@ func TestPreparedModuleHTTPReachesModuleInput(t *testing.T) {
 			ModuleKindBBS:    bbsHTTP,
 			ModuleKindGameCN: gameHTTP,
 		},
+		Redaction: []string{"proxy-user", "proxy-secret"},
 	}
 	result := client.ExecutePreparedWithModules(prepared, bbs, game)
 	if result.Status != "success" {
@@ -38,6 +39,12 @@ func TestPreparedModuleHTTPReachesModuleInput(t *testing.T) {
 	}
 	if game.input.HTTP != gameHTTP {
 		t.Fatalf("game input HTTP=%p want %p", game.input.HTTP, gameHTTP)
+	}
+	if len(bbs.input.Redaction) != 2 || bbs.input.Redaction[1] != "proxy-secret" {
+		t.Fatalf("bbs input redaction=%v", bbs.input.Redaction)
+	}
+	if len(game.input.Redaction) != 2 || game.input.Redaction[0] != "proxy-user" {
+		t.Fatalf("game input redaction=%v", game.input.Redaction)
 	}
 }
 

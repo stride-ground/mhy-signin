@@ -140,7 +140,7 @@
 - 普通用户 `/api/proxies/options` 只返回 id/name/enabled/最近测试状态，不得泄露 scheme/host/port/username/has_password/password。
 - 管理员连通性测试需要 CSRF 并限流；测试错误和落库摘要不得包含代理用户名、密码或 URL userinfo 编码形态秘密。测试只允许使用无凭据只读上游接口。
 - netproxy：`system` 保持环境代理语义；`direct` 必须忽略环境代理；`fallback_direct` 只在预派发的代理连接建立失败时回退且能保留 POST body；连接建立后的 EOF/read 等错误不得回退；`fail_closed` 不得让目标收到请求；代理认证材料原始与 URL 编码形态都进入脱敏列表。
-- runner/signin/plugin：`session_prep` 无显式绑定时跟随首个启用模块（bbs 优先、其次 game.cn），显式绑定优先；模块 HTTP client 必须进入 builtin 模块输入与插件 `http_json` capability；代理配置无效时产生 `proxy_invalid` 且不发出网络请求；`fail_closed` 网络失败改写为 `proxy_unavailable`；run summary `network` 不泄露 host/port/username/password。
+- runner/signin/plugin：`session_prep` 无显式绑定时跟随首个启用模块（bbs 优先、其次 game.cn），显式绑定优先；模块 HTTP client 必须进入 builtin 模块输入与插件 `http_json` capability；代理配置无效时产生 `proxy_invalid` 且不发出网络请求；`fail_closed` 网络失败改写为 `proxy_unavailable`；run summary `network` 与插件调试 transcript/runtime stderr 不泄露 host/port/username/password 或 URL userinfo 编码形态秘密。
 - guidance：`proxy_invalid`/`proxy_unavailable` 必须按 reason_code 分类，不被普通 network 文案吞掉。
 - 浏览器 smoke test：管理员创建代理、测试反馈、编辑不回显密码、账号创建/编辑选择代理并持久化、账号列表只显示代理显示名、停用/不存在代理提示、引用中代理删除被拒、DOM/console 无秘密和无未捕获异常；同时锁定动态任务 schema 加载后默认社区板块仍保持勾选。
 

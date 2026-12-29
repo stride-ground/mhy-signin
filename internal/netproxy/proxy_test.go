@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -126,11 +127,43 @@ func TestFallbackDirectOnlyAfterProxyConnectFailure(t *testing.T) {
 	}
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestFallbackDirectReplaysFromGetBodyWhenProxyRoundTripperClosedBody(t *testing.T) {
+	proxy := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		_ = req.Body.Close()
+		return nil, &net.OpError{Op: "proxyconnect", Net: "tcp", Err: errors.New("connection refused")}
+	})
+	received := ""
+	direct := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(req.Body)
+		received = string(body)
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: req}, nil
+	})
+	rt := &fallbackRoundTripper{proxy: proxy, direct: direct}
+	req, err := http.NewRequest(http.MethodPost, "http://example.invalid/write", bytes.NewBufferString(`{"write":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if received != `{"write":true}` {
+		t.Fatalf("direct replay body=%q", received)
+	}
+	if !rt.used.Load() {
+		t.Fatal("fallback flag was not recorded")
+	}
+}
+
 func TestFallbackDirectPreservesPostBodyAfterPreDispatchFailure(t *testing.T) {
 	received := make(chan string, 1)
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body := make([]byte, r.ContentLength)
-		_, _ = r.Body.Read(body)
+		body, _ := io.ReadAll(r.Body)
 		received <- string(body)
 		fmt.Fprint(w, "target-ok")
 	}))
