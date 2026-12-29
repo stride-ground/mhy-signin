@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.13.0 - 2026-12-30
 
-按账号与签到模块配置代理出口；数据库 schema 升级为 v10（新增 `proxies` 与 `account_proxy_assignments`），启动时自动迁移。升级前必须备份数据库，回滚需同时回滚二进制与数据库备份。
+按账号与签到模块配置代理出口；面向线上试运行环境发布，稳定性不做保障。本次只发布宿主-only 包（不含 `plus/`），不重新发布插件或 full 包；代理路由在宿主 `http_json` capability 层完成，已部署 reference 插件 artifact 不需要随本次宿主升级重发或替换。数据库 schema 升级为 v10（新增 `proxies` 与 `account_proxy_assignments`），启动时自动迁移。升级前必须备份数据库，回滚需同时回滚二进制与数据库备份。
+
+`main` 中的 `bbs-mainline` reference 插件源码已为 1.2.0（B 行为模型），但本次宿主 release 不包含也不发布该插件 artifact；是否独立发布插件 release 是单独授权事项，不是启用代理功能的前提。
 
 ### Added
 
