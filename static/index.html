@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>米游社签到管理</title>
-  <link rel="stylesheet" href="/static/styles.css?v=admin-ui-polish-1">
+  <link rel="stylesheet" href="/static/styles.css?v=proxy-ip-1">
 </head>
 <body>
   <main class="shell">
@@ -187,6 +187,46 @@
                 </div>
               </details>
 
+              <details open>
+                <summary>网络出口与代理</summary>
+                <p class="method-hint">系统默认会跟随服务器环境代理；严格直连会忽略服务器环境代理；显式代理使用管理员维护的代理池。凭据补齐第一版会自动跟随首个启用模块，不需要单独配置。</p>
+                <div class="grid two compact">
+                  <label>米游社社区签到出口
+                    <select id="bbsProxyMode">
+                      <option value="system" selected>系统默认</option>
+                      <option value="direct">严格直连</option>
+                      <option value="proxy">使用指定代理</option>
+                    </select>
+                  </label>
+                  <label>国服游戏签到出口
+                    <select id="gameProxyMode">
+                      <option value="system" selected>系统默认</option>
+                      <option value="direct">严格直连</option>
+                      <option value="proxy">使用指定代理</option>
+                    </select>
+                  </label>
+                  <label>社区签到代理
+                    <select id="bbsProxySelect" disabled></select>
+                  </label>
+                  <label>游戏签到代理
+                    <select id="gameProxySelect" disabled></select>
+                  </label>
+                  <label>社区代理失败策略
+                    <select id="bbsProxyFailurePolicy" disabled>
+                      <option value="fallback_direct" selected>代理连接失败时回退严格直连</option>
+                      <option value="fail_closed">代理失败则停止，不回退直连</option>
+                    </select>
+                  </label>
+                  <label>游戏代理失败策略
+                    <select id="gameProxyFailurePolicy" disabled>
+                      <option value="fallback_direct" selected>代理连接失败时回退严格直连</option>
+                      <option value="fail_closed">代理失败则停止，不回退直连</option>
+                    </select>
+                  </label>
+                </div>
+                <p class="method-hint" id="proxySelectionHint">只有代理连接建立阶段失败才会回退严格直连；连接建立后的请求失败不会重放，避免重复签到和混合出口。</p>
+              </details>
+
               <details>
                 <summary>失败邮件通知</summary>
                 <div class="grid two compact">
@@ -260,6 +300,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </main>
-  <script src="/static/app.js?v=admin-ui-polish-1" defer></script>
+  <script src="/static/app.js?v=proxy-ip-1" defer></script>
 </body>
 </html>

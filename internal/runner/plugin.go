@@ -232,6 +232,11 @@ func (m *pluginModule) Run(input signin.ModuleInput) signin.ModuleOutput {
 	if host == nil {
 		host = &pluginhost.Host{}
 	}
+	if input.HTTP != nil {
+		hostWithNetwork := *host
+		hostWithNetwork.HTTP = input.HTTP
+		host = &hostWithNetwork
+	}
 	account := pluginapi.Account{ID: input.Account.ID, DisplayName: input.Account.DisplayName, UID: input.Account.UID, STUID: input.Account.STUID, MID: input.Account.MID}
 	redaction := map[string]string{}
 	for key, value := range secrets {

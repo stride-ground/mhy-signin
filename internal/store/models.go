@@ -192,6 +192,34 @@ type RunPluginDebug struct {
 	CreatedAt      string
 }
 
+type Proxy struct {
+	ID                int64
+	Name              string
+	Scheme            string
+	Host              string
+	Port              int
+	Username          string
+	PasswordEnc       string
+	Enabled           bool
+	LastTestAt        string
+	LastTestOK        bool
+	LastTestErrorSafe string
+	CreatedBy         string
+	CreatedAt         string
+	UpdatedAt         string
+}
+
+type AccountProxyAssignment struct {
+	ID            int64
+	AccountID     int64
+	Kind          string
+	Mode          string
+	ProxyID       int64
+	FailurePolicy string
+	CreatedAt     string
+	UpdatedAt     string
+}
+
 type CaptchaRecovery struct {
 	ID                   int64
 	AccountID            int64

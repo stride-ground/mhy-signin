@@ -31,6 +31,7 @@ internal/qrlogin/        App-BBS 扫码、V2 exchange、cookie 补齐
 internal/mhyproto/       米哈游协议 primitives 与编译进宿主的协议 profile
 internal/importer/       legacy YAML 解析、批量导入、覆盖保护
 internal/signin/         米游社社区签到 + 国服游戏签到 runtime
+internal/netproxy/       代理端点校验、按作用域构造 HTTP client、失败策略与代理凭据脱敏材料
 internal/runner/         串行执行队列、run_records、凭据回写
 internal/scheduler/      每日调度、重试编排、邮件节拍
 internal/notify/         SMTP、用户/管理员通知、持久化邮件队列
@@ -86,8 +87,9 @@ UI/API plaintext input
   -> runner 单 worker 串行队列
   -> 读取账号并解密到内存
   -> 构造 per-account execution context（结构体显式传递，不写 YAML）
-  -> runner 先执行会话准备（CompleteCookies 补齐/刷新），再进入模块执行
-  -> builtin bbs/game.cn 模块经内部 Module 接口串行执行；task_config 只传模块子树，协议材料来自 mhyproto.Profile
+  -> runner 按账号代理绑定构建 network plan（session_prep/bbs/game.cn 三个网络作用域）
+  -> runner 先按 session_prep 网络作用域执行会话准备（CompleteCookies 补齐/刷新），再进入模块执行
+  -> builtin bbs/game.cn 模块或插件 capability 使用各自模块网络作用域的 HTTP client 串行执行；task_config 只传模块子树，协议材料来自 mhyproto.Profile
   -> 捕获刷新的凭据状态并重新加密入库
   -> 写 run_records / accounts.last_status（summary_json 含 impl=builtin、task_results 任务级结果与 task_issue_keys 分类元数据）
   -> summary/message/用户安全明细在持久化或通知前统一脱敏；异常分类使用脱敏前文本
@@ -137,6 +139,29 @@ BBS 社区签到硬 `1034` 的两阶段非阻塞恢复链路：
 - 重发邮件重置状态机到 `issued` 并清空阶段执行关联；此后到达的旧执行结果由 stale-run 防护（run id 比对）丢弃。重发按恢复维度限流（10 分钟 1 次），对已终态或不存在/不可重发的恢复统一静默 200 空操作，不产生邮件也不写审计，避免泄露恢复存在性与状态。
 - 模块契约侧是加法演进（`run.interaction`/`result.interaction`/`write_evidence`，见 PLUGIN_CONTRACT §6.6）；未升级的旧版插件遇到恢复执行时按 `interaction_unsupported` 失败结束，不影响普通签到。
 - 服务端配置 `public_base_url` 决定邮件中链接的 host；未配置时通知邮件不含恢复链接只含指引。
+
+### 网络出口与代理（D-0035）
+
+```text
+管理员维护代理池 proxies
+  -> 代理密码加密落库；普通用户只读取 id/name/enabled/测试状态选项，不读取端点或认证材料
+  -> 账号创建/编辑写入 account_proxy_assignments（bbs/game.cn；同一数据库事务）
+  -> runner 每次执行构建 network plan
+  -> session_prep：显式绑定优先；第一版无显式绑定时跟随首个启用模块（bbs 优先，其次 game.cn）
+  -> bbs/game.cn：按各自绑定解析 system/direct/proxy
+  -> builtin 模块与插件 http_json capability 共用该模块作用域的 HTTP client
+  -> run summary.network 记录 source/mode/status/proxy_name/fallback_used 等非秘密观测事实
+```
+
+关键语义：
+
+- 网络作用域包括 `session_prep`、`bbs`、`game.cn`。schema 已支持 `session_prep` 独立绑定，但第一版 Web UI/API 只开放 `bbs` 和 `game.cn`；`session_prep` 默认派生，便于未来无迁移地开放独立配置。
+- `system` 保持进程默认 HTTP 行为并尊重环境变量代理；`direct` 显式构造无 proxy 的 transport，忽略环境变量代理；`proxy` 使用管理员代理池中的显式端点。
+- `fallback_direct` 只处理代理连接建立阶段失败（例如 dial/CONNECT/代理认证在请求发给上游前失败）。一旦进入连接建立后的读写阶段，不重放请求；一旦某个 client 发生预派发回退，后续使用该 client 的请求保持严格直连，避免同一执行内反复在代理与直连出口间摆动并形成混合出口。
+- `fail_closed` 不回退直连；模块产生的 `net_failure` 在用户指引层改写为 `proxy_unavailable`。代理缺失、停用或配置无效时模块被替换为 `proxy_invalid` 失败结果，不发签到网络请求。
+- 验证码恢复 phase 1/2 的服务端 BBS 请求使用 `bbs` 作用域；恢复前 passport exchange 凭据补齐使用 `session_prep` 作用域。浏览器中的 Geetest 组件流量不经过该服务端代理机制。
+- 代理连通性测试是管理员显式操作，使用独立 8 秒 probe client 访问真实米游社/米哈游只读接口，不携带账号凭据；测试只证明代理到上游 HTTP 层可达，不证明账号能签到或不受风控。
+- 代理密码属于秘密材料；run summary、审计和普通用户 API 不输出代理 host/port/username/password。代理名称是面向用户的展示名，可进入 summary 以帮助判断本次出口配置。
 
 ### 异常操作指引
 
@@ -283,4 +308,4 @@ GET /api/agent/logs   首个消费者：使用说明迁入能力表，随发现�
 
 目标形态在单进程服务基础上演进：签到协议逻辑迁移为外部 Go 可执行插件（`plus/<kind>/<id>/<version>/`），宿主经 NDJSON stdin/stdout 与插件通信，`http_json` capability 由宿主代理并在发请求前注入秘密；插件调用严格发生在串行 runner 内。选择/回滚以数据库持久化 + hash 钉住 + fail closed 为信任链。契约权威 [PLUGIN_CONTRACT](PLUGIN_CONTRACT.md)；迁移分阶段进行，builtin 实现永久保留为回退。
 
-当前实现状态：`pluginapi/` 是宿主与插件共享的 v2 消息/manifest ABI；`internal/pluginhost` 负责包扫描、manifest/hash 校验、插件进程隔离、NDJSON 循环、`http_json` policy/秘密注入/响应脱敏、按部署配置执行传输/上游响应资源上限、result 校验与 runtime 错误归类；v2 已移除重复传输的 `body_json`，配置范围内的上游响应必须完整穿过内部协议，不靠截断适配帧大小；`plugins/bbs-mainline` 与 `plugins/game-cn-mainline` 是 reference 插件源码。SQLite schema v6 在 schema v5 基础上为 `web_users` 增加 `archived_at`；插件相关表自 schema v4 起保存 `plugin_selections`、`run_plugin_debug`、`runtime_state`；schema v7 起 `run_plugin_debug` 增加 `runtime_error` 列，持久化宿主侧失败直接原因（启动失败/协议违反/超时/无结果退出等），写入前与 stderr 一样按账号秘密脱敏，写入失败不再静默吞掉；schema v9 起 `audit_logs` 增加 `detail_json_privileged`，用于与普通安全审计详情分离存放白名单非秘密配置原值。启动时可用 `MHY_PLUGIN_BBS=<id>@<version>` / `MHY_PLUGIN_GAME_CN=<id>@<version>` 只在尚无对应全局选择时 bootstrap；执行时按数据库选择和 sha256 fail closed，不做自动回退。外部插件参与运行时 summary 的 `impl` 为按模块对象；纯 builtin 运行保持兼容值 `builtin`。Phase 3 已增加账号级覆盖解析（账号覆盖 > 全局选择 > builtin）、schema v5 非秘密 `credential_schema`/`reauth_required` 标记、三档凭据兼容预检、扫码重授权/手动清除/重新预检三条清除路径、reauth 专属指引与插件运行时指引。管理端插件页支持按 `bbs`/`game.cn` 列表、扫描问题、全局选择、账号 canary、预览、确认与回退 builtin；运行详情对管理员展示逐调用 transcript、stderr 与实现 hash，普通用户不接收 `plugin_debug`。Phase 4 增加 manifest `tasks` 元数据：宿主为 `/api/task-schema` 与账号响应生成按生效实现解析的任务 schema；账号表单的社区板块与国服游戏子项由该元数据渲染，保存时只覆写已声明/既有 UI 管理字段并保留未知键。
+当前实现状态：`pluginapi/` 是宿主与插件共享的 v2 消息/manifest ABI；`internal/pluginhost` 负责包扫描、manifest/hash 校验、插件进程隔离、NDJSON 循环、`http_json` policy/秘密注入/响应脱敏、按部署配置执行传输/上游响应资源上限、result 校验与 runtime 错误归类；v2 已移除重复传输的 `body_json`，配置范围内的上游响应必须完整穿过内部协议，不靠截断适配帧大小；`plugins/bbs-mainline` 与 `plugins/game-cn-mainline` 是 reference 插件源码。SQLite schema v6 在 schema v5 基础上为 `web_users` 增加 `archived_at`；插件相关表自 schema v4 起保存 `plugin_selections`、`run_plugin_debug`、`runtime_state`；schema v7 起 `run_plugin_debug` 增加 `runtime_error` 列，持久化宿主侧失败直接原因（启动失败/协议违反/超时/无结果退出等），写入前与 stderr 一样按账号秘密脱敏，写入失败不再静默吞掉；schema v9 起 `audit_logs` 增加 `detail_json_privileged`，用于与普通安全审计详情分离存放白名单非秘密配置原值；schema v10 起新增 `proxies` 与 `account_proxy_assignments`（语义见“网络出口与代理”）。启动时可用 `MHY_PLUGIN_BBS=<id>@<version>` / `MHY_PLUGIN_GAME_CN=<id>@<version>` 只在尚无对应全局选择时 bootstrap；执行时按数据库选择和 sha256 fail closed，不做自动回退。外部插件参与运行时 summary 的 `impl` 为按模块对象；纯 builtin 运行保持兼容值 `builtin`。Phase 3 已增加账号级覆盖解析（账号覆盖 > 全局选择 > builtin）、schema v5 非秘密 `credential_schema`/`reauth_required` 标记、三档凭据兼容预检、扫码重授权/手动清除/重新预检三条清除路径、reauth 专属指引与插件运行时指引。管理端插件页支持按 `bbs`/`game.cn` 列表、扫描问题、全局选择、账号 canary、预览、确认与回退 builtin；运行详情对管理员展示逐调用 transcript、stderr 与实现 hash，普通用户不接收 `plugin_debug`。Phase 4 增加 manifest `tasks` 元数据：宿主为 `/api/task-schema` 与账号响应生成按生效实现解析的任务 schema；账号表单的社区板块与国服游戏子项由该元数据渲染，保存时只覆写已声明/既有 UI 管理字段并保留未知键。

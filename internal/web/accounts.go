@@ -186,6 +186,9 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 			if run, err := s.db.LatestRunForAccount(a.ID); err == nil {
 				tasks := signin.TaskResultsFromSummaryJSON(run.SummaryJSON)
 				latest := map[string]any{"id": run.ID, "status": run.Status, "error_type": nullable(run.ErrorType), "finished_at": nullable(run.FinishedAt), "duration_ms": run.DurationMS, "trigger_type": run.TriggerType, "task_results": taskResultsWithIssues(tasks, runner.TaskIssueKeysFromSummaryJSON(run.SummaryJSON, tasks))}
+				if network, ok := jsonMap(run.SummaryJSON, map[string]any{})["network"]; ok {
+					latest["network"] = network
+				}
 				if sess.Role == "admin" {
 					latest["impl"] = jsonMap(run.SummaryJSON, map[string]any{})["impl"]
 				}
@@ -283,6 +286,11 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "同名账号已存在")
 		return
 	}
+	proxyAssignments, err := s.validateAccountProxyInputs(in.ProxyAssignments)
+	if err != nil {
+		writeError(w, 422, err.Error())
+		return
+	}
 	if in.Device == nil {
 		in.Device = DefaultDevice()
 	}
@@ -296,12 +304,21 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	created, err := s.db.CreateAccount(a)
+	var created store.Account
+	if len(proxyAssignments) > 0 {
+		created, err = s.db.CreateAccountWithProxyAssignments(a, proxyAssignments)
+	} else {
+		created, err = s.db.CreateAccount(a)
+	}
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
-	s.audit(sess, r, "account.create", "account", jsonNumber(created.ID), map[string]any{"display_name": created.DisplayName})
+	auditDetail := map[string]any{"display_name": created.DisplayName}
+	if len(proxyAssignments) > 0 {
+		auditDetail["proxy_assignments"] = proxyAssignmentAuditDetail(proxyAssignments)
+	}
+	s.audit(sess, r, "account.create", "account", jsonNumber(created.ID), auditDetail)
 	writeJSON(w, 201, s.accountOutWithSchema(created))
 }
 func fmtInt(v int64) string     { return strconv.FormatInt(v, 10) }
@@ -327,6 +344,11 @@ func (s *Server) accountByID(w http.ResponseWriter, r *http.Request, id int64) {
 		var in accountPatchIn
 		if decodeJSON(r, &in) != nil {
 			writeError(w, 422, "请求格式不正确")
+			return
+		}
+		proxyAssignments, err := s.validateAccountProxyInputs(in.ProxyAssignments)
+		if err != nil {
+			writeError(w, 422, err.Error())
 			return
 		}
 		if in.DisplayName != nil {
@@ -377,12 +399,21 @@ func (s *Server) accountByID(w http.ResponseWriter, r *http.Request, id int64) {
 				return
 			}
 		}
-		updated, err := s.db.UpdateAccount(a)
+		var updated store.Account
+		if len(proxyAssignments) > 0 {
+			updated, err = s.db.UpdateAccountWithProxyAssignments(a, proxyAssignments)
+		} else {
+			updated, err = s.db.UpdateAccount(a)
+		}
 		if err != nil {
 			writeError(w, 500, err.Error())
 			return
 		}
-		s.audit(sess, r, "account.update", "account", fmtInt(id), map[string]any{"display_name": updated.DisplayName})
+		auditDetail := map[string]any{"display_name": updated.DisplayName}
+		if len(proxyAssignments) > 0 {
+			auditDetail["proxy_assignments"] = proxyAssignmentAuditDetail(proxyAssignments)
+		}
+		s.audit(sess, r, "account.update", "account", fmtInt(id), auditDetail)
 		writeJSON(w, 200, s.accountOutWithSchema(updated))
 	case http.MethodDelete:
 		if !s.requireCSRF(w, r, sess) {

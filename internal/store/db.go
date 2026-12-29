@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 9
+const SchemaVersion = 10
 
 const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
@@ -436,6 +436,37 @@ CREATE TABLE IF NOT EXISTS runtime_state (
  updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_run_plugin_debug_run ON run_plugin_debug(run_id, kind);
+
+CREATE TABLE IF NOT EXISTS proxies (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ name TEXT NOT NULL UNIQUE,
+ scheme TEXT NOT NULL CHECK(scheme IN ('http','https','socks5','socks5h')),
+ host TEXT NOT NULL,
+ port INTEGER NOT NULL CHECK(port >= 1 AND port <= 65535),
+ username TEXT NOT NULL DEFAULT '',
+ password_enc TEXT NOT NULL DEFAULT '',
+ enabled INTEGER NOT NULL DEFAULT 1,
+ last_test_at TEXT,
+ last_test_ok INTEGER,
+ last_test_error_safe TEXT NOT NULL DEFAULT '',
+ created_by TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_proxies_enabled ON proxies(enabled, id);
+
+CREATE TABLE IF NOT EXISTS account_proxy_assignments (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL CHECK(kind IN ('bbs','game.cn','session_prep')),
+ mode TEXT NOT NULL DEFAULT 'system' CHECK(mode IN ('system','direct','proxy')),
+ proxy_id INTEGER REFERENCES proxies(id) ON DELETE SET NULL,
+ failure_policy TEXT NOT NULL DEFAULT 'fallback_direct' CHECK(failure_policy IN ('fallback_direct','fail_closed')),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(account_id, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_account_proxy_assignments_proxy ON account_proxy_assignments(proxy_id);
 
 CREATE TABLE IF NOT EXISTS captcha_recoveries (
  id INTEGER PRIMARY KEY AUTOINCREMENT,

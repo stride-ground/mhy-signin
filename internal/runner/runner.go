@@ -140,20 +140,36 @@ func (m *Manager) execute(runID int64) {
 	_ = json.Unmarshal([]byte(account.TaskConfigJSON), &task)
 	client := m.newClient()
 	execCtx := signin.Context{AccountID: account.ID, DisplayName: account.DisplayName, Enabled: account.Enabled, CNCookie: cookie, SToken: stoken, OSCookie: osCookie, UID: account.UID, STUID: account.STUID, MID: account.MID, Device: device, TaskConfig: task}
-	prepared := client.PrepareSession(execCtx)
+	networkPlan := m.buildAccountNetworkPlan(account.ID, task)
+	defer networkPlan.cleanup()
+	secrets = append(secrets, networkPlan.redactionValues()...)
+	prepClient, sessionPrepOK := networkPlan.sessionPrepClient(client)
+	prepared := signin.PreparedSession{Context: execCtx}
+	if sessionPrepOK {
+		prepared = prepClient.PrepareSession(execCtx)
+	} else {
+		prepared.Logs = append(prepared.Logs, "会话补齐代理配置无效，已跳过凭据补齐")
+	}
+	prepared.ModuleHTTP = networkPlan.moduleHTTP()
 	credentialFacts := pluginhost.CredentialFacts{Schema: account.CredentialSchema, HasCNCookie: cookie != "", HasSToken: stoken != "", HasOSCookie: osCookie != "", HasMID: account.MID != "", DeviceJSON: account.DeviceJSON}
 	var bbsModule signin.Module
 	if m.accountNeedsReauth(account, signin.ModuleKindBBS, credentialFacts) {
 		bbsModule = reauthModule{kind: signin.ModuleKindBBS}
+	} else if selected := m.pluginModule(account.ID, signin.ModuleKindBBS, runID, run.TriggerType); selected != nil {
+		bbsModule = selected
 	} else {
-		bbsModule = m.pluginModule(account.ID, signin.ModuleKindBBS, runID, run.TriggerType)
+		bbsModule = signin.NewBuiltinBBSModule(client)
 	}
 	var gameModule signin.Module
 	if m.accountNeedsReauth(account, signin.ModuleKindGameCN, credentialFacts) {
 		gameModule = reauthModule{kind: signin.ModuleKindGameCN}
+	} else if selected := m.pluginModule(account.ID, signin.ModuleKindGameCN, runID, run.TriggerType); selected != nil {
+		gameModule = selected
 	} else {
-		gameModule = m.pluginModule(account.ID, signin.ModuleKindGameCN, runID, run.TriggerType)
+		gameModule = signin.NewBuiltinGameCNModule(client)
 	}
+	bbsModule = networkPlan.wrapModule(signin.ModuleKindBBS, bbsModule)
+	gameModule = networkPlan.wrapModule(signin.ModuleKindGameCN, gameModule)
 	result := client.ExecutePreparedWithModules(prepared, bbsModule, gameModule)
 	if result.UpdatedCookie != "" && result.UpdatedCookie != cookie {
 		if enc, err := m.box.EncryptSecret(result.UpdatedCookie); err == nil {
@@ -186,6 +202,9 @@ func (m *Manager) execute(runID int64) {
 	}
 	if _, ok := summary["impl"]; !ok {
 		summary["impl"] = signin.ImplBuiltin
+	}
+	if networkSummary := networkPlan.summary(); len(networkSummary) > 0 {
+		summary["network"] = networkSummary
 	}
 	issueKeys := IssueKeysForTasks(result.Tasks)
 	summary["task_issue_keys"] = taskIssueKeys(result.Tasks)

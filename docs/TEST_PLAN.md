@@ -133,6 +133,17 @@
 - Web API：错误密钥 403 不落会话、正确密钥 200+cookie+CSRF、已消费密钥重放 403、带会话幂等重放 200、尝试预算耗尽密钥作废、status 未认证不泄露账号信息、start/submit 无 CSRF 403、非 awaiting_user 提交 409、不完整 resolution 422、resolution 不回声、resend 重置状态机并清空阶段关联、resend 限流、不存在恢复统一应答、恢复页 CSP/XFO/no-store、过期 bootstrap 惰性评估。
 - 浏览器 smoke test：恢复页真实加载、兑换流程、状态轮询、Geetest 组件加载失败时的降级提示、admin public_base_url 设置表单。
 
+### 11. 代理出口与代理池（D-0035）
+
+- store/schema：`proxies` 与 `account_proxy_assignments` 创建、读取、更新、停用、测试状态保存、账号删除级联、引用中代理删除保护；账号创建/更新与代理绑定写入必须在同一事务中，非法代理引用导致失败时不得留下半配置账号或半保存修改。
+- Web API：管理员代理 CRUD 需要管理员 session 与 CSRF；普通用户不能访问管理员代理 API。代理密码加密落库且任何响应不回显；同名冲突、非法 scheme/host/port、无用户名却设置密码、停用代理绑定、`session_prep` 用户配置均返回明确错误。
+- 普通用户 `/api/proxies/options` 只返回 id/name/enabled/最近测试状态，不得泄露 scheme/host/port/username/has_password/password。
+- 管理员连通性测试需要 CSRF 并限流；测试错误和落库摘要不得包含代理用户名、密码或 URL userinfo 编码形态秘密。测试只允许使用无凭据只读上游接口。
+- netproxy：`system` 保持环境代理语义；`direct` 必须忽略环境代理；`fallback_direct` 只在预派发的代理连接建立失败时回退且能保留 POST body；连接建立后的 EOF/read 等错误不得回退；`fail_closed` 不得让目标收到请求；代理认证材料原始与 URL 编码形态都进入脱敏列表。
+- runner/signin/plugin：`session_prep` 无显式绑定时跟随首个启用模块（bbs 优先、其次 game.cn），显式绑定优先；模块 HTTP client 必须进入 builtin 模块输入与插件 `http_json` capability；代理配置无效时产生 `proxy_invalid` 且不发出网络请求；`fail_closed` 网络失败改写为 `proxy_unavailable`；run summary `network` 不泄露 host/port/username/password。
+- guidance：`proxy_invalid`/`proxy_unavailable` 必须按 reason_code 分类，不被普通 network 文案吞掉。
+- 浏览器 smoke test：管理员创建代理、测试反馈、编辑不回显密码、账号创建/编辑选择代理并持久化、账号列表只显示代理显示名、停用/不存在代理提示、引用中代理删除被拒、DOM/console 无秘密和无未捕获异常；同时锁定动态任务 schema 加载后默认社区板块仍保持勾选。
+
 ## 人工/真实环境验证
 
 以下场景不能由普通自动化测试替代：

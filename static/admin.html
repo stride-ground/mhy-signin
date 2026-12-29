@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>管理员设置 - 米游社签到管理</title>
-  <link rel="stylesheet" href="/static/styles.css?v=admin-ui-polish-1">
+  <link rel="stylesheet" href="/static/styles.css?v=proxy-ip-1">
 </head>
 <body>
   <main class="shell">
@@ -41,6 +41,7 @@
         <nav class="admin-anchor-nav" aria-label="管理页面导航">
           <a href="#adminNotificationsCard">通知设置</a>
           <a href="#adminUsersCard">登录用户</a>
+          <a href="#adminProxiesCard">代理池</a>
           <a href="#adminPluginsCard">签到插件</a>
           <a href="#adminLogTokensCard">日志令牌</a>
           <a href="#adminAnnouncementsCard">agent 公告</a>
@@ -147,6 +148,61 @@
           </section>
         </div>
 
+        <section class="card" id="adminProxiesCard">
+          <div class="section-title">
+            <h2>代理池管理</h2>
+            <button type="button" id="refreshProxies" class="secondary">刷新</button>
+          </div>
+          <p class="muted">代理池由管理员统一维护；普通用户只能按账号为米游社社区签到和国服游戏签到选择已有代理。代理密码加密保存，列表和审计不会回显密码。测试只检查通过代理访问米游社/米哈游只读接口的连通性，不验证任何账号凭据有效性。</p>
+          <form id="proxyForm" class="grid three compact">
+            <input type="hidden" id="proxyId">
+            <label>显示名
+              <input id="proxyName" required maxlength="80" placeholder="例如：家庭宽带出口">
+            </label>
+            <label>协议
+              <select id="proxyScheme">
+                <option value="http" selected>HTTP</option>
+                <option value="https">HTTPS</option>
+                <option value="socks5">SOCKS5</option>
+                <option value="socks5h">SOCKS5H（远端 DNS）</option>
+              </select>
+            </label>
+            <label>主机
+              <input id="proxyHost" required placeholder="proxy.example.com 或 IP">
+            </label>
+            <label>端口
+              <input id="proxyPort" type="number" required min="1" max="65535" placeholder="8080">
+            </label>
+            <label>用户名（可选）
+              <input id="proxyUsername" autocomplete="off">
+            </label>
+            <label>密码（可选）
+              <input id="proxyPassword" type="password" autocomplete="new-password" placeholder="编辑时留空表示不修改">
+            </label>
+            <label class="checkline"><input id="proxyEnabled" type="checkbox" checked> 启用，可被账号选择</label>
+            <label class="checkline hidden" id="proxyClearPasswordLabel"><input id="proxyClearPassword" type="checkbox"> 清除已保存密码</label>
+            <div class="actions span-all">
+              <button type="submit" id="saveProxyBtn">添加代理</button>
+              <button type="button" id="cancelProxyEdit" class="secondary hidden">取消编辑</button>
+            </div>
+          </form>
+          <div id="proxyTestResult" class="proxy-test-result hidden"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>显示名</th>
+                  <th>端点</th>
+                  <th>认证</th>
+                  <th>状态</th>
+                  <th>最近测试</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="proxyRows"></tbody>
+            </table>
+          </div>
+        </section>
 
         <section class="card" id="adminPluginsCard">
           <div class="section-title">
@@ -410,6 +466,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </main>
-  <script src="/static/app.js?v=admin-audit-detail-1" defer></script>
+  <script src="/static/app.js?v=proxy-ip-1" defer></script>
 </body>
 </html>

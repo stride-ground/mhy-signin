@@ -25,6 +25,15 @@
 
 ## 验证快照
 
+分支 `feat/proxy-ip` 按账号与签到模块代理出口验证观察（2026-12-30 01:44 Asia/Shanghai，notebook 本机 linked worktree，基点 origin/main `57a99ac` 含 bbs-mainline B 行为模型 PR #62，尚未合并，未开 PR）：
+
+- 本分支实施 issue #63/D-0035：schema v10 新增 `proxies` 与 `account_proxy_assignments`；管理员代理池 CRUD/启停/删除保护/连通性测试；普通用户代理选项；账号 `bbs`/`game.cn` 三态出口与失败策略；`session_prep` 架构拆分且首版派生跟随首个启用模块；runner/builtin/插件 capability/验证码恢复链路按作用域注入 HTTP client；`proxy_invalid`/`proxy_unavailable` 指引；管理端代理 UI、账号代理选择 UI、run summary `network` 非秘密观测字段。
+- 安全与原子性实现要点：代理密码按 `enc:v1:` 加密落库且不回显；代理用户名/密码原始与 URL userinfo 编码形态进入脱敏材料；普通用户选项不暴露端点/认证材料；账号创建/更新与代理绑定同事务写入；`fallback_direct` 只允许预派发代理连接建立失败时回退严格直连，连接建立后失败不重放；代理缺失/停用/无效时 `proxy_invalid` 不发签到请求。
+- 自动化验证通过：`go test ./...`、`go vet ./...`、`gofmt -l .` 无输出、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mhy-signin`（临时 Linux 产物已删除）、`node --check static/app.js`、`git diff --check`。重点回归覆盖代理 endpoint/mode/policy 校验、system/direct/proxy transport、预派发 fallback 与 post-dispatch 禁止回退、session_prep 派生与显式覆盖、runner/plugin/recovery client 注入、summary 脱敏、管理员 CRUD/CSRF/限流/删除保护、普通用户选项最小披露、账号 API 校验与事务 rollback、guidance 分类。
+- 受控浏览器 smoke（本机 127.0.0.1、最新构建二进制、独立临时 SQLite、假 Fernet key、headless Chrome CDP、不可达假代理 `127.0.0.1:1`、假账号凭据、无真实米哈游签到写流量）11/11 通过：管理员登录；管理员表单创建代理；列表显示端点且不显示密码；测试反馈渲染且不泄露密码；编辑回填但不回填密码；账号创建选择代理并持久化；账号 API 秘密脱敏；账号列表只显示代理名；编辑往返并更新绑定；使用中代理删除被拒且前端可见；无 `console.error` 或未捕获异常。smoke 同时确认动态任务 schema 加载后默认社区板块仍为 1 项勾选。临时二进制/数据库/浏览器 profile 已删除，无残留 `mhy-signin` 测试进程。
+- 文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_git_policy.py --require-local-identity`、`check_agents_mutation.py --base main`；D-0035、ARCHITECTURE、SECURITY、PRD、RESEARCH、TEST_PLAN、README、CHANGELOG 已同步。`generate_test_vectors.py` 已按 guidance 维护流程执行；其随机 Fernet 向量变化与本次无关，未纳入改动。
+- 未覆盖/限制：未使用真实可用代理服务器，未用真实米哈游凭据或真实签到写请求验证；管理员连通性测试 smoke 使用不可达代理，只验证 UI/API/错误反馈/脱敏链路，不证明真实代理可达或签到可成功；未验证真实验证码恢复链路经过代理；数据库 migration 仅经自动化测试覆盖，生产升级前仍必须备份并验证回滚。
+
 分支 `feat/bbs-mainline-precheck` B 行为模型移植 bbs-mainline 验证观察（2026-12-26 06:55 Asia/Shanghai，notebook 本机 linked worktree，基点 origin/main `3934416` 含归档 PR #61，尚未合并，未开 PR）：
 
 - 本分支为 D-0034 转正实施：`bbs-mainline` 1.1.0→1.2.0，签到管线改为逐板块 querySignInStatus 预查→已签/不确定不写→写后回读→挑战即停（1034 body/aigis 头/HTTP 403-429 泛化检测）；新增 `bbs_status_url` profile 端点；提交体改字符串形态 gids；任务列表失败/退化不再阻断签到只降级帖子任务；帖子任务能力保留但挑战/凭据/任务列表退化时全部跳过；恢复通道 readback 由任务列表推断切换为同款逐板块布尔直查。builtin 内置实现按"永驻回退、行为不受契约约束"架构定位刻意不改。

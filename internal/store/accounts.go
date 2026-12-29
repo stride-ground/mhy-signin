@@ -39,17 +39,53 @@ func normalizeAccountSchema(a *Account) {
 	}
 }
 
-func (db *DB) CreateAccount(a Account) (Account, error) {
+type sqlExecutor interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func insertAccount(exec sqlExecutor, a Account) (int64, error) {
+	res, err := exec.Exec(`INSERT INTO accounts(display_name,created_by,enabled,uid,stuid,mid,cn_cookie_enc,stoken_enc,os_cookie_enc,cloud_tokens_enc_json,cloud_token_keys,device_json,task_config_json,credential_schema,reauth_required,notify_email_enabled,notify_email,notify_on_failure,notify_on_captcha,notify_on_credential_expired,notify_on_success,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		a.DisplayName, a.CreatedBy, boolint(a.Enabled), a.UID, a.STUID, a.MID, a.CNCookieEnc, a.STokenEnc, a.OSCookieEnc, a.CloudTokensEncJSON, a.CloudTokenKeys, a.DeviceJSON, a.TaskConfigJSON, a.CredentialSchema, boolint(a.ReauthRequired), boolint(a.NotifyEmailEnabled), a.NotifyEmail, boolint(a.NotifyOnFailure), boolint(a.NotifyOnCaptcha), boolint(a.NotifyOnCredentialExpired), boolint(a.NotifyOnSuccess), a.CreatedAt, a.UpdatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func prepareAccountForInsert(a Account) Account {
 	normalizeAccountSchema(&a)
 	now := Now()
 	a.CreatedAt = now
 	a.UpdatedAt = now
-	res, err := db.Exec(`INSERT INTO accounts(display_name,created_by,enabled,uid,stuid,mid,cn_cookie_enc,stoken_enc,os_cookie_enc,cloud_tokens_enc_json,cloud_token_keys,device_json,task_config_json,credential_schema,reauth_required,notify_email_enabled,notify_email,notify_on_failure,notify_on_captcha,notify_on_credential_expired,notify_on_success,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		a.DisplayName, a.CreatedBy, boolint(a.Enabled), a.UID, a.STUID, a.MID, a.CNCookieEnc, a.STokenEnc, a.OSCookieEnc, a.CloudTokensEncJSON, a.CloudTokenKeys, a.DeviceJSON, a.TaskConfigJSON, a.CredentialSchema, boolint(a.ReauthRequired), boolint(a.NotifyEmailEnabled), a.NotifyEmail, boolint(a.NotifyOnFailure), boolint(a.NotifyOnCaptcha), boolint(a.NotifyOnCredentialExpired), boolint(a.NotifyOnSuccess), a.CreatedAt, a.UpdatedAt)
+	return a
+}
+
+func (db *DB) CreateAccount(a Account) (Account, error) {
+	a = prepareAccountForInsert(a)
+	id, err := insertAccount(db, a)
 	if err != nil {
 		return a, err
 	}
-	id, _ := res.LastInsertId()
+	return db.GetAccount(id)
+}
+
+func (db *DB) CreateAccountWithProxyAssignments(a Account, assignments []AccountProxyAssignment) (Account, error) {
+	a = prepareAccountForInsert(a)
+	tx, err := db.Begin()
+	if err != nil {
+		return a, err
+	}
+	defer tx.Rollback()
+	id, err := insertAccount(tx, a)
+	if err != nil {
+		return a, err
+	}
+	if err := saveAccountProxyAssignments(tx, id, assignments); err != nil {
+		return a, err
+	}
+	if err := tx.Commit(); err != nil {
+		return a, err
+	}
 	return db.GetAccount(id)
 }
 
@@ -91,12 +127,40 @@ func (db *DB) ListAccounts(enabledOnly bool) ([]Account, error) {
 	return out, rows.Err()
 }
 
-func (db *DB) UpdateAccount(a Account) (Account, error) {
+func updateAccount(exec sqlExecutor, a Account) error {
+	_, err := exec.Exec(`UPDATE accounts SET display_name=?,created_by=?,enabled=?,uid=?,stuid=?,mid=?,cn_cookie_enc=?,stoken_enc=?,os_cookie_enc=?,cloud_tokens_enc_json=?,cloud_token_keys=?,device_json=?,task_config_json=?,credential_schema=?,reauth_required=?,notify_email_enabled=?,notify_email=?,notify_on_failure=?,notify_on_captcha=?,notify_on_credential_expired=?,notify_on_success=?,updated_at=?,last_login_at=?,last_run_at=?,last_status=?,last_error_type=? WHERE id=?`,
+		a.DisplayName, a.CreatedBy, boolint(a.Enabled), a.UID, a.STUID, a.MID, a.CNCookieEnc, a.STokenEnc, a.OSCookieEnc, a.CloudTokensEncJSON, a.CloudTokenKeys, a.DeviceJSON, a.TaskConfigJSON, a.CredentialSchema, boolint(a.ReauthRequired), boolint(a.NotifyEmailEnabled), a.NotifyEmail, boolint(a.NotifyOnFailure), boolint(a.NotifyOnCaptcha), boolint(a.NotifyOnCredentialExpired), boolint(a.NotifyOnSuccess), a.UpdatedAt, nullString(a.LastLoginAt), nullString(a.LastRunAt), nullString(a.LastStatus), nullString(a.LastErrorType), a.ID)
+	return err
+}
+
+func prepareAccountForUpdate(a Account) Account {
 	normalizeAccountSchema(&a)
 	a.UpdatedAt = Now()
-	_, err := db.Exec(`UPDATE accounts SET display_name=?,created_by=?,enabled=?,uid=?,stuid=?,mid=?,cn_cookie_enc=?,stoken_enc=?,os_cookie_enc=?,cloud_tokens_enc_json=?,cloud_token_keys=?,device_json=?,task_config_json=?,credential_schema=?,reauth_required=?,notify_email_enabled=?,notify_email=?,notify_on_failure=?,notify_on_captcha=?,notify_on_credential_expired=?,notify_on_success=?,updated_at=?,last_login_at=?,last_run_at=?,last_status=?,last_error_type=? WHERE id=?`,
-		a.DisplayName, a.CreatedBy, boolint(a.Enabled), a.UID, a.STUID, a.MID, a.CNCookieEnc, a.STokenEnc, a.OSCookieEnc, a.CloudTokensEncJSON, a.CloudTokenKeys, a.DeviceJSON, a.TaskConfigJSON, a.CredentialSchema, boolint(a.ReauthRequired), boolint(a.NotifyEmailEnabled), a.NotifyEmail, boolint(a.NotifyOnFailure), boolint(a.NotifyOnCaptcha), boolint(a.NotifyOnCredentialExpired), boolint(a.NotifyOnSuccess), a.UpdatedAt, nullString(a.LastLoginAt), nullString(a.LastRunAt), nullString(a.LastStatus), nullString(a.LastErrorType), a.ID)
+	return a
+}
+
+func (db *DB) UpdateAccount(a Account) (Account, error) {
+	a = prepareAccountForUpdate(a)
+	if err := updateAccount(db, a); err != nil {
+		return a, err
+	}
+	return db.GetAccount(a.ID)
+}
+
+func (db *DB) UpdateAccountWithProxyAssignments(a Account, assignments []AccountProxyAssignment) (Account, error) {
+	a = prepareAccountForUpdate(a)
+	tx, err := db.Begin()
 	if err != nil {
+		return a, err
+	}
+	defer tx.Rollback()
+	if err := updateAccount(tx, a); err != nil {
+		return a, err
+	}
+	if err := saveAccountProxyAssignments(tx, a.ID, assignments); err != nil {
+		return a, err
+	}
+	if err := tx.Commit(); err != nil {
 		return a, err
 	}
 	return db.GetAccount(a.ID)

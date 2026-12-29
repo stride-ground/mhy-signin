@@ -3,6 +3,7 @@ package signin
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/stride-ground/mhy-signin/internal/mhyproto"
@@ -13,6 +14,7 @@ type PreparedSession struct {
 	Context       Context
 	UpdatedCookie string
 	Logs          []string
+	ModuleHTTP    map[string]*http.Client
 }
 
 func initialSummary() map[string]any {
@@ -56,7 +58,7 @@ func (c *Client) ExecutePrepared(prepared PreparedSession) Result {
 
 func (c *Client) ExecutePreparedWithModules(prepared PreparedSession, bbsOverride, gameOverride Module) Result {
 	ctx := prepared.Context
-	c.logs = append([]string(nil), prepared.Logs...)
+	c.resetLogs(prepared.Logs)
 	res := Result{StatusCode: 0, Status: "success", Summary: initialSummary(), UpdatedCookie: prepared.UpdatedCookie}
 	if !ctx.Enabled {
 		return Result{StatusCode: 1, Status: "failed", ErrorType: "failure", Message: "Config 未启用！", Summary: initialSummary()}
@@ -68,8 +70,8 @@ func (c *Client) ExecutePreparedWithModules(prepared PreparedSession, bbsOverrid
 	profile := c.profile()
 	secrets := SecretValues{CNCookie: ctx.CNCookie, SToken: ctx.SToken, OSCookie: ctx.OSCookie}
 	account := AccountMeta{ID: ctx.AccountID, DisplayName: ctx.DisplayName, Enabled: ctx.Enabled, UID: ctx.UID, STUID: ctx.STUID, MID: ctx.MID}
-	bbsInput := ModuleInput{Account: account, Secrets: secrets, Device: ctx.Device, TaskConfig: nested(ctx.TaskConfig, "mihoyobbs"), Profile: profile}
-	gameInput := ModuleInput{Account: account, Secrets: secrets, Device: ctx.Device, TaskConfig: nested(ctx.TaskConfig, "games", "cn"), Profile: profile}
+	bbsInput := ModuleInput{Account: account, Secrets: secrets, Device: ctx.Device, TaskConfig: nested(ctx.TaskConfig, "mihoyobbs"), Profile: profile, HTTP: prepared.ModuleHTTP[ModuleKindBBS]}
+	gameInput := ModuleInput{Account: account, Secrets: secrets, Device: ctx.Device, TaskConfig: nested(ctx.TaskConfig, "games", "cn"), Profile: profile, HTTP: prepared.ModuleHTTP[ModuleKindGameCN]}
 
 	var bbsModule Module = builtinBBSModule{client: c}
 	var gameModule Module = builtinGameCNModule{client: c}
@@ -86,7 +88,7 @@ func (c *Client) ExecutePreparedWithModules(prepared PreparedSession, bbsOverrid
 	if len(deferred) > 0 {
 		c.push("以下任务配置已保存，但当前版本不支持执行：%s", strings.Join(deferred, "、"))
 	}
-	res.Message = strings.Join(c.logs, "\n")
+	res.Message = strings.Join(c.logSink().lines, "\n")
 	reauth := bbsOut.Status == "reauth_required" || gameOut.Status == "reauth_required"
 	credential := bbsOut.Status == "credential_expired" || gameOut.Status == "credential_expired"
 	captcha := bbsOut.Status == "captcha" || gameOut.Status == "captcha"

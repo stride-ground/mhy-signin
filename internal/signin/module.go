@@ -1,6 +1,8 @@
 package signin
 
 import (
+	"net/http"
+
 	"github.com/stride-ground/mhy-signin/internal/mhyproto"
 	"github.com/stride-ground/mhy-signin/pluginapi"
 )
@@ -69,6 +71,7 @@ type ModuleInput struct {
 	TaskConfig  map[string]any
 	Profile     mhyproto.Profile
 	Interaction *pluginapi.InteractionInput
+	HTTP        *http.Client
 }
 
 type ModuleOutput struct {
@@ -112,9 +115,10 @@ func (input ModuleInput) legacyContext() Context {
 }
 
 func (c *Client) captureModuleRun(run func() moduleResult) (moduleResult, []string) {
-	start := len(c.logs)
+	sink := c.logSink()
+	start := len(sink.lines)
 	res := run()
-	logs := append([]string(nil), c.logs[start:]...)
+	logs := append([]string(nil), sink.lines[start:]...)
 	return res, logs
 }
 
@@ -143,21 +147,28 @@ type builtinBBSModule struct{ client *Client }
 
 func (m builtinBBSModule) Kind() string { return ModuleKindBBS }
 func (m builtinBBSModule) Run(input ModuleInput) ModuleOutput {
+	client := m.client.WithHTTP(input.HTTP)
 	if input.Interaction != nil {
-		return m.client.runBBSRecovery(input)
+		return client.runBBSRecovery(input)
 	}
-	res, logs := m.client.captureModuleRun(func() moduleResult {
-		return m.client.runBBS(input.legacyContext(), input.Profile)
+	res, logs := client.captureModuleRun(func() moduleResult {
+		return client.runBBS(input.legacyContext(), input.Profile)
 	})
 	return standardModuleOutput(res, logs)
+}
+
+// NewBuiltinGameCNModule 返回内置国服游戏签到模块。
+func NewBuiltinGameCNModule(client *Client) Module {
+	return builtinGameCNModule{client: client}
 }
 
 type builtinGameCNModule struct{ client *Client }
 
 func (m builtinGameCNModule) Kind() string { return ModuleKindGameCN }
 func (m builtinGameCNModule) Run(input ModuleInput) ModuleOutput {
-	res, logs := m.client.captureModuleRun(func() moduleResult {
-		return m.client.runGames(input.legacyContext(), input.Profile)
+	client := m.client.WithHTTP(input.HTTP)
+	res, logs := client.captureModuleRun(func() moduleResult {
+		return client.runGames(input.legacyContext(), input.Profile)
 	})
 	return standardModuleOutput(res, logs)
 }
