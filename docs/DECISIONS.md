@@ -391,3 +391,23 @@
 - 影响：新增 `internal/netproxy`、schema v10、管理员代理池 API/UI、普通用户代理选项 API、账号绑定 API/UI、runner/builtin/插件 capability/恢复链路网络注入、run summary `network` 观测字段和 `proxy_invalid`/`proxy_unavailable` 指引。PRD、ARCHITECTURE、SECURITY、RESEARCH、TEST_PLAN、README、CHANGELOG 需同步。签到串行、凭据 custody、插件秘密引用边界、扫码边界和打码延期边界不变。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
 
+### D-0036：同出口长间隔签到调度实验、代理使用保护、批量出口配置与操作菜单浮层修复
+
+- 状态：proposed
+- 日期：2026-12-30
+- 批准证据：暂无最终批准；用户基于 GitHub issue #66 要求在 admin 管理界面新增按 IP/代理出口分组的长间隔签到实验能力，并在设计 review 中逐步确认首个启用模块分组、只重排未开始日期、retry 窗口不变、写入匿名观测元数据、60–90 分钟间隔、每组最多 9 个启用账号、手工出口组标签、使用中的代理禁止停用、批量账号出口配置和操作菜单 UI 修复等设计输入；用户随后明确要求“创建分支，进行撰写完文档……让外部独立 agent review 完后，通过再开始”。本条目在 proposed 状态记录审核对象，不构成实施批准。
+- 关联 issue：GitHub issue #66。
+- 关联变更：[CR-0005](changes/CR-0005.md)
+- 提案摘要：
+  1. 新增 admin-only、默认关闭的同出口长间隔调度实验；开启后按 system、direct、代理手工出口组标签或 endpoint fingerprint 分组，组内首节点 04:15–04:30 伪随机并加正微扰，后续同组节点按 60–90 分钟伪随机间隔递增并加正微扰。
+  2. 每组最多 9 个启用账号，最坏情况下末签约 16:36，禁止跨夜链；超限时禁止开启实验，并在实验开启期间拒绝会造成超限的配置变更。
+  3. 只重排未开始日期；配置变化按 effective egress grouping snapshot diff 只局部重排受影响旧组/新组，未受影响组保持不变。
+  4. schema v11 拟新增 `scheduler_settings`、`proxies.egress_group_label` 和 `schedule_jobs` 实验元数据列；agent `schedule_jobs` additive 输出 pseudonymous group key、组内序号、计划间隔和微扰，不输出真实 IP、endpoint、标签原文、代理认证材料或账号秘密。
+  5. 修订 D-0035 的代理池操作边界：使用中代理禁止停用且继续禁止删除；历史遗留“已停用但仍被引用”配置不自动改写，只提示管理员修正。
+  6. 新增 admin-only 批量账号出口配置 API/UI；批量更新原子提交，任一失败整体回滚，并遵守同一容量与局部重排语义。
+  7. 修复管理端用户/代理表格操作菜单在普通文档流中展开导致表格和页面宽度变化的问题，改为不撑开布局的浮层菜单。
+- 待审核重点：9 人上限与 04:15 保守规划 cutoff 对签到可用性的影响；deterministic pseudo-random 是否满足实验语义；手工出口组标签与 endpoint fallback 的稳定性/隐私边界；局部重排触发矩阵和 planner/mutation 竞态；批量操作原子性与审计；观测字段是否足以支撑 10–14 天对照分析；原始 agent 响应仍含账号 ID/展示名与 issue #66 匿名化验收之间的张力；多模块混合出口和跨组真实 IP 重叠对解释力的影响；是否任何路径会引入额外写请求、captcha 自动重试、并发签到或秘密泄漏。
+- 替代方案与详细设计：见 [CR-0005](changes/CR-0005.md)。
+- 影响：当前仅为 proposed 文档，不改变代码、数据库、API、UI、默认调度、代理行为或任何已批准基线；若外部独立 review 和用户最终批准，实施时需同步 PRD、ARCHITECTURE、SECURITY、RESEARCH、TEST_PLAN、CHANGELOG 与 PROJECT_STATUS，并把本条目更新为 approved 及补充批准证据。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
+
