@@ -64,6 +64,121 @@ async function api(path, options = {}) {
   return (await apiResponse(path, options)).data;
 }
 
+
+let activeRowActionsMenu = null;
+
+function rowActionsPanel(menu) {
+  return menu ? menu.querySelector(':scope > .row-actions-items') : null;
+}
+
+function positionRowActionsMenu(menu) {
+  const summary = menu.querySelector('summary');
+  const panel = rowActionsPanel(menu);
+  if (!summary || !panel) return;
+  panel.style.left = '0px';
+  panel.style.top = '0px';
+  panel.style.maxHeight = '';
+  panel.style.maxWidth = '';
+
+  const margin = 8;
+  const gap = 6;
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  const anchor = summary.getBoundingClientRect();
+  let width = panel.offsetWidth;
+  let height = panel.offsetHeight;
+  const belowSpace = viewportHeight - anchor.bottom - gap - margin;
+  const aboveSpace = anchor.top - gap - margin;
+  let openUp = false;
+
+  if (height > belowSpace && aboveSpace > belowSpace) openUp = true;
+  const availableSpace = openUp ? aboveSpace : belowSpace;
+  if (height > availableSpace) {
+    const viewportCap = Math.max(48, viewportHeight - margin * 2);
+    const capped = Math.max(48, Math.min(viewportCap, availableSpace));
+    panel.style.maxHeight = `${Math.floor(capped)}px`;
+    height = Math.min(height, capped);
+  }
+
+  width = panel.offsetWidth;
+  if (width + margin * 2 > viewportWidth) {
+    panel.style.maxWidth = `${Math.max(96, viewportWidth - margin * 2)}px`;
+    width = panel.offsetWidth;
+  }
+  let left = anchor.right - width;
+  left = Math.max(margin, Math.min(left, viewportWidth - width - margin));
+  let top = openUp ? anchor.top - gap - height : anchor.bottom + gap;
+  top = Math.max(margin, Math.min(top, viewportHeight - height - margin));
+
+  panel.style.left = `${Math.round(left)}px`;
+  panel.style.top = `${Math.round(top)}px`;
+  menu.classList.add('menu-positioned');
+}
+
+function closeRowActionsMenu(menu, options = {}) {
+  if (!menu) return;
+  const summary = menu.querySelector('summary');
+  if (menu.open) menu.open = false;
+  menu.classList.remove('menu-positioned');
+  if (activeRowActionsMenu === menu) activeRowActionsMenu = null;
+  if (options.restoreFocus && summary) summary.focus();
+}
+
+document.addEventListener('toggle', (event) => {
+  const menu = event.target;
+  if (!(menu instanceof HTMLDetailsElement) || !menu.classList.contains('row-actions-menu')) return;
+  if (menu.open) {
+    if (activeRowActionsMenu && activeRowActionsMenu !== menu) closeRowActionsMenu(activeRowActionsMenu);
+    activeRowActionsMenu = menu;
+    menu.rowActionsFocusGeneration = (menu.rowActionsFocusGeneration || 0) + 1;
+    positionRowActionsMenu(menu);
+  } else {
+    menu.rowActionsFocusGeneration = (menu.rowActionsFocusGeneration || 0) + 1;
+    menu.classList.remove('menu-positioned');
+    if (activeRowActionsMenu === menu) activeRowActionsMenu = null;
+  }
+}, true);
+
+document.addEventListener('click', (event) => {
+  const menu = activeRowActionsMenu;
+  if (!menu) return;
+  if (!menu.isConnected) {
+    activeRowActionsMenu = null;
+    return;
+  }
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (!menu.contains(target)) {
+    closeRowActionsMenu(menu);
+    return;
+  }
+  if (target.closest('.row-actions-items button')) closeRowActionsMenu(menu);
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !activeRowActionsMenu) return;
+  event.preventDefault();
+  closeRowActionsMenu(activeRowActionsMenu, {restoreFocus: true});
+});
+
+document.addEventListener('focusout', (event) => {
+  const menu = activeRowActionsMenu;
+  if (!menu || !(event.target instanceof Node) || !menu.contains(event.target)) return;
+  if (event.relatedTarget instanceof Node && menu.contains(event.relatedTarget)) return;
+  const generation = menu.rowActionsFocusGeneration || 0;
+  setTimeout(() => {
+    if (activeRowActionsMenu === menu && menu.open && menu.rowActionsFocusGeneration === generation && menu.isConnected && !menu.contains(document.activeElement)) closeRowActionsMenu(menu);
+  }, 0);
+});
+
+document.addEventListener('scroll', () => {
+  if (activeRowActionsMenu) closeRowActionsMenu(activeRowActionsMenu);
+}, true);
+
+window.addEventListener('resize', () => {
+  if (activeRowActionsMenu) closeRowActionsMenu(activeRowActionsMenu);
+});
+
 function showLogin() {
   $('loginPanel').classList.remove('hidden');
   $('appPanel').classList.add('hidden');
