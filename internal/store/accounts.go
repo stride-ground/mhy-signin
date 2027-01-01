@@ -73,6 +73,11 @@ func (db *DB) CreateAccount(a Account) (Account, error) {
 	return db.GetAccount(id)
 }
 
+func InsertAccountTx(tx *sql.Tx, a Account) (int64, error) {
+	a = prepareAccountForInsert(a)
+	return insertAccount(tx, a)
+}
+
 func (db *DB) CreateAccountWithProxyAssignments(a Account, assignments []AccountProxyAssignment) (Account, error) {
 	a = prepareAccountForInsert(a)
 	tx, err := db.Begin()
@@ -93,12 +98,20 @@ func (db *DB) CreateAccountWithProxyAssignments(a Account, assignments []Account
 	return db.GetAccount(id)
 }
 
-func (db *DB) GetAccount(id int64) (Account, error) {
-	a, err := scanAccount(db.QueryRow("SELECT "+accountCols+" FROM accounts WHERE id=?", id))
+func getAccount(exec sqlExecutor, id int64) (Account, error) {
+	a, err := scanAccount(exec.QueryRow("SELECT "+accountCols+" FROM accounts WHERE id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
 	return a, err
+}
+
+func (db *DB) GetAccount(id int64) (Account, error) {
+	return getAccount(db, id)
+}
+
+func GetAccountTx(tx *sql.Tx, id int64) (Account, error) {
+	return getAccount(tx, id)
 }
 
 func (db *DB) GetAccountByDisplayName(name string) (Account, error) {
@@ -109,13 +122,13 @@ func (db *DB) GetAccountByDisplayName(name string) (Account, error) {
 	return a, err
 }
 
-func (db *DB) ListAccounts(enabledOnly bool) ([]Account, error) {
+func listAccounts(exec sqlExecutor, enabledOnly bool) ([]Account, error) {
 	q := "SELECT " + accountCols + " FROM accounts"
 	if enabledOnly {
 		q += " WHERE enabled=1"
 	}
 	q += " ORDER BY id"
-	rows, err := db.Query(q)
+	rows, err := exec.Query(q)
 	if err != nil {
 		return nil, err
 	}
@@ -129,6 +142,14 @@ func (db *DB) ListAccounts(enabledOnly bool) ([]Account, error) {
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+func (db *DB) ListAccounts(enabledOnly bool) ([]Account, error) {
+	return listAccounts(db, enabledOnly)
+}
+
+func ListAccountsTx(tx *sql.Tx, enabledOnly bool) ([]Account, error) {
+	return listAccounts(tx, enabledOnly)
 }
 
 func updateAccount(exec sqlExecutor, a Account) error {
@@ -149,6 +170,11 @@ func (db *DB) UpdateAccount(a Account) (Account, error) {
 		return a, err
 	}
 	return db.GetAccount(a.ID)
+}
+
+func UpdateAccountTx(tx *sql.Tx, a Account) error {
+	a = prepareAccountForUpdate(a)
+	return updateAccount(tx, a)
 }
 
 func (db *DB) updateAccountColumns(id int64, assignments string, args ...any) error {
@@ -199,8 +225,8 @@ func (db *DB) UpdateAccountWithProxyAssignments(a Account, assignments []Account
 	return db.GetAccount(a.ID)
 }
 
-func (db *DB) DeleteAccount(id int64) error {
-	res, err := db.Exec("DELETE FROM accounts WHERE id=?", id)
+func deleteAccount(exec sqlExecutor, id int64) error {
+	res, err := exec.Exec("DELETE FROM accounts WHERE id=?", id)
 	if err != nil {
 		return err
 	}
@@ -209,6 +235,14 @@ func (db *DB) DeleteAccount(id int64) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (db *DB) DeleteAccount(id int64) error {
+	return deleteAccount(db, id)
+}
+
+func DeleteAccountTx(tx *sql.Tx, id int64) error {
+	return deleteAccount(tx, id)
 }
 
 func (db *DB) MarkAccountRun(id int64, status, errorType string) error {

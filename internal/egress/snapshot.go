@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"database/sql"
 	"sort"
 	"strings"
 
@@ -48,6 +49,26 @@ func ComputeSnapshot(db *store.DB) (Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	return computeSnapshot(accounts, salt, db.ListAccountProxyAssignments, db.GetProxy)
+}
+
+func ComputeSnapshotTx(tx *sql.Tx) (Snapshot, error) {
+	salt, err := store.GetRuntimeStateTx(tx, store.RuntimeStateEgressGroupSalt)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := store.ListAccountsTx(tx, true)
+	if err != nil {
+		return nil, err
+	}
+	return computeSnapshot(accounts, salt, func(accountID int64) ([]store.AccountProxyAssignment, error) {
+		return store.ListAccountProxyAssignmentsTx(tx, accountID)
+	}, func(proxyID int64) (store.Proxy, error) {
+		return store.GetProxyTx(tx, proxyID)
+	})
+}
+
+func computeSnapshot(accounts []store.Account, salt string, assignmentsFor func(int64) ([]store.AccountProxyAssignment, error), proxyFor func(int64) (store.Proxy, error)) (Snapshot, error) {
 	out := Snapshot{}
 	for _, account := range accounts {
 		scope, err := ScopeForTaskConfig(account.TaskConfigJSON)
@@ -59,7 +80,7 @@ func ComputeSnapshot(db *store.DB) (Snapshot, error) {
 			out[account.ID] = membership
 			continue
 		}
-		assignments, err := db.ListAccountProxyAssignments(account.ID)
+		assignments, err := assignmentsFor(account.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -75,7 +96,7 @@ func ComputeSnapshot(db *store.DB) (Snapshot, error) {
 			membership.GroupType = GroupTypeDirect
 			membership.GroupKey = FixedGroupKey(GroupTypeDirect)
 		case netproxy.ModeProxy:
-			proxy, err := db.GetProxy(assignment.ProxyID)
+			proxy, err := proxyFor(assignment.ProxyID)
 			if err != nil {
 				return nil, err
 			}

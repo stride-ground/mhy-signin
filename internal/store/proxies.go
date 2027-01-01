@@ -266,6 +266,10 @@ func (db *DB) SaveAccountProxyAssignments(accountID int64, assignments []Account
 	return tx.Commit()
 }
 
+func SaveAccountProxyAssignmentsTx(tx *sql.Tx, accountID int64, assignments []AccountProxyAssignment) error {
+	return saveAccountProxyAssignments(tx, accountID, assignments)
+}
+
 func (db *DB) GetAccountProxyAssignment(accountID int64, kind string) (AccountProxyAssignment, error) {
 	a, err := scanAccountProxyAssignment(db.QueryRow("SELECT "+accountProxyAssignmentCols+" FROM account_proxy_assignments WHERE account_id=? AND kind=?", accountID, kind))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -274,8 +278,8 @@ func (db *DB) GetAccountProxyAssignment(accountID int64, kind string) (AccountPr
 	return a, err
 }
 
-func (db *DB) ListAccountProxyAssignments(accountID int64) ([]AccountProxyAssignment, error) {
-	rows, err := db.Query("SELECT "+accountProxyAssignmentCols+" FROM account_proxy_assignments WHERE account_id=? ORDER BY kind", accountID)
+func listAccountProxyAssignments(exec sqlExecutor, accountID int64) ([]AccountProxyAssignment, error) {
+	rows, err := exec.Query("SELECT "+accountProxyAssignmentCols+" FROM account_proxy_assignments WHERE account_id=? ORDER BY kind", accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -289,6 +293,14 @@ func (db *DB) ListAccountProxyAssignments(accountID int64) ([]AccountProxyAssign
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+func (db *DB) ListAccountProxyAssignments(accountID int64) ([]AccountProxyAssignment, error) {
+	return listAccountProxyAssignments(db, accountID)
+}
+
+func ListAccountProxyAssignmentsTx(tx *sql.Tx, accountID int64) ([]AccountProxyAssignment, error) {
+	return listAccountProxyAssignments(tx, accountID)
 }
 
 func (db *DB) DeleteAccountProxyAssignment(accountID int64, kind string) error {

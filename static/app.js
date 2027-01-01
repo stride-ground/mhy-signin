@@ -2,6 +2,8 @@ let csrfToken = '';
 let accounts = [];
 let proxyOptions = [];
 let adminProxies = [];
+let bulkProxyAssignmentRows = [];
+const bulkSelectedAccountIds = new Set();
 let currentRole = null;
 let currentUsername = '';
 const isAdminPage = window.location.pathname === '/admin';
@@ -97,7 +99,7 @@ async function loadCurrentView() {
     tasks.push(loadAccounts());
   }
   if (hasAdminUi() && isAdminPage && currentRole === 'admin') {
-    tasks.push(loadNotificationSettings(), loadUsers(), loadAdminProxies(), loadNotificationAccountOptions(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerExperimentSettings(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
+    tasks.push(loadNotificationSettings(), loadUsers(), loadAdminProxies(), loadBulkProxyAssignments(), loadNotificationAccountOptions(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerExperimentSettings(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
   }
   await Promise.all(tasks);
 }
@@ -1625,6 +1627,140 @@ async function loadAdminProxies() {
   if (!hasAdminUi() || currentRole !== 'admin' || !$('proxyRows')) return;
   adminProxies = await api('/api/admin/proxies');
   renderAdminProxies(adminProxies);
+  fillBulkProxySelects();
+}
+
+function fillBulkProxySelects() {
+  for (const prefix of ['bulkBbs', 'bulkGame']) {
+    const select = $(`${prefix}Proxy`);
+    if (!select) continue;
+    const previous = select.value;
+    select.innerHTML = adminProxies.map((proxy) => `<option value="${proxy.id}"${proxy.enabled ? '' : ' disabled'}>${escapeHtml(proxy.name)}${proxy.enabled ? '' : '（已停用）'}</option>`).join('');
+    if (previous && Array.from(select.options).some((option) => option.value === previous && !option.disabled)) select.value = previous;
+  }
+}
+
+function bulkModuleConfigText(config) {
+  if (!config) return '—';
+  const modeText = {system: 'system', direct: 'direct', proxy: 'proxy'}[config.mode] || config.mode || 'system';
+  if (config.mode === 'proxy') {
+    const policy = config.failure_policy === 'fail_closed' ? '失败停止' : '失败回退直连';
+    return `proxy：${config.proxy_name || `#${config.proxy_id || '?'}`}（${policy}）`;
+  }
+  return modeText;
+}
+
+function bulkGroupText(row) {
+  if (!row.group_key) return row.effective_scope === 'none' ? 'scope=none（legacy）' : '未进入启用分组';
+  const label = row.group_label ? `「${row.group_label}」` : shortGroupKey(row.group_key);
+  return `${groupTypeText(row.group_type)} ${label}`;
+}
+
+function visibleBulkAssignmentRows() {
+  const query = ($('bulkAccountSearch')?.value || '').trim().toLowerCase();
+  const onlyEnabled = Boolean($('bulkOnlyEnabled')?.checked);
+  return bulkProxyAssignmentRows.filter((row) => {
+    if (onlyEnabled && !row.enabled) return false;
+    if (query && !String(row.display_name || '').toLowerCase().includes(query)) return false;
+    return true;
+  });
+}
+
+function updateBulkSelectionMeta() {
+  if (!$('bulkSelectionMeta')) return;
+  $('bulkSelectionMeta').textContent = `已选择 ${bulkSelectedAccountIds.size} 个账号；全选/清空只作用于当前筛选可见行（当前可见 ${visibleBulkAssignmentRows().length} 行）。`;
+}
+
+function renderBulkProxyAssignments() {
+  const tbody = $('bulkAssignmentRows');
+  if (!tbody) return;
+  const rows = visibleBulkAssignmentRows();
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="8">当前筛选条件下没有账号。</td></tr>';
+  } else {
+    tbody.innerHTML = rows.map((row) => {
+      const bbs = row.bbs || {};
+      const game = row['game.cn'] || {};
+      const sessionPrep = row.session_prep || {};
+      const anomalies = [];
+      if (bbs.invalid) anomalies.push('BBS 代理无效/停用');
+      if (game.invalid) anomalies.push('game.cn 代理无效/停用');
+      if (sessionPrep.exists && sessionPrep.mode_anomaly) anomalies.push('session_prep 异常绑定需 DBA 清理');
+      if (sessionPrep.proxy_missing) anomalies.push('session_prep 引用缺失代理');
+      const anomalyHtml = anomalies.length ? `<span class="badge warn">${escapeHtml(anomalies.join('；'))}</span>` : '<span class="badge ok">无</span>';
+      return `<tr>
+        <td><input type="checkbox" aria-label="选择 ${escapeHtml(row.display_name)}"${bulkSelectedAccountIds.has(row.account_id) ? ' checked' : ''} onchange="toggleBulkAccountSelection(${row.account_id}, this.checked)"></td>
+        <td><strong>${escapeHtml(row.display_name)}</strong><br><small>#${row.account_id}</small></td>
+        <td><span class="badge ${row.enabled ? 'ok' : 'off'}">${row.enabled ? '启用' : '禁用'}</span></td>
+        <td>${escapeHtml(row.effective_scope || 'none')}</td>
+        <td><small>${escapeHtml(bulkGroupText(row))}</small></td>
+        <td><small>${escapeHtml(bulkModuleConfigText(bbs))}${bbs.invalid ? '；无效' : ''}</small></td>
+        <td><small>${escapeHtml(bulkModuleConfigText(game))}${game.invalid ? '；无效' : ''}</small></td>
+        <td>${anomalyHtml}</td>
+      </tr>`;
+    }).join('');
+  }
+  updateBulkSelectionMeta();
+}
+
+async function loadBulkProxyAssignments() {
+  if (!hasAdminUi() || currentRole !== 'admin' || !$('bulkAssignmentRows')) return;
+  bulkProxyAssignmentRows = await api('/api/admin/accounts/proxy-assignments');
+  const existing = new Set(bulkProxyAssignmentRows.map((row) => row.account_id));
+  Array.from(bulkSelectedAccountIds).forEach((id) => { if (!existing.has(id)) bulkSelectedAccountIds.delete(id); });
+  renderBulkProxyAssignments();
+}
+
+window.toggleBulkAccountSelection = function toggleBulkAccountSelection(id, selected) {
+  if (selected) bulkSelectedAccountIds.add(id);
+  else bulkSelectedAccountIds.delete(id);
+  updateBulkSelectionMeta();
+};
+
+function setBulkSelectionForVisible(selected) {
+  visibleBulkAssignmentRows().forEach((row) => {
+    if (selected) bulkSelectedAccountIds.add(row.account_id);
+    else bulkSelectedAccountIds.delete(row.account_id);
+  });
+  renderBulkProxyAssignments();
+}
+
+function syncBulkModuleControls(prefix) {
+  const apply = checked(`${prefix}Apply`);
+  const mode = $(`${prefix}Mode`)?.value || 'system';
+  if ($(`${prefix}Mode`)) $(`${prefix}Mode`).disabled = !apply;
+  if ($(`${prefix}Proxy`)) $(`${prefix}Proxy`).disabled = !apply || mode !== 'proxy';
+  if ($(`${prefix}FailurePolicy`)) $(`${prefix}FailurePolicy`).disabled = !apply || mode !== 'proxy';
+}
+
+function collectBulkAssignmentPayload() {
+  const accountIDs = Array.from(bulkSelectedAccountIds);
+  if (!accountIDs.length) return {error: '请至少选择一个账号'};
+  const assignments = {};
+  const modules = [];
+  const moduleSpecs = [
+    ['bulkBbs', 'bbs', '米游社社区签到'],
+    ['bulkGame', 'game.cn', '国服游戏签到'],
+  ];
+  for (const [prefix, kind, label] of moduleSpecs) {
+    if (!checked(`${prefix}Apply`)) continue;
+    const mode = $(`${prefix}Mode`).value;
+    const item = {mode};
+    if (mode === 'proxy') {
+      const proxyID = Number($(`${prefix}Proxy`).value || 0);
+      const failurePolicy = $(`${prefix}FailurePolicy`).value;
+      if (!proxyID) return {error: `${label} 使用显式代理时必须选择代理`};
+      if (!failurePolicy) return {error: `${label} 使用显式代理时必须显式选择 failure_policy`};
+      item.proxy_id = proxyID;
+      item.failure_policy = failurePolicy;
+    } else if ($(`${prefix}FailurePolicy`).value) {
+      item.failure_policy = $(`${prefix}FailurePolicy`).value;
+    }
+    assignments[kind] = item;
+    modules.push({kind, label, item});
+  }
+  if (!modules.length) return {error: '请至少选择一个要应用的模块'};
+  return {accountIDs, assignments, modules};
 }
 
 function resetProxyForm() {
@@ -2032,6 +2168,45 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   if ($('refreshProxies')) $('refreshProxies').addEventListener('click', loadAdminProxies);
   if ($('cancelProxyEdit')) $('cancelProxyEdit').addEventListener('click', resetProxyForm);
+  if ($('refreshBulkProxyAssignments')) $('refreshBulkProxyAssignments').addEventListener('click', loadBulkProxyAssignments);
+  if ($('selectVisibleBulkAccounts')) $('selectVisibleBulkAccounts').addEventListener('click', () => setBulkSelectionForVisible(true));
+  if ($('clearVisibleBulkAccounts')) $('clearVisibleBulkAccounts').addEventListener('click', () => setBulkSelectionForVisible(false));
+  if ($('bulkOnlyEnabled')) $('bulkOnlyEnabled').addEventListener('change', renderBulkProxyAssignments);
+  if ($('bulkAccountSearch')) $('bulkAccountSearch').addEventListener('input', renderBulkProxyAssignments);
+  for (const prefix of ['bulkBbs', 'bulkGame']) {
+    if ($(`${prefix}Apply`)) $(`${prefix}Apply`).addEventListener('change', () => syncBulkModuleControls(prefix));
+    if ($(`${prefix}Mode`)) $(`${prefix}Mode`).addEventListener('change', () => syncBulkModuleControls(prefix));
+    syncBulkModuleControls(prefix);
+  }
+  if ($('bulkProxyAssignmentForm')) $('bulkProxyAssignmentForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const collected = collectBulkAssignmentPayload();
+    if (collected.error) {
+      toast(collected.error, 'error');
+      return;
+    }
+    const moduleText = collected.modules.map((module) => module.label).join('、');
+    let downgradeCount = 0;
+    for (const row of bulkProxyAssignmentRows) {
+      if (!bulkSelectedAccountIds.has(row.account_id)) continue;
+      const downgraded = collected.modules.some((module) => module.item.failure_policy === 'fallback_direct' && (row[module.kind] || {}).failure_policy === 'fail_closed');
+      if (downgraded) downgradeCount += 1;
+    }
+    let message = `将把 ${collected.accountIDs.length} 个账号的 ${moduleText} 出口配置批量更新为所选值。\n当天已开始的调度日期保持冻结，通常次日生效。`;
+    if (downgradeCount) {
+      message += `\n\n显著警示：将把 ${downgradeCount} 个账号从 fail_closed 降级为 fallback_direct，代理失败时可能暴露服务器真实出口。`;
+    }
+    message += '\n\n确定继续吗？';
+    if (!confirm(message)) return;
+    try {
+      const result = await api('/api/admin/accounts/proxy-assignments/bulk', {method: 'POST', body: JSON.stringify({account_ids: collected.accountIDs, assignments: collected.assignments})});
+      bulkSelectedAccountIds.clear();
+      await Promise.all([loadBulkProxyAssignments(), loadAdminProxies(), loadSchedulerStatus(), loadSchedulerExperimentSettings()]);
+      toast(`批量出口配置已应用：${result.updated_accounts || collected.accountIDs.length} 个账号，更新调度 job ${result.updated_jobs || 0} 个`, 'success');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  });
 
   if ($('notificationForm')) $('notificationForm').addEventListener('submit', async (event) => {
     event.preventDefault();

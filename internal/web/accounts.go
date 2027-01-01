@@ -1,11 +1,14 @@
 package web
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/stride-ground/mhy-signin/internal/importer"
 	"github.com/stride-ground/mhy-signin/internal/runner"
@@ -145,6 +148,20 @@ func displayNameTaken(db *store.DB, name string, exclude int64) bool {
 	return false
 }
 
+func displayNameTakenTx(tx *sql.Tx, name string, exclude int64) (bool, error) {
+	accounts, err := store.ListAccountsTx(tx, false)
+	if err != nil {
+		return false, err
+	}
+	want := strings.ToLower(strings.TrimSpace(name))
+	for _, a := range accounts {
+		if a.ID != exclude && strings.ToLower(strings.TrimSpace(a.DisplayName)) == want {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 type taskResultWithIssue struct {
 	signin.TaskResult
 	IssueKey string `json:"issue_key,omitempty"`
@@ -282,36 +299,57 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 422, "请求格式不正确")
 		return
 	}
-	if displayNameTaken(s.db, in.DisplayName, 0) {
-		writeError(w, 409, "同名账号已存在")
-		return
-	}
-	proxyAssignments, err := s.validateAccountProxyInputs(in.ProxyAssignments)
-	if err != nil {
-		writeError(w, 422, err.Error())
-		return
-	}
 	if in.Device == nil {
 		in.Device = DefaultDevice()
 	}
 	if in.TaskConfig == nil {
 		in.TaskConfig = DefaultTaskConfig()
 	}
-	a := store.Account{DisplayName: strings.TrimSpace(in.DisplayName), CreatedBy: sess.Username, Enabled: boolDef(in.Enabled, true), DeviceJSON: jsonMarshal(in.Device), TaskConfigJSON: jsonMarshal(in.TaskConfig), NotifyEmailEnabled: boolDef(in.NotifyEmailEnabled, false), NotifyEmail: in.NotifyEmail, NotifyOnFailure: boolDef(in.NotifyOnFailure, true), NotifyOnCaptcha: boolDef(in.NotifyOnCaptcha, true), NotifyOnCredentialExpired: boolDef(in.NotifyOnCredentialExpired, true), NotifyOnSuccess: boolDef(in.NotifyOnSuccess, false)}
-	if in.Credentials != nil {
-		if err := applyCredentials(s.box, &a, in.Credentials); err != nil {
-			writeError(w, 500, "凭据加密失败")
-			return
-		}
-	}
 	var created store.Account
-	if len(proxyAssignments) > 0 {
-		created, err = s.db.CreateAccountWithProxyAssignments(a, proxyAssignments)
-	} else {
-		created, err = s.db.CreateAccount(a)
-	}
+	var proxyAssignments []store.AccountProxyAssignment
+	_, err := s.applyGroupingMutation(time.Now(), func(tx *sql.Tx) error {
+		taken, err := displayNameTakenTx(tx, in.DisplayName, 0)
+		if err != nil {
+			return err
+		}
+		if taken {
+			return mutationConflictError{"同名账号已存在"}
+		}
+		proxyAssignments, err = validateAccountProxyInputsTx(tx, in.ProxyAssignments)
+		if err != nil {
+			return mutationInputError{err.Error()}
+		}
+		a := store.Account{DisplayName: strings.TrimSpace(in.DisplayName), CreatedBy: sess.Username, Enabled: boolDef(in.Enabled, true), DeviceJSON: jsonMarshal(in.Device), TaskConfigJSON: jsonMarshal(in.TaskConfig), NotifyEmailEnabled: boolDef(in.NotifyEmailEnabled, false), NotifyEmail: in.NotifyEmail, NotifyOnFailure: boolDef(in.NotifyOnFailure, true), NotifyOnCaptcha: boolDef(in.NotifyOnCaptcha, true), NotifyOnCredentialExpired: boolDef(in.NotifyOnCredentialExpired, true), NotifyOnSuccess: boolDef(in.NotifyOnSuccess, false)}
+		if in.Credentials != nil {
+			if err := applyCredentials(s.box, &a, in.Credentials); err != nil {
+				return errors.New("凭据加密失败")
+			}
+		}
+		id, err := store.InsertAccountTx(tx, a)
+		if err != nil {
+			return err
+		}
+		if len(proxyAssignments) > 0 {
+			if err := store.SaveAccountProxyAssignmentsTx(tx, id, proxyAssignments); err != nil {
+				return err
+			}
+		}
+		created, err = store.GetAccountTx(tx, id)
+		return err
+	})
 	if err != nil {
-		writeError(w, 500, err.Error())
+		var inputErr mutationInputError
+		var conflictErr mutationConflictError
+		switch {
+		case errors.As(err, &inputErr):
+			writeError(w, 422, inputErr.Error())
+		case errors.As(err, &conflictErr):
+			writeError(w, 409, conflictErr.Error())
+		case isGroupingCapacityError(err):
+			writeError(w, 409, "该出口组已满，请联系管理员调整")
+		default:
+			writeError(w, 500, err.Error())
+		}
 		return
 	}
 	auditDetail := map[string]any{"display_name": created.DisplayName}
@@ -346,67 +384,91 @@ func (s *Server) accountByID(w http.ResponseWriter, r *http.Request, id int64) {
 			writeError(w, 422, "请求格式不正确")
 			return
 		}
-		proxyAssignments, err := s.validateAccountProxyInputs(in.ProxyAssignments)
-		if err != nil {
-			writeError(w, 422, err.Error())
-			return
-		}
-		if in.DisplayName != nil {
-			if strings.TrimSpace(*in.DisplayName) == "" {
-				writeError(w, 422, "display_name 不能为空")
-				return
-			}
-			if displayNameTaken(s.db, *in.DisplayName, id) {
-				writeError(w, 409, "同名账号已存在")
-				return
-			}
-			a.DisplayName = strings.TrimSpace(*in.DisplayName)
-		}
-		if in.Enabled != nil {
-			a.Enabled = *in.Enabled
-		}
-		if in.NotifyEmailEnabled != nil {
-			a.NotifyEmailEnabled = *in.NotifyEmailEnabled
-		}
-		if in.NotifyEmail != nil {
-			a.NotifyEmail = *in.NotifyEmail
-		}
-		if in.NotifyOnFailure != nil {
-			a.NotifyOnFailure = *in.NotifyOnFailure
-		}
-		if in.NotifyOnCaptcha != nil {
-			a.NotifyOnCaptcha = *in.NotifyOnCaptcha
-		}
-		if in.NotifyOnCredentialExpired != nil {
-			a.NotifyOnCredentialExpired = *in.NotifyOnCredentialExpired
-		}
-		if in.NotifyOnSuccess != nil {
-			a.NotifyOnSuccess = *in.NotifyOnSuccess
-		}
-		if in.Device != nil {
-			a.DeviceJSON = jsonMarshal(in.Device)
-		}
-		if in.TaskConfig != nil {
-			a.TaskConfigJSON = jsonMarshal(in.TaskConfig)
-		}
-		if in.Credentials != nil {
-			if !in.CredentialsConfirmed {
-				writeError(w, 409, "更新凭据需要显式确认 credentials_confirmed")
-				return
-			}
-			if err := applyCredentials(s.box, &a, in.Credentials); err != nil {
-				writeError(w, 500, "凭据加密失败")
-				return
-			}
-		}
 		var updated store.Account
-		if len(proxyAssignments) > 0 {
-			updated, err = s.db.UpdateAccountWithProxyAssignments(a, proxyAssignments)
-		} else {
-			updated, err = s.db.UpdateAccount(a)
-		}
+		var proxyAssignments []store.AccountProxyAssignment
+		_, err = s.applyGroupingMutation(time.Now(), func(tx *sql.Tx) error {
+			current, err := store.GetAccountTx(tx, id)
+			if err != nil {
+				return err
+			}
+			proxyAssignments, err = validateAccountProxyInputsTx(tx, in.ProxyAssignments)
+			if err != nil {
+				return mutationInputError{err.Error()}
+			}
+			if in.DisplayName != nil {
+				if strings.TrimSpace(*in.DisplayName) == "" {
+					return mutationInputError{"display_name 不能为空"}
+				}
+				taken, err := displayNameTakenTx(tx, *in.DisplayName, id)
+				if err != nil {
+					return err
+				}
+				if taken {
+					return mutationConflictError{"同名账号已存在"}
+				}
+				current.DisplayName = strings.TrimSpace(*in.DisplayName)
+			}
+			if in.Enabled != nil {
+				current.Enabled = *in.Enabled
+			}
+			if in.NotifyEmailEnabled != nil {
+				current.NotifyEmailEnabled = *in.NotifyEmailEnabled
+			}
+			if in.NotifyEmail != nil {
+				current.NotifyEmail = *in.NotifyEmail
+			}
+			if in.NotifyOnFailure != nil {
+				current.NotifyOnFailure = *in.NotifyOnFailure
+			}
+			if in.NotifyOnCaptcha != nil {
+				current.NotifyOnCaptcha = *in.NotifyOnCaptcha
+			}
+			if in.NotifyOnCredentialExpired != nil {
+				current.NotifyOnCredentialExpired = *in.NotifyOnCredentialExpired
+			}
+			if in.NotifyOnSuccess != nil {
+				current.NotifyOnSuccess = *in.NotifyOnSuccess
+			}
+			if in.Device != nil {
+				current.DeviceJSON = jsonMarshal(in.Device)
+			}
+			if in.TaskConfig != nil {
+				current.TaskConfigJSON = jsonMarshal(in.TaskConfig)
+			}
+			if in.Credentials != nil {
+				if !in.CredentialsConfirmed {
+					return mutationConflictError{"更新凭据需要显式确认 credentials_confirmed"}
+				}
+				if err := applyCredentials(s.box, &current, in.Credentials); err != nil {
+					return errors.New("凭据加密失败")
+				}
+			}
+			if err := store.UpdateAccountTx(tx, current); err != nil {
+				return err
+			}
+			if len(proxyAssignments) > 0 {
+				if err := store.SaveAccountProxyAssignmentsTx(tx, id, proxyAssignments); err != nil {
+					return err
+				}
+			}
+			updated, err = store.GetAccountTx(tx, id)
+			return err
+		})
 		if err != nil {
-			writeError(w, 500, err.Error())
+			var inputErr mutationInputError
+			var conflictErr mutationConflictError
+			switch {
+			case errors.As(err, &inputErr):
+				writeError(w, 422, inputErr.Error())
+			case errors.As(err, &conflictErr):
+				writeError(w, 409, conflictErr.Error())
+			case isGroupingCapacityError(err):
+				writeError(w, 409, "该出口组已满，请联系管理员调整")
+			case errors.Is(err, store.ErrNotFound):
+				writeError(w, 404, "账号不存在")
+			default:
+				writeError(w, 500, err.Error())
+			}
 			return
 		}
 		auditDetail := map[string]any{"display_name": updated.DisplayName}
@@ -419,11 +481,27 @@ func (s *Server) accountByID(w http.ResponseWriter, r *http.Request, id int64) {
 		if !s.requireCSRF(w, r, sess) {
 			return
 		}
-		if err := s.db.DeleteAccount(id); err != nil {
-			writeError(w, 404, "账号不存在")
+		deletedName := ""
+		_, err = s.applyGroupingMutation(time.Now(), func(tx *sql.Tx) error {
+			current, err := store.GetAccountTx(tx, id)
+			if err != nil {
+				return err
+			}
+			deletedName = current.DisplayName
+			return store.DeleteAccountTx(tx, id)
+		})
+		if err != nil {
+			switch {
+			case isGroupingCapacityError(err):
+				writeError(w, 409, "该出口组人数变化后仍超过上限，请联系管理员调整")
+			case errors.Is(err, store.ErrNotFound):
+				writeError(w, 404, "账号不存在")
+			default:
+				writeError(w, 500, err.Error())
+			}
 			return
 		}
-		s.audit(sess, r, "account.delete", "account", fmtInt(id), map[string]any{"display_name": a.DisplayName})
+		s.audit(sess, r, "account.delete", "account", fmtInt(id), map[string]any{"display_name": deletedName})
 		w.WriteHeader(204)
 	default:
 		writeError(w, 405, "method not allowed")

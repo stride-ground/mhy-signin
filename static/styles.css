@@ -216,3 +216,8 @@ code { background: #f1f5f9; border-radius: 5px; padding: 1px 4px; font-family: u
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 0 0 12px; }
+fieldset legend { color: #475569; font-size: 13px; font-weight: 650; padding: 0 5px; }
+.actions { flex-wrap: wrap; align-items: flex-end; }
+.actions label { min-width: 180px; margin-bottom: 0; }

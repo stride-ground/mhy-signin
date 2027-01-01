@@ -1,6 +1,7 @@
 package web
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -610,7 +611,7 @@ func (s *Server) adminProxyTest(w http.ResponseWriter, r *http.Request, id int64
 	writeJSON(w, 200, map[string]any{"ok": overallOK, "results": results, "tested_at": store.Now()})
 }
 
-func normalizeAccountProxyInput(db *store.DB, kind string, in proxyAssignmentIn) (store.AccountProxyAssignment, error) {
+func normalizeAccountProxyInputWithLookup(kind string, in proxyAssignmentIn, lookup func(int64) (store.Proxy, error)) (store.AccountProxyAssignment, error) {
 	if kind != netproxy.KindBBS && kind != netproxy.KindGameCN {
 		return store.AccountProxyAssignment{}, fmt.Errorf("第一版只开放 bbs 和 game.cn 代理配置")
 	}
@@ -638,7 +639,7 @@ func normalizeAccountProxyInput(db *store.DB, kind string, in proxyAssignmentIn)
 	if in.ProxyID == nil || *in.ProxyID == 0 {
 		return out, fmt.Errorf("显式代理模式必须选择代理")
 	}
-	proxy, err := db.GetProxy(*in.ProxyID)
+	proxy, err := lookup(*in.ProxyID)
 	if err != nil {
 		return out, fmt.Errorf("所选代理不存在")
 	}
@@ -649,7 +650,7 @@ func normalizeAccountProxyInput(db *store.DB, kind string, in proxyAssignmentIn)
 	return out, nil
 }
 
-func (s *Server) validateAccountProxyInputs(input map[string]proxyAssignmentIn) ([]store.AccountProxyAssignment, error) {
+func validateAccountProxyInputsWithLookup(input map[string]proxyAssignmentIn, lookup func(int64) (store.Proxy, error)) ([]store.AccountProxyAssignment, error) {
 	if len(input) == 0 {
 		return nil, nil
 	}
@@ -658,7 +659,7 @@ func (s *Server) validateAccountProxyInputs(input map[string]proxyAssignmentIn) 
 	}
 	out := make([]store.AccountProxyAssignment, 0, len(input))
 	for kind, assignment := range input {
-		normalized, err := normalizeAccountProxyInput(s.db, kind, assignment)
+		normalized, err := normalizeAccountProxyInputWithLookup(kind, assignment, lookup)
 		if err != nil {
 			if kind == netproxy.KindSessionPrep {
 				return nil, fmt.Errorf("session_prep 第一版不开放单独配置")
@@ -668,6 +669,12 @@ func (s *Server) validateAccountProxyInputs(input map[string]proxyAssignmentIn) 
 		out = append(out, normalized)
 	}
 	return out, nil
+}
+
+func validateAccountProxyInputsTx(tx *sql.Tx, input map[string]proxyAssignmentIn) ([]store.AccountProxyAssignment, error) {
+	return validateAccountProxyInputsWithLookup(input, func(id int64) (store.Proxy, error) {
+		return store.GetProxyTx(tx, id)
+	})
 }
 
 func (s *Server) accountProxyAssignmentsOut(accountID int64) map[string]any {

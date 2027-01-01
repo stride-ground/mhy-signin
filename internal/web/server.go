@@ -34,6 +34,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/proxies/options", s.proxyOptions)
 	s.mux.HandleFunc("/api/admin/proxies", s.adminProxies)
 	s.mux.HandleFunc("/api/admin/proxies/", s.adminProxySubroutes)
+	s.mux.HandleFunc("/api/admin/accounts/proxy-assignments", s.adminAccountProxyAssignmentsView)
+	s.mux.HandleFunc("/api/admin/accounts/proxy-assignments/bulk", s.adminAccountProxyAssignmentsBulk)
 	s.mux.HandleFunc("/api/admin/notification-events", s.adminNotificationEvents)
 	s.mux.HandleFunc("/api/admin/audit-logs", s.adminAuditLogs)
 	s.mux.HandleFunc("/api/admin/log-access-tokens", s.adminLogAccessTokens)
