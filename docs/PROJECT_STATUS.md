@@ -25,6 +25,15 @@
 
 ## 验证快照
 
+分支 `feat/egress-gap-experiment` CR-0005 实施验证观察（2027-01-01 20:37 Asia/Shanghai，notebook 本机 linked worktree，merge-base/main `918bcb1`，验证基线 `c08b721`（本快照入账前最后一个代码与权威文档 commit），尚未合并，未开 PR，未 push）：
+
+- 已按 CR-0005 §18 完成实施与权威文档同步：v2.4 设计/审计证据入账、`.workbuddy-ai/` 本地状态忽略、三项基线缺陷修复、schema v11 与出口分组、实验 scheduler/`planMu`/原子抢占、admin 实验设置、使用中代理保护、批量账号出口配置、import-legacy 整批原子、QR 两步启用、运行时刻出口快照、agent 分页/实验 metadata、操作菜单浮层、终审回归修复和 D-0036 approved 文档同步。全过程只做本地 commit，未 push、未开 PR、未改远端。
+- 自动化验证通过：`gofmt -w .` 后 `gofmt -l .` 无输出；`go test ./...` 全部通过；`go vet ./...` 通过；`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/mhy-signin-cr0005-linux-amd64 ./cmd/mhy-signin` 通过且临时产物已删除；`node --check static/app.js` 通过；`git diff --check` 通过。验证执行时工作区干净。
+- 回归覆盖重点包括：grouping/HMAC/normalize、两桶轮换与毕业边界、cutoff/censored/slot_exhausted、已开始日期冻结、scope=none、关闭实验恢复 legacy、queue full/backoff/队头不阻塞、启动崩溃清理与中断 retry、展示 LIMIT 截断回归、并发容量不越限、QR 禁用占位容量、import-legacy 原子与 `not_applied`、agent `before_id` 分页、普通用户 network 白名单和三项基线缺陷。
+- 受控浏览器 smoke（本机 127.0.0.1、最新代码构建、独立临时 SQLite、假 Fernet key、假代理/假账号、无真实米哈游签到写流量）11/11 通过：实验默认关闭；超限开启失败；合法分组开启成功；分组预览/单边标签和 system-direct 重叠警示/调度 metadata/“无自动重试”可见；批量双模块配置、failure_policy 显式选择与降级警示；容量失败整批拒绝且无半批更新；使用中代理停用/删除按钮禁用并有 409 文案；关闭实验恢复 legacy；用户/代理菜单零布局变化、视口/点击/focusout/Escape/滚动/resize/z-index 通过；import-legacy non-2xx 不误渲染成功、保留内容且修正后可导入；QR PATCH 失败模态、编辑态 PATCH、in-flight/beforeunload 和同名覆盖不自动 PATCH 通过。
+- 文档/治理验证通过：`python -m py_compile scripts/*.py`、`check_secrets.py`、`check_markdown_links.py`、`check_doc_authority.py`、`check_project_status.py --require-sections`、`check_doc_lifecycle.py`、`check_commit_messages.py --git-range main..HEAD --repo . --allow-ai-attribution`、`check_agents_mutation.py --base main`、`check_git_policy.py --require-local-identity`、`check_plugin_versions.py`。
+- 未覆盖/限制：未连接真实米哈游服务器，未做真实扫码/签到/真实代理/SMTP 投递；本实验能力已实现但不证明 H-IPGAP 成立或风控会降低。未运行 `go test -race`（不是 §17.2 必需项）。`python scripts/worktree.py sync/check` 是 push 前检查，本次用户明确禁止 push，故未作为 push 前置执行；今后获得 push/PR 授权前必须先按 WORKTREE 执行。上线前仍必须按 CR-0005 §23 用服务器端只读 SQLite 全表核查显式 `session_prep` 绑定和“已停用但仍被引用”代理；issue #66 远端更新仍需用户单独授权；`runner.Start` 先建行后查队列容量的问题已按 CR 登记为独立后续小修，未捆绑进本 CR。
+
 分支 `feat/proxy-ip` 按账号与签到模块代理出口验证观察（2026-12-30 02:03 Asia/Shanghai，notebook 本机 linked worktree，基点 origin/main `57a99ac` 含 bbs-mainline B 行为模型 PR #62，尚未合并，未开 PR）：
 
 - 本分支实施 issue #63/D-0035：schema v10 新增 `proxies` 与 `account_proxy_assignments`；管理员代理池 CRUD/启停/删除保护/连通性测试；普通用户代理选项；账号 `bbs`/`game.cn` 三态出口与失败策略；`session_prep` 架构拆分且首版派生跟随首个启用模块；runner/builtin/插件 capability/验证码恢复链路按作用域注入 HTTP client；`proxy_invalid`/`proxy_unavailable` 指引；管理端代理 UI、账号代理选择 UI、run summary `network` 非秘密观测字段。
