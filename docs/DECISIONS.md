@@ -400,14 +400,37 @@
 - 关联变更：[CR-0005](changes/CR-0005.md)
 - 提案摘要：
   1. 新增 admin-only、默认关闭的同出口长间隔调度实验；开启后按 system、direct、代理手工出口组标签或 endpoint fingerprint 分组，组内首节点 04:15–04:30 伪随机并加正微扰，后续同组节点按 60–90 分钟伪随机间隔递增并加正微扰。
-  2. 每组最多 9 个启用账号，最坏情况下末签约 16:36，禁止跨夜链；超限时禁止开启实验，并在实验开启期间拒绝会造成超限的配置变更。
+  2. 每组最多 9 个启用账号（含执行耗时与人工处理缓冲的保守上限，非跨夜数学上限），最坏情况末签 16:35:51（计划时间精确值），禁止跨夜链；超限时禁止开启实验，并在实验开启期间拒绝会造成超限的配置变更。
   3. 只重排未开始日期；配置变化按 effective egress grouping snapshot diff 只局部重排受影响旧组/新组，未受影响组保持不变。
-  4. schema v11 拟新增 `scheduler_settings`、`proxies.egress_group_label` 和 `schedule_jobs` 实验元数据列；agent `schedule_jobs` additive 输出 pseudonymous group key、组内序号、计划间隔和微扰，不输出真实 IP、endpoint、标签原文、代理认证材料或账号秘密。
+  4. schema v11 拟新增 `scheduler_settings`、`proxies.egress_group_label` 和 `schedule_jobs` 实验元数据列；agent `schedule_jobs` additive 输出加盐 HMAC pseudonymous group key、组内序号、计划间隔和微扰，`run_records.summary.network` additive 输出执行时刻出口快照，均不输出真实 IP、endpoint、标签原文、代理认证材料或账号秘密。
   5. 修订 D-0035 的代理池操作边界：使用中代理禁止停用且继续禁止删除；历史遗留“已停用但仍被引用”配置不自动改写，只提示管理员修正。
   6. 新增 admin-only 批量账号出口配置 API/UI；批量更新原子提交，任一失败整体回滚，并遵守同一容量与局部重排语义。
   7. 修复管理端用户/代理表格操作菜单在普通文档流中展开导致表格和页面宽度变化的问题，改为不撑开布局的浮层菜单。
-- 待审核重点：9 人上限与 04:15 保守规划 cutoff 对签到可用性的影响；deterministic pseudo-random 是否满足实验语义；手工出口组标签与 endpoint fallback 的稳定性/隐私边界；局部重排触发矩阵和 planner/mutation 竞态；批量操作原子性与审计；观测字段是否足以支撑 10–14 天对照分析；原始 agent 响应仍含账号 ID/展示名与 issue #66 匿名化验收之间的张力；多模块混合出口和跨组真实 IP 重叠对解释力的影响；是否任何路径会引入额外写请求、captcha 自动重试、并发签到或秘密泄漏。
+- 外部 review 与 v2 裁决（2026-12-31）：外部独立 agent 完成只读设计 review（[review-CR-0005-2026-12-30](changes/review-CR-0005-2026-12-30.md)，verdict BLOCK，3 个 Blocker、9 个 Required、6 个 Optional）。用户随后对 D1–D7 逐项裁决，CR-0005 据此修订为 v2：
+  1. **实验定位（最高原则）**：用户明确“所有的选择目标都是，尽可能减少风控，证明是附带的，为了证明而加大风控风险本末倒置”；本实验是治疗优先的可观测性试验，不做同日 `<60m` 对照桶、不做宽范围随机间隔，保持纯 60–90 分钟单一处理区间。
+  2. **D1**：不新增独立匿名化投影日志类型，维持对既有 agent 类型的 additive 扩展；与 issue #66 匿名化验收的字面偏差在 CR-0005 §14.5 书面声明；group key 改用 `runtime_state` 持久随机 salt 的加盐 HMAC，禁止无盐 digest。
+  3. **D3**：04:15 cutoff 后尚无首波 job 的日期回退 legacy 排程并标记 censored，不跳过整天。
+  4. **D4**：retry 窗口不变；调度表对超出窗口的实验 job 显式标注“无自动重试”；不增加尾波重试。
+  5. **D5**：`import-legacy` 改为整批原子，任一 item 非法或整批超限则整批拒绝；**此项修订 TEST_PLAN.md:61 的逐项部分成功既有契约**，用户裁决理由：“如果需要批量导入如此超过 ip 承载能力的账号，就不应该启动 ip 分组模式。就应该显式失败。不应该隐式成功一部分。用户应该解决这个矛盾后再导入账号，要么增加代理 IP，要么取消本次导入。”
+  6. **D6a**：scope=none（双模块全关）启用账号不进实验链、不占 9 人名额，按 legacy 分钟格排程。**D6b**：遗留显式 `session_prep` 绑定只做只读计数提示 + DBA 清理路径，不新增解绑 API；用户追加要求开发完成后上线前必须检查生产是否存在此类记录，存在则上线前一并清理。v2.1 源码核验进一步把权威检查方式明确为服务器端只读 SQLite 全表查询 `account_proxy_assignments WHERE kind='session_prep'`；agent 日志 token 不能查询该表，只能作为运行历史辅助线索。
+  7. **D7**：随本 CR 一并修复三项既有基线缺陷（全行 `UpdateAccount` lost-update、scheduler 抹 lastError、QR 建号吞错），独立 commit 先于主体；`runner.Start` 建序问题登记不捆绑。
+  8. 纯工程修订（无独立编号）：消解 §9.4/§10.1 在 04:15–04:30 的矛盾；禁用/删除账号时删除未开始日期 pending row 而非标 skipped 防整天冻结；`planMu` 锁序与 `SetMaxOpenConns(1)` tx 纪律、`launchDueJobs` 条件更新原子抢占；pre-delete snapshot；普通用户 409 最小披露；批量接口去重/上限/显式 failure_policy 防 fail_closed 静默降级；`proxy.update` 增加 endpoint/标签变更布尔与 surrogate key 审计；`run_records.summary.network` 增加执行时刻出口快照；污染向下游传播标记；`socks5`/`socks5h` 指纹合并与规范化闭合；菜单 capture 阶段 scroll 监听/z-index 分层/Escape 焦点回归/cache-buster；9 人口径澄清为保守缓冲而非跨夜数学上限。v2.1 源码核验确认 v2 的"循环轮换+每日相位偏移"不能保证均匀遍历，最终 order 算法已退回 CR-0005 第 24 节待用户裁决，本条不预先锁定。
+- v2.1 二次 review 核验（2026-12-31）：二次外部独立 review（[review-CR-0005-2026-12-31](changes/review-CR-0005-2026-12-31.md)，verdict PASS_WITH_REQUIRED_CHANGES）经逐项源码核验后，CR-0005 修订为 v2.1。确定性修订包括非管理员三个 run 展示面的 `summary.network` 白名单裁剪、`queued+run_id IS NULL` 派发状态机与崩溃 fail-closed 清理、上线前 `session_prep` 权威 SQL 检查、组容量算术、retry cutoff、触发矩阵路由勘误、host/标签规范化、Go system 代理环境变量事实、import-legacy 状态码/批内重名/既有代理绑定保留、菜单 focusout 与双侧 cache-buster。
+- v2.2 用户裁决（2026-12-31）：用户对 v2.1 第 24 节四项取舍一次性裁毕，CR-0005 据此修订为 v2.2：
+  1. **QR 两步流**：采用方案 B——新建账号先以 `enabled=false` 凭据占位落库，前端 PATCH 作为启用与代理绑定的唯一权威校验；用户追加显式提醒要求：新建后未启用账号在用户关闭页面时必须显式提醒（提示不会自动签到，可确认关闭或返回启用），用显式提醒降低静默出错概率。
+  2. **日志导出完整性**：采用 additive 分页——`/api/agent/logs` 增加 `before_id` 游标与 `truncated`/`next_before_id`。
+  3. **组内 order 算法**：不采用 v2.1 三个候选（固定基相位/每 k 天洗牌/逐日随机），改用用户新提出的**两桶无放回轮换**——未当过 position 1 的账号在桶 1、已当过的在桶 2，每日 position 1 从桶 1 随机无放回抽取，**执行**（而非签到成功）后毕业入桶 2，桶 1 空时交换两桶开始新周期。v2.2 模拟验证 position 1 严格均衡且与星期无关。
+  4. **censored 持久化**：schema v11 增加 first-wave job 粒度 `egress_censored_reason`，cutoff 回退账号日记入 `after_cutoff`。
+  5. 同日逐项确认 v2.1 §3.1 B 组四项既有行为变更推论（import-legacy 拒绝时 HTTP 状态码 422/409/500、崩溃残留 `running` 行启动 fail-closed 清理、`launchDueJobs` 派发状态机对全部 job 生效、`/api/admin/scheduler` 超限 `jobs_truncated` 显式标记），以及 QR 新建禁用占位流程语义变化本身。
+- v2.3 第三轮终审修订（2026-12-31）：第三轮外部独立设计终审（[review-CR-0005-2026-12-31-round3](changes/review-CR-0005-2026-12-31-round3.md)，verdict PASS_WITH_REQUIRED_CHANGES，无 BLOCKER、5 项 REQUIRED）出具后，开发 agent 对全部发现逐项源码独立核验（确认 R1–R5 全部成立、O1–O5 事实全部属实），CR-0005 据此修订为 v2.3：
+  1. **R1**：`/api/agent/logs` 分页契约补全——`truncated`/`next_before_id` 位于 `results.<type>` 内、`before_id` 仅限单一日志类型、非法值/多类型组合在消耗 token 前返回 422、同步 `logsQueryCapability()`；
+  2. **R2**：QR 流补 `created`/`account_enabled` 区分字段；自动 PATCH 仅限新建占位，同名覆盖不再被表单默认值静默覆写；PATCH 失败置位 `accountId` 走编辑态 PATCH（修复"返回编辑并启用必误调 POST 创建"）；模态与 `beforeunload` 仅对 `created=true` 生效并明确解除规则；
+  3. **R3**：纠正 `apiResponse` 在 non-2xx 同样抛错的源码事实错误；整批拒绝新增 `'not_applied'` 状态契约；前端绝不误渲染"已创建"且保留全部 YAML content；
+  4. **R4**：§3.1 新增 D 组爆炸半径补全——补登记 §11 禁停用使用中代理（v1 输入 7 已批准）、additive 分页/快照/审计扩展、`isRetryable` 排除语义扩展、展示名匹配归一化（命名空间漏洞修复）；**其中第 4–6 项为 v2.3 新增存量行为变化，待用户一次性确认**；
+  5. **R5**：`reconcileFinishedJobs` 毕业写入与毕业触发重排纳入 `planMu`，通知负载 tx 提交后发放，前置复核实验开关与 cutoff；
+  6. O1–O5 全部采纳：censored 边缘三类写入路径与 freeze-without-cutoff 不可能性论证、backoff 队头阻塞排除、`[我知道了]` 解除拦截与轮询去重注记、引文勘误与独立 `normalizeHostForFingerprint`（拨号行为零变化）、零流量终态消耗轮换名额显式固化。
+- v2.4 用户裁决（2026-12-31）：§3.1 D 组第 4–6 项一次性裁毕——第 4 项（`proxy.update` 审计扩展）**确认采纳**；第 6 项（展示名匹配归一化）**确认采纳**；第 5 项（`isRetryable` 排除语义扩展）**否决不采纳**。用户同时确立优先级原则（原文）："宁可多跑一次，宁可增加触发风控，不可漏跑一次。项目优先要确保签到成功了，再考虑降低风控风险。再才是归因问题。"CR-0005 据此修订为 v2.4：`isRetryable` 保持现状完全不变（零存量行为变化），崩溃/派发中断清理路径反转为给首波 job 安排当天自动补签（同日同账号幂等至多一次、retry 不衍生 retry），极端情形下同日重复签到写一次的风控暴露由用户明确接受以换取不漏签；锁外禁用零流量 run 维持现状 retry 行为。用户作出最终实施批准后即可进入代码实现，无需再重跑完整设计审查。
 - 替代方案与详细设计：见 [CR-0005](changes/CR-0005.md)。
-- 影响：当前仅为 proposed 文档，不改变代码、数据库、API、UI、默认调度、代理行为或任何已批准基线；若外部独立 review 和用户最终批准，实施时需同步 PRD、ARCHITECTURE、SECURITY、RESEARCH、TEST_PLAN、CHANGELOG 与 PROJECT_STATUS，并把本条目更新为 approved 及补充批准证据。
+- 影响：当前仅为 proposed 文档，不改变代码、数据库、API、UI、默认调度、代理行为或任何已批准基线；若各轮独立复核无新增阻断并获得用户最终批准，实施时需同步 PRD、ARCHITECTURE、SECURITY、RESEARCH、TEST_PLAN、CHANGELOG 与 PROJECT_STATUS，并把本条目更新为 approved 及补充批准证据。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
 
