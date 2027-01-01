@@ -134,14 +134,39 @@ func applyCredentials(box *sec.SecretBox, a *store.Account, c *credentialsIn) er
 	return nil
 }
 
+func normalizedDisplayNameKey(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
+}
+
+func matchAccountByNormalizedDisplayName(accounts []store.Account, name string) (store.Account, bool) {
+	want := normalizedDisplayNameKey(name)
+	trimmed := strings.TrimSpace(name)
+	fallback := -1
+	for i, a := range accounts {
+		if normalizedDisplayNameKey(a.DisplayName) != want {
+			continue
+		}
+		if a.DisplayName == trimmed {
+			return a, true
+		}
+		if fallback == -1 {
+			fallback = i
+		}
+	}
+	if fallback >= 0 {
+		return accounts[fallback], true
+	}
+	return store.Account{}, false
+}
+
 func displayNameTaken(db *store.DB, name string, exclude int64) bool {
 	accounts, err := db.ListAccounts(false)
 	if err != nil {
 		return false
 	}
-	want := strings.ToLower(strings.TrimSpace(name))
+	want := normalizedDisplayNameKey(name)
 	for _, a := range accounts {
-		if a.ID != exclude && strings.ToLower(strings.TrimSpace(a.DisplayName)) == want {
+		if a.ID != exclude && normalizedDisplayNameKey(a.DisplayName) == want {
 			return true
 		}
 	}
@@ -153,9 +178,9 @@ func displayNameTakenTx(tx *sql.Tx, name string, exclude int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	want := strings.ToLower(strings.TrimSpace(name))
+	want := normalizedDisplayNameKey(name)
 	for _, a := range accounts {
-		if a.ID != exclude && strings.ToLower(strings.TrimSpace(a.DisplayName)) == want {
+		if a.ID != exclude && normalizedDisplayNameKey(a.DisplayName) == want {
 			return true, nil
 		}
 	}
@@ -625,6 +650,93 @@ func (s *Server) runByID(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
+type legacyPreparedItem struct {
+	item     legacyItemIn
+	conv     importer.Conversion
+	parseErr string
+}
+
+type legacyBatchValidationError struct {
+	results []map[string]any
+	summary string
+}
+
+func (e *legacyBatchValidationError) Error() string { return e.summary }
+
+func legacyItemResult(item legacyItemIn) map[string]any {
+	return map[string]any{"filename": item.Filename, "display_name": item.DisplayName, "warnings": []string{}}
+}
+
+func writeLegacyBatchResponse(w http.ResponseWriter, httpStatus int, results []map[string]any, batchStatus, errorSummary string) {
+	succeeded := 0
+	for _, result := range results {
+		if result["status"] == "created" || result["status"] == "updated" {
+			succeeded++
+		}
+	}
+	body := map[string]any{"total": len(results), "succeeded": succeeded, "failed": len(results) - succeeded, "results": results, "batch_status": batchStatus}
+	if errorSummary != "" {
+		body["error"] = errorSummary
+	}
+	writeJSON(w, httpStatus, body)
+}
+
+func markLegacyBatchNotApplied(results []map[string]any) {
+	for _, result := range results {
+		if result["status"] != "failed" {
+			result["status"] = "not_applied"
+			delete(result, "account_id")
+		}
+	}
+}
+
+func prepareLegacyItems(items []legacyItemIn) ([]legacyPreparedItem, []map[string]any, bool) {
+	prepared := make([]legacyPreparedItem, 0, len(items))
+	results := make([]map[string]any, 0, len(items))
+	seenNames := map[string]bool{}
+	hasInvalid := false
+	for _, item := range items {
+		result := legacyItemResult(item)
+		prep := legacyPreparedItem{item: item}
+		fail := func(msg string) {
+			if prep.parseErr == "" {
+				prep.parseErr = msg
+				result["status"] = "failed"
+				result["error"] = msg
+				hasInvalid = true
+			}
+		}
+		nameKey := normalizedDisplayNameKey(item.DisplayName)
+		if nameKey != "" {
+			if seenNames[nameKey] {
+				fail("批内存在规范化同名账号；批内重名将整批拒绝")
+			} else {
+				seenNames[nameKey] = true
+			}
+		}
+		if len([]byte(item.Content)) > 256*1024 || strings.TrimSpace(item.DisplayName) == "" {
+			fail("文件超过 256 KiB 或 display_name 为空")
+		}
+		if prep.parseErr == "" {
+			data, err := importer.Parse(item.Content)
+			if err != nil {
+				fail(err.Error())
+			} else if conv, err := importer.Convert(data, item.DisplayName); err != nil {
+				fail(err.Error())
+			} else {
+				prep.conv = conv
+				result["warnings"] = conv.Warnings
+			}
+		}
+		if prep.parseErr == "" {
+			result["status"] = "not_applied"
+		}
+		prepared = append(prepared, prep)
+		results = append(results, result)
+	}
+	return prepared, results, hasInvalid
+}
+
 func (s *Server) importLegacy(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, 405, "method not allowed")
@@ -636,82 +748,100 @@ func (s *Server) importLegacy(w http.ResponseWriter, r *http.Request) {
 	}
 	var in legacyBatchIn
 	if decodeJSON(r, &in) != nil || len(in.Items) == 0 || len(in.Items) > 50 {
-		writeError(w, 422, "每批必须包含 1-50 个 YAML 文件")
+		writeLegacyBatchResponse(w, 422, []map[string]any{}, "rejected", "每批必须包含 1-50 个 YAML 文件，且不允许未知字段")
 		return
 	}
-	results := []map[string]any{}
-	succeeded, failed := 0, 0
-	for _, item := range in.Items {
-		result := map[string]any{"filename": item.Filename, "display_name": item.DisplayName, "warnings": []string{}}
-		if len([]byte(item.Content)) > 256*1024 || strings.TrimSpace(item.DisplayName) == "" {
-			result["status"] = "failed"
-			result["error"] = "文件超过 256 KiB 或 display_name 为空"
-			failed++
-			results = append(results, result)
-			continue
-		}
-		data, err := importer.Parse(item.Content)
+	prepared, results, hasInvalid := prepareLegacyItems(in.Items)
+	if hasInvalid {
+		writeLegacyBatchResponse(w, 422, results, "rejected", "存在非法 YAML 或批内重名；整批未导入")
+		return
+	}
+
+	_, err := s.applyGroupingMutation(time.Now(), func(tx *sql.Tx) error {
+		accounts, err := store.ListAccountsTx(tx, false)
 		if err != nil {
-			result["status"] = "failed"
-			result["error"] = err.Error()
-			failed++
-			results = append(results, result)
-			continue
+			return err
 		}
-		conv, err := importer.Convert(data, item.DisplayName)
-		if err != nil {
-			result["status"] = "failed"
-			result["error"] = err.Error()
-			failed++
-			results = append(results, result)
-			continue
-		}
-		result["warnings"] = conv.Warnings
-		existing, findErr := s.db.GetAccountByDisplayName(conv.DisplayName)
-		status := "created"
-		var a store.Account
-		if findErr == nil {
-			if !in.UpdateExisting {
-				result["status"] = "failed"
-				result["error"] = "同名账号已存在；如确认覆盖凭据、设备和任务配置，请显式允许更新既有账号"
-				failed++
-				results = append(results, result)
+		validationFailed := false
+		targets := make([]store.Account, len(prepared))
+		statuses := make([]string, len(prepared))
+		for i, prep := range prepared {
+			conv := prep.conv
+			existing, found := matchAccountByNormalizedDisplayName(accounts, conv.DisplayName)
+			if found && !in.UpdateExisting {
+				results[i]["status"] = "failed"
+				results[i]["error"] = "同名账号已存在；如确认覆盖凭据、设备和任务配置，请显式允许更新既有账号"
+				validationFailed = true
 				continue
 			}
-			a = existing
-			status = "updated"
-		} else {
-			a = store.Account{DisplayName: conv.DisplayName, CreatedBy: sess.Username, NotifyOnFailure: true, NotifyOnCaptcha: true, NotifyOnCredentialExpired: true}
+			var a store.Account
+			if found {
+				a = existing
+				statuses[i] = "updated"
+			} else {
+				a = store.Account{DisplayName: conv.DisplayName, CreatedBy: sess.Username, NotifyOnFailure: true, NotifyOnCaptcha: true, NotifyOnCredentialExpired: true}
+				statuses[i] = "created"
+			}
+			a.Enabled = conv.Enabled
+			a.DeviceJSON = jsonMarshal(conv.Device)
+			a.TaskConfigJSON = jsonMarshal(conv.TaskConfig)
+			targets[i] = a
 		}
-		a.Enabled = conv.Enabled
-		a.DeviceJSON = jsonMarshal(conv.Device)
-		a.TaskConfigJSON = jsonMarshal(conv.TaskConfig)
-		creds := credentialsIn{CNCookie: &conv.Credentials.CNCookie, SToken: &conv.Credentials.SToken, OSCookie: &conv.Credentials.OSCookie, UID: &conv.Credentials.UID, STUID: &conv.Credentials.STUID, MID: &conv.Credentials.MID, CloudGenshinCN: &conv.Credentials.CloudGenshinCN, CloudZZZCN: &conv.Credentials.CloudZZZCN, CloudGenshinOS: &conv.Credentials.CloudGenshinOS}
-		if err := applyCredentials(s.box, &a, &creds); err != nil {
-			result["status"] = "failed"
-			result["error"] = "凭据加密失败"
-			failed++
-			results = append(results, result)
-			continue
+		if validationFailed {
+			markLegacyBatchNotApplied(results)
+			return &legacyBatchValidationError{results: results, summary: "存在同名冲突未确认；整批未导入"}
 		}
-		var saved store.Account
-		if status == "updated" {
-			saved, err = s.db.UpdateAccount(a)
-		} else {
-			saved, err = s.db.CreateAccount(a)
+		for i, a := range targets {
+			conv := prepared[i].conv
+			creds := credentialsIn{CNCookie: &conv.Credentials.CNCookie, SToken: &conv.Credentials.SToken, OSCookie: &conv.Credentials.OSCookie, UID: &conv.Credentials.UID, STUID: &conv.Credentials.STUID, MID: &conv.Credentials.MID, CloudGenshinCN: &conv.Credentials.CloudGenshinCN, CloudZZZCN: &conv.Credentials.CloudZZZCN, CloudGenshinOS: &conv.Credentials.CloudGenshinOS}
+			if err := applyCredentials(s.box, &a, &creds); err != nil {
+				return errors.New("凭据加密失败")
+			}
+			if statuses[i] == "updated" {
+				if err := store.UpdateAccountTx(tx, a); err != nil {
+					return err
+				}
+				results[i]["status"] = "updated"
+				results[i]["account_id"] = a.ID
+				continue
+			}
+			id, err := store.InsertAccountTx(tx, a)
+			if err != nil {
+				return err
+			}
+			results[i]["status"] = "created"
+			results[i]["account_id"] = id
 		}
-		if err != nil {
-			result["status"] = "failed"
-			result["error"] = "账号保存失败"
-			failed++
-			results = append(results, result)
-			continue
+		return nil
+	})
+	if err != nil {
+		var validationErr *legacyBatchValidationError
+		if errors.As(err, &validationErr) {
+			writeLegacyBatchResponse(w, 422, validationErr.results, "rejected", validationErr.summary)
+			return
 		}
-		result["status"] = status
-		result["account_id"] = saved.ID
-		succeeded++
-		results = append(results, result)
+		var capacityErr groupingCapacityError
+		if errors.As(err, &capacityErr) {
+			markLegacyBatchNotApplied(results)
+			writeLegacyBatchResponse(w, 409, results, "rejected", capacityErr.Error())
+			return
+		}
+		var inputErr mutationInputError
+		if errors.As(err, &inputErr) {
+			markLegacyBatchNotApplied(results)
+			writeLegacyBatchResponse(w, 422, results, "rejected", inputErr.message)
+			return
+		}
+		markLegacyBatchNotApplied(results)
+		writeLegacyBatchResponse(w, 500, results, "rejected", "账号保存失败；整批未导入")
+		return
 	}
-	s.audit(sess, r, "account.import_legacy", "account", "", map[string]any{"total": len(in.Items), "succeeded": succeeded, "failed": failed})
-	writeJSON(w, 200, map[string]any{"total": len(in.Items), "succeeded": succeeded, "failed": failed, "results": results})
+	succeeded := 0
+	for _, result := range results {
+		if result["status"] == "created" || result["status"] == "updated" {
+			succeeded++
+		}
+	}
+	s.audit(sess, r, "account.import_legacy", "account", "", map[string]any{"total": len(in.Items), "succeeded": succeeded, "failed": len(in.Items) - succeeded})
+	writeLegacyBatchResponse(w, 200, results, "applied", "")
 }

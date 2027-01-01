@@ -36,7 +36,7 @@ function toast(message, type = '') {
   toast.timer = setTimeout(() => el.classList.add('hidden'), 4500);
 }
 
-async function apiResponse(path, options = {}) {
+async function apiResponseAllowError(path, options = {}) {
   const headers = {'Content-Type': 'application/json', ...(options.headers || {})};
   if (!['GET', 'HEAD', 'OPTIONS'].includes((options.method || 'GET').toUpperCase())) {
     headers['X-CSRF-Token'] = csrfToken;
@@ -46,6 +46,12 @@ async function apiResponse(path, options = {}) {
   const text = await response.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (response.status === 401) showLogin();
+  return {data, response};
+}
+
+async function apiResponse(path, options = {}) {
+  const {data, response} = await apiResponseAllowError(path, options);
   if (!response.ok) {
     if (response.status === 401) showLogin();
     const detail = data && data.detail ? data.detail : `HTTP ${response.status}`;
@@ -802,12 +808,18 @@ function updateLegacyImportControls() {
 function legacyImportResultHtml(item) {
   if (!item.result) return '<span class="badge off">待导入</span>';
   const result = item.result;
-  if (result.status === 'failed') {
-    return `<span class="badge err">失败</span><br><small>${escapeHtml(result.error || '转换失败')}</small>`;
-  }
-  const actionText = result.status === 'updated' ? '已更新' : '已创建';
   const warnings = (result.warnings || []).length ? `<br><small>警告：${escapeHtml(result.warnings.join('；'))}</small>` : '';
-  return `<span class="badge ok">${actionText}</span> <small>账号 #${escapeHtml(result.account_id)}</small>${warnings}`;
+  if (result.status === 'failed') {
+    return `<span class="badge err">失败</span><br><small>${escapeHtml(result.error || '转换失败')}</small>${warnings}`;
+  }
+  if (result.status === 'not_applied') {
+    return `<span class="badge off">未应用（整批未导入）</span>${warnings}`;
+  }
+  if (result.status === 'created' || result.status === 'updated') {
+    const actionText = result.status === 'updated' ? '已更新' : '已创建';
+    return `<span class="badge ok">${actionText}</span> <small>账号 #${escapeHtml(result.account_id)}</small>${warnings}`;
+  }
+  return `<span class="badge warn">未知状态</span><br><small>${escapeHtml(result.status || 'missing status')}</small>${warnings}`;
 }
 
 function renderLegacyImportRows() {
@@ -862,14 +874,14 @@ async function submitLegacyYamlImport() {
   if (!itemsToImport.length) { toast('请先选择 YAML 文件', 'error'); return; }
   const emptyName = itemsToImport.find((item) => !item.displayName.trim());
   if (emptyName) { toast(`文件 ${emptyName.filename} 的展示名不能为空`, 'error'); return; }
-  const normalizedNames = itemsToImport.map((item) => item.displayName.trim().replace(/\s+/g, ' ').toLowerCase());
-  if (new Set(normalizedNames).size !== normalizedNames.length && !confirm('列表中存在重复展示名。服务端会按顺序逐项处理，后项可能因为同名而失败或覆盖前项。确定继续吗？')) return;
+  const normalizedNames = itemsToImport.map((item) => item.displayName.trim().toLowerCase());
+  if (new Set(normalizedNames).size !== normalizedNames.length && !confirm('列表中存在重复展示名。批内重名将整批拒绝，所有账号都不会导入。确定仍要提交检查吗？')) return;
   if (checked('legacyImportOverwrite') && !confirm('覆盖同名账号是破坏性操作：legacy 文件中缺失或清空的凭据字段会清除旧值。确定继续吗？')) return;
 
   legacyImportSubmitting = true;
   updateLegacyImportControls();
   try {
-    const response = await api('/api/accounts/import-legacy', {
+    const {data: response, response: httpResponse} = await apiResponseAllowError('/api/accounts/import-legacy', {
       method: 'POST',
       body: JSON.stringify({
         update_existing: checked('legacyImportOverwrite'),
@@ -880,15 +892,22 @@ async function submitLegacyYamlImport() {
         })),
       }),
     });
+    if (!response || !Array.isArray(response.results)) {
+      throw new Error(`导入响应格式异常（HTTP ${httpResponse.status}）`);
+    }
     response.results.forEach((result, index) => {
       const item = itemsToImport[index];
       if (!item) return;
       item.result = result;
-      item.content = result.status === 'failed' ? item.content : '';
+      item.content = (result.status === 'created' || result.status === 'updated') ? '' : item.content;
     });
     renderLegacyImportRows();
-    toast(`YAML 转换完成：成功 ${response.succeeded} 个，失败 ${response.failed} 个。`, response.failed ? 'error' : 'success');
-    await loadAccounts();
+    if (!httpResponse.ok || response.batch_status === 'rejected' || response.succeeded === 0) {
+      toast(`YAML 整批未导入：${response.error || `HTTP ${httpResponse.status}`}`, 'error');
+    } else {
+      toast(`YAML 转换完成：成功 ${response.succeeded} 个，失败 ${response.failed} 个。`, 'success');
+      await loadAccounts();
+    }
   } catch (error) {
     toast(error.message, 'error');
   } finally {
