@@ -237,3 +237,61 @@ func TestQRNormalizedOverwritePreservesExistingConfiguration(t *testing.T) {
 		t.Fatalf("overwrite must not force-enable disabled account: %#v", back)
 	}
 }
+
+func TestQRPlaceholderDoesNotConsumeCapacityAndPatchEnableValidatesGroup(t *testing.T) {
+	srv, db := newTestParts(t)
+	defer db.Close()
+	installConfirmedQRTransport(t, srv, 0, nil)
+	fillers := make([]store.Account, 0, 9)
+	for i := 0; i < 9; i++ {
+		fillers = append(fillers, createSchedulerTestAccount(t, db, fmt.Sprintf("扫码容量填充%02d", i)))
+	}
+	if err := db.SetEgressGapExperimentEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	ls := createQRLoginSession(t, db, "扫码容量候选")
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	cookie, csrf := loginCookieCSRF(t, ts.URL)
+
+	status, out := getQRStatus(t, ts.URL, cookie, ls.ID)
+	if status != 200 || out["created"] != true {
+		t.Fatalf("qr placeholder status=%d out=%#v", status, out)
+	}
+	accountID := int64(out["account_id"].(float64))
+	placeholder, err := db.GetAccount(accountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if placeholder.Enabled {
+		t.Fatalf("QR placeholder unexpectedly enabled in full group: %#v", placeholder)
+	}
+
+	status, patchOut := patch(t, ts.URL, "/api/accounts/"+fmtInt(accountID), cookie, csrf, map[string]any{"enabled": true})
+	if status != 409 {
+		t.Fatalf("full-group PATCH enable status=%d out=%#v", status, patchOut)
+	}
+	afterReject, err := db.GetAccount(accountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterReject.Enabled || afterReject.CNCookieEnc == "" || afterReject.STokenEnc == "" {
+		t.Fatalf("rejected PATCH must keep disabled placeholder with credentials: %#v", afterReject)
+	}
+
+	fillers[0].Enabled = false
+	if _, err := db.UpdateAccount(fillers[0]); err != nil {
+		t.Fatal(err)
+	}
+	status, patchOut = patch(t, ts.URL, "/api/accounts/"+fmtInt(accountID), cookie, csrf, map[string]any{"enabled": true})
+	if status != 200 {
+		t.Fatalf("PATCH enable after freeing capacity status=%d out=%#v", status, patchOut)
+	}
+	afterEnable, err := db.GetAccount(accountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !afterEnable.Enabled || afterEnable.CNCookieEnc != afterReject.CNCookieEnc || afterEnable.STokenEnc != afterReject.STokenEnc {
+		t.Fatalf("successful PATCH must enable without rewriting credentials: before=%#v after=%#v", afterReject, afterEnable)
+	}
+}
