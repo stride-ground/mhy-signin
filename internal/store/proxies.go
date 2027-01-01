@@ -34,12 +34,20 @@ func (db *DB) CreateProxy(p Proxy) (Proxy, error) {
 	return db.GetProxy(id)
 }
 
-func (db *DB) GetProxy(id int64) (Proxy, error) {
-	p, err := scanProxy(db.QueryRow("SELECT "+proxyCols+" FROM proxies WHERE id=?", id))
+func getProxy(exec SQLExecutor, id int64) (Proxy, error) {
+	p, err := scanProxy(exec.QueryRow("SELECT "+proxyCols+" FROM proxies WHERE id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
 	return p, err
+}
+
+func (db *DB) GetProxy(id int64) (Proxy, error) {
+	return getProxy(db, id)
+}
+
+func GetProxyTx(tx *sql.Tx, id int64) (Proxy, error) {
+	return getProxy(tx, id)
 }
 
 func (db *DB) ListProxies() ([]Proxy, error) {
@@ -66,18 +74,29 @@ func proxyTestOKValue(p Proxy) any {
 	return boolint(p.LastTestOK)
 }
 
-func (db *DB) UpdateProxy(p Proxy) (Proxy, error) {
+func updateProxy(exec SQLExecutor, p Proxy) error {
 	p.UpdatedAt = Now()
-	res, err := db.Exec(`UPDATE proxies SET name=?,scheme=?,host=?,port=?,username=?,password_enc=?,egress_group_label=?,enabled=?,last_test_at=?,last_test_ok=?,last_test_error_safe=?,created_by=?,updated_at=? WHERE id=?`,
+	res, err := exec.Exec(`UPDATE proxies SET name=?,scheme=?,host=?,port=?,username=?,password_enc=?,egress_group_label=?,enabled=?,last_test_at=?,last_test_ok=?,last_test_error_safe=?,created_by=?,updated_at=? WHERE id=?`,
 		p.Name, p.Scheme, p.Host, p.Port, p.Username, p.PasswordEnc, p.EgressGroupLabel, boolint(p.Enabled), nullString(p.LastTestAt), proxyTestOKValue(p), p.LastTestErrorSafe, p.CreatedBy, p.UpdatedAt, p.ID)
 	if err != nil {
-		return p, err
+		return err
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return p, ErrNotFound
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (db *DB) UpdateProxy(p Proxy) (Proxy, error) {
+	if err := updateProxy(db, p); err != nil {
+		return p, err
 	}
 	return db.GetProxy(p.ID)
+}
+
+func UpdateProxyTx(tx *sql.Tx, p Proxy) error {
+	return updateProxy(tx, p)
 }
 
 func (db *DB) MarkProxyTest(id int64, ok bool, errorSafe string) error {
@@ -92,21 +111,76 @@ func (db *DB) MarkProxyTest(id int64, ok bool, errorSafe string) error {
 	return nil
 }
 
-func (db *DB) CountProxyAssignments(proxyID int64) (int, error) {
+type ProxyBindingCounts struct {
+	BBS                 int `json:"bbs"`
+	GameCN              int `json:"game_cn"`
+	SessionPrep         int `json:"session_prep"`
+	SessionPrepNonProxy int `json:"session_prep_non_proxy"`
+	ProtectiveTotal     int `json:"protective_total"`
+}
+
+func countProxyAssignments(exec SQLExecutor, proxyID int64) (int, error) {
 	var n int
-	err := db.QueryRow(`SELECT COUNT(*) FROM account_proxy_assignments WHERE proxy_id=?`, proxyID).Scan(&n)
+	err := exec.QueryRow(`SELECT COUNT(*) FROM account_proxy_assignments WHERE proxy_id=? AND mode='proxy'`, proxyID).Scan(&n)
 	return n, err
 }
 
-func (db *DB) DeleteProxy(id int64) error {
-	used, err := db.CountProxyAssignments(id)
+func (db *DB) CountProxyAssignments(proxyID int64) (int, error) {
+	return countProxyAssignments(db, proxyID)
+}
+
+func CountProxyAssignmentsTx(tx *sql.Tx, proxyID int64) (int, error) {
+	return countProxyAssignments(tx, proxyID)
+}
+
+func proxyBindingCounts(exec SQLExecutor, proxyID int64) (ProxyBindingCounts, error) {
+	out := ProxyBindingCounts{}
+	rows, err := exec.Query(`SELECT kind,mode,COUNT(*) FROM account_proxy_assignments WHERE proxy_id=? GROUP BY kind,mode`, proxyID)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, mode string
+		var count int
+		if err := rows.Scan(&kind, &mode, &count); err != nil {
+			return out, err
+		}
+		if mode == "proxy" {
+			out.ProtectiveTotal += count
+		}
+		switch kind {
+		case "bbs":
+			out.BBS += count
+		case "game.cn":
+			out.GameCN += count
+		case "session_prep":
+			out.SessionPrep += count
+			if mode != "proxy" {
+				out.SessionPrepNonProxy += count
+			}
+		}
+	}
+	return out, rows.Err()
+}
+
+func (db *DB) ProxyBindingCounts(proxyID int64) (ProxyBindingCounts, error) {
+	return proxyBindingCounts(db, proxyID)
+}
+
+func ProxyBindingCountsTx(tx *sql.Tx, proxyID int64) (ProxyBindingCounts, error) {
+	return proxyBindingCounts(tx, proxyID)
+}
+
+func deleteProxy(exec SQLExecutor, id int64) error {
+	used, err := countProxyAssignments(exec, id)
 	if err != nil {
 		return err
 	}
 	if used > 0 {
 		return ErrProxyInUse
 	}
-	res, err := db.Exec(`DELETE FROM proxies WHERE id=?`, id)
+	res, err := exec.Exec(`DELETE FROM proxies WHERE id=?`, id)
 	if err != nil {
 		return err
 	}
@@ -115,6 +189,14 @@ func (db *DB) DeleteProxy(id int64) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (db *DB) DeleteProxy(id int64) error {
+	return deleteProxy(db, id)
+}
+
+func DeleteProxyTx(tx *sql.Tx, id int64) error {
+	return deleteProxy(tx, id)
 }
 
 const accountProxyAssignmentCols = `id, account_id, kind, mode, proxy_id, failure_policy, created_at, updated_at`

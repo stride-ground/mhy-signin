@@ -1586,24 +1586,33 @@ function renderAdminProxies(rows) {
   const tbody = $('proxyRows');
   if (!tbody) return;
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="6">还没有代理。添加后，普通用户才能在账号代理配置中选择。</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8">还没有代理。添加后，普通用户才能在账号代理配置中选择。</td></tr>';
     return;
   }
   tbody.innerHTML = rows.map((proxy) => {
     const auth = proxy.username ? `用户 ${escapeHtml(proxy.username)}${proxy.has_password ? ' + 密码' : '（无密码）'}` : '无认证';
     const status = `<span class="badge ${proxy.enabled ? 'ok' : 'err'}">${proxy.enabled ? '启用' : '停用'}</span>`;
+    const counts = proxy.binding_counts || {};
+    const sessionPrepWarning = counts.session_prep_non_proxy ? `<br><span class="badge warn">session_prep 异常 ${escapeHtml(counts.session_prep_non_proxy)}</span>` : '';
+    const binding = `BBS ${escapeHtml(counts.bbs || 0)}<br>game.cn ${escapeHtml(counts.game_cn || 0)}<br>session_prep ${escapeHtml(counts.session_prep || 0)}${sessionPrepWarning}`;
+    const inUse = Number(proxy.binding_count || 0) > 0;
+    const inUseTitle = inUse ? '仍被账号绑定，不能停用或删除；请先调整账号代理配置' : '';
+    const disableToggle = inUse && proxy.enabled ? ' disabled' : '';
+    const disableDelete = inUse ? ' disabled' : '';
     const actions = `<details class="row-actions-menu">
       <summary>操作</summary>
       <div class="row-actions-items">
         <button class="small secondary" onclick="testProxy(${proxy.id})">测试连通性</button>
         <button class="small secondary" onclick="editProxy(${proxy.id})">编辑</button>
-        <button class="small secondary" onclick="toggleProxy(${proxy.id}, ${proxy.enabled ? 'false' : 'true'})">${proxy.enabled ? '停用' : '启用'}</button>
-        <button class="small danger" onclick="deleteProxy(${proxy.id})">删除</button>
+        <button class="small secondary" title="${escapeHtml(inUseTitle)}" onclick="toggleProxy(${proxy.id}, ${proxy.enabled ? 'false' : 'true'})"${disableToggle}>${proxy.enabled ? '停用' : '启用'}</button>
+        <button class="small danger" title="${escapeHtml(inUseTitle)}" onclick="deleteProxy(${proxy.id})"${disableDelete}>删除</button>
       </div>
     </details>`;
     return `<tr>
       <td><strong>${escapeHtml(proxy.name)}</strong><br><small>#${proxy.id}</small></td>
       <td><span class="proxy-endpoint">${escapeHtml(proxyEndpointText(proxy))}</span></td>
+      <td>${escapeHtml(proxy.egress_group_label || '—')}</td>
+      <td><small>${binding}</small></td>
       <td>${auth}</td>
       <td>${status}</td>
       <td>${proxyLastTestHtml(proxy)}</td>
@@ -1623,6 +1632,7 @@ function resetProxyForm() {
   $('proxyForm').reset();
   $('proxyId').value = '';
   $('proxyEnabled').checked = true;
+  $('proxyEgressGroupLabel').value = '';
   $('proxyPassword').placeholder = '编辑时留空表示不修改';
   $('proxyClearPassword').checked = false;
   $('proxyClearPasswordLabel').classList.add('hidden');
@@ -1639,6 +1649,7 @@ window.editProxy = function editProxy(id) {
   $('proxyHost').value = proxy.host;
   $('proxyPort').value = proxy.port;
   $('proxyUsername').value = proxy.username || '';
+  $('proxyEgressGroupLabel').value = proxy.egress_group_label || '';
   $('proxyPassword').value = '';
   $('proxyPassword').placeholder = proxy.has_password ? '留空表示不修改；可勾选清除已保存密码' : '留空表示不设置密码';
   $('proxyEnabled').checked = proxy.enabled;
@@ -1652,7 +1663,7 @@ window.editProxy = function editProxy(id) {
 window.toggleProxy = async function toggleProxy(id, enabled) {
   try {
     await api(`/api/admin/proxies/${id}`, {method: 'PATCH', body: JSON.stringify({enabled})});
-    toast(enabled ? '代理已启用，账号现在可以选择它' : '代理已停用；已绑定账号会在下次运行时视为配置无效', 'success');
+    toast(enabled ? '代理已启用，账号现在可以选择它' : '代理已停用', 'success');
     await loadAdminProxies();
   } catch (error) { toast(error.message, 'error'); }
 };
@@ -2001,6 +2012,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       host: $('proxyHost').value.trim(),
       port: Number($('proxyPort').value || 0),
       username: $('proxyUsername').value.trim(),
+      egress_group_label: $('proxyEgressGroupLabel').value.trim(),
       enabled: checked('proxyEnabled'),
     };
     if (!id || password) payload.password = password;

@@ -11,35 +11,47 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stride-ground/mhy-signin/internal/egress"
 	"github.com/stride-ground/mhy-signin/internal/mhyproto"
 	"github.com/stride-ground/mhy-signin/internal/netproxy"
+	"github.com/stride-ground/mhy-signin/internal/sched"
 	"github.com/stride-ground/mhy-signin/internal/sec"
 	"github.com/stride-ground/mhy-signin/internal/store"
 )
 
 type proxyCreateIn struct {
-	Name     string `json:"name"`
-	Scheme   string `json:"scheme"`
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Enabled  *bool  `json:"enabled"`
+	Name             string `json:"name"`
+	Scheme           string `json:"scheme"`
+	Host             string `json:"host"`
+	Port             int    `json:"port"`
+	Username         string `json:"username"`
+	Password         string `json:"password"`
+	EgressGroupLabel string `json:"egress_group_label"`
+	Enabled          *bool  `json:"enabled"`
 }
 
 type proxyPatchIn struct {
-	Name     *string `json:"name"`
-	Scheme   *string `json:"scheme"`
-	Host     *string `json:"host"`
-	Port     *int    `json:"port"`
-	Username *string `json:"username"`
-	Password *string `json:"password"`
-	Enabled  *bool   `json:"enabled"`
+	Name             *string `json:"name"`
+	Scheme           *string `json:"scheme"`
+	Host             *string `json:"host"`
+	Port             *int    `json:"port"`
+	Username         *string `json:"username"`
+	Password         *string `json:"password"`
+	EgressGroupLabel *string `json:"egress_group_label"`
+	Enabled          *bool   `json:"enabled"`
 }
 
 type proxyTestIn struct {
 	Kind string `json:"kind"`
 }
+
+type proxyInputError struct{ message string }
+
+func (e proxyInputError) Error() string { return e.message }
+
+type proxyConflictError struct{ message string }
+
+func (e proxyConflictError) Error() string { return e.message }
 
 func validateProxyName(name string) error {
 	if name == "" {
@@ -69,6 +81,10 @@ func proxyNameTaken(db *store.DB, name string, exclude int64) bool {
 }
 
 func proxyOut(p store.Proxy) map[string]any {
+	return proxyOutWithBindings(p, store.ProxyBindingCounts{})
+}
+
+func proxyOutWithBindings(p store.Proxy, counts store.ProxyBindingCounts) map[string]any {
 	var lastTestOK any
 	if p.LastTestAt != "" {
 		lastTestOK = p.LastTestOK
@@ -81,6 +97,7 @@ func proxyOut(p store.Proxy) map[string]any {
 		"port":                 p.Port,
 		"username":             p.Username,
 		"has_password":         p.PasswordEnc != "",
+		"egress_group_label":   p.EgressGroupLabel,
 		"enabled":              p.Enabled,
 		"last_test_at":         nullable(p.LastTestAt),
 		"last_test_ok":         lastTestOK,
@@ -88,6 +105,8 @@ func proxyOut(p store.Proxy) map[string]any {
 		"created_by":           p.CreatedBy,
 		"created_at":           p.CreatedAt,
 		"updated_at":           p.UpdatedAt,
+		"binding_count":        counts.ProtectiveTotal,
+		"binding_counts":       counts,
 	}
 }
 
@@ -129,6 +148,14 @@ func validateProxyInput(scheme, host string, port int, username, password string
 	return netproxy.ValidateEndpoint(strings.TrimSpace(scheme), strings.TrimSpace(host), port, username, password)
 }
 
+func proxyGroupSurrogate(proxy store.Proxy, salt string) string {
+	key, _, err := egress.ProxyGroupKey(proxy.EgressGroupLabel, proxy.Scheme, proxy.Host, proxy.Port, proxy.Username, salt)
+	if err != nil {
+		return ""
+	}
+	return key
+}
+
 func (s *Server) adminProxies(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/api/admin/proxies" {
 		writeError(w, 404, "not found")
@@ -147,7 +174,12 @@ func (s *Server) adminProxies(w http.ResponseWriter, r *http.Request) {
 		}
 		out := []map[string]any{}
 		for _, proxy := range proxies {
-			out = append(out, proxyOut(proxy))
+			counts, err := s.db.ProxyBindingCounts(proxy.ID)
+			if err != nil {
+				writeError(w, 500, err.Error())
+				return
+			}
+			out = append(out, proxyOutWithBindings(proxy, counts))
 		}
 		writeJSON(w, 200, out)
 	case http.MethodPost:
@@ -175,6 +207,11 @@ func (s *Server) adminProxies(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 422, err.Error())
 			return
 		}
+		label, err := egress.NormalizeGroupLabel(in.EgressGroupLabel)
+		if err != nil {
+			writeError(w, 422, err.Error())
+			return
+		}
 		passwordEnc := ""
 		if in.Password != "" {
 			enc, err := s.box.EncryptSecret(in.Password)
@@ -184,12 +221,27 @@ func (s *Server) adminProxies(w http.ResponseWriter, r *http.Request) {
 			}
 			passwordEnc = enc
 		}
-		proxy, err := s.db.CreateProxy(store.Proxy{Name: in.Name, Scheme: in.Scheme, Host: in.Host, Port: in.Port, Username: in.Username, PasswordEnc: passwordEnc, Enabled: boolDef(in.Enabled, true), CreatedBy: sess.Username})
+		var proxy store.Proxy
+		_, err = s.scheduler.DoPlanMutation(time.Now(), func() (sched.PlanMutation, error) {
+			before, err := egress.ComputeSnapshot(s.db)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			proxy, err = s.db.CreateProxy(store.Proxy{Name: in.Name, Scheme: in.Scheme, Host: in.Host, Port: in.Port, Username: in.Username, PasswordEnc: passwordEnc, EgressGroupLabel: label, Enabled: boolDef(in.Enabled, true), CreatedBy: sess.Username})
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			after, err := egress.ComputeSnapshot(s.db)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			return sched.PlanMutation{AffectedGroups: egress.AffectedGroupKeys(before, after)}, nil
+		})
 		if err != nil {
 			writeError(w, 500, err.Error())
 			return
 		}
-		s.audit(sess, r, "proxy.create", "proxy", fmtInt(proxy.ID), map[string]any{"name": proxy.Name, "enabled": proxy.Enabled, "has_password": proxy.PasswordEnc != ""})
+		s.audit(sess, r, "proxy.create", "proxy", fmtInt(proxy.ID), map[string]any{"name": proxy.Name, "enabled": proxy.Enabled, "has_password": proxy.PasswordEnc != "", "egress_group_label_present": proxy.EgressGroupLabel != ""})
 		writeJSON(w, 201, proxyOut(proxy))
 	default:
 		writeError(w, 405, "method not allowed")
@@ -241,75 +293,181 @@ func (s *Server) adminProxyByID(w http.ResponseWriter, r *http.Request, id int64
 			writeError(w, 422, "请求格式不正确")
 			return
 		}
-		if in.Name != nil {
-			name := strings.TrimSpace(*in.Name)
-			if err := validateProxyName(name); err != nil {
-				writeError(w, 422, err.Error())
+		newPasswordEnc := ""
+		if in.Password != nil && *in.Password != "" {
+			enc, err := s.box.EncryptSecret(*in.Password)
+			if err != nil {
+				writeError(w, 500, "代理密码加密失败")
 				return
 			}
-			if proxyNameTaken(s.db, name, id) {
-				writeError(w, 409, "同名代理已存在")
-				return
+			newPasswordEnc = enc
+		}
+		var updated store.Proxy
+		var bindingCounts store.ProxyBindingCounts
+		endpointChanged := false
+		labelChanged := false
+		oldGroupKey := ""
+		newGroupKey := ""
+		_, err = s.scheduler.DoPlanMutation(time.Now(), func() (sched.PlanMutation, error) {
+			before, err := egress.ComputeSnapshot(s.db)
+			if err != nil {
+				return sched.PlanMutation{}, err
 			}
-			proxy.Name = name
-		}
-		if in.Scheme != nil {
-			proxy.Scheme = strings.ToLower(strings.TrimSpace(*in.Scheme))
-		}
-		if in.Host != nil {
-			proxy.Host = strings.ToLower(strings.TrimSpace(*in.Host))
-		}
-		if in.Port != nil {
-			proxy.Port = *in.Port
-		}
-		if in.Username != nil {
-			proxy.Username = strings.TrimSpace(*in.Username)
-		}
-		passwordEnc := proxy.PasswordEnc
-		passwordForValidation := ""
-		if in.Password != nil {
-			if *in.Password == "" {
-				passwordEnc = ""
-			} else {
-				enc, err := s.box.EncryptSecret(*in.Password)
-				if err != nil {
-					writeError(w, 500, "代理密码加密失败")
-					return
+			salt, err := s.db.GetRuntimeState(store.RuntimeStateEgressGroupSalt)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			if in.Name != nil {
+				name := strings.TrimSpace(*in.Name)
+				if err := validateProxyName(name); err != nil {
+					return sched.PlanMutation{}, proxyInputError{err.Error()}
 				}
-				passwordEnc = enc
-				passwordForValidation = *in.Password
+				if proxyNameTaken(s.db, name, id) {
+					return sched.PlanMutation{}, proxyConflictError{"同名代理已存在"}
+				}
 			}
-		} else if passwordEnc != "" {
-			passwordForValidation = "existing-password"
-		}
-		if err := validateProxyInput(proxy.Scheme, proxy.Host, proxy.Port, proxy.Username, passwordForValidation); err != nil {
-			writeError(w, 422, err.Error())
-			return
-		}
-		if in.Enabled != nil {
-			proxy.Enabled = *in.Enabled
-		}
-		proxy.PasswordEnc = passwordEnc
-		updated, err := s.db.UpdateProxy(proxy)
+			tx, err := s.db.Begin()
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			defer tx.Rollback()
+			current, err := store.GetProxyTx(tx, id)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			beforeProxy := current
+			if in.Name != nil {
+				current.Name = strings.TrimSpace(*in.Name)
+			}
+			if in.Scheme != nil {
+				current.Scheme = strings.ToLower(strings.TrimSpace(*in.Scheme))
+			}
+			if in.Host != nil {
+				current.Host = strings.ToLower(strings.TrimSpace(*in.Host))
+			}
+			if in.Port != nil {
+				current.Port = *in.Port
+			}
+			if in.Username != nil {
+				current.Username = strings.TrimSpace(*in.Username)
+			}
+			if in.EgressGroupLabel != nil {
+				label, err := egress.NormalizeGroupLabel(*in.EgressGroupLabel)
+				if err != nil {
+					return sched.PlanMutation{}, proxyInputError{err.Error()}
+				}
+				current.EgressGroupLabel = label
+			}
+			if in.Password != nil {
+				if *in.Password == "" {
+					current.PasswordEnc = ""
+				} else {
+					current.PasswordEnc = newPasswordEnc
+				}
+			}
+			passwordForValidation := ""
+			if current.PasswordEnc != "" {
+				passwordForValidation = "existing-password"
+			}
+			if err := validateProxyInput(current.Scheme, current.Host, current.Port, current.Username, passwordForValidation); err != nil {
+				return sched.PlanMutation{}, proxyInputError{err.Error()}
+			}
+			if in.Enabled != nil {
+				current.Enabled = *in.Enabled
+			}
+			if beforeProxy.Enabled && !current.Enabled {
+				counts, err := store.ProxyBindingCountsTx(tx, id)
+				if err != nil {
+					return sched.PlanMutation{}, err
+				}
+				if counts.ProtectiveTotal > 0 {
+					return sched.PlanMutation{}, store.ErrProxyInUse
+				}
+			}
+			if err := store.UpdateProxyTx(tx, current); err != nil {
+				return sched.PlanMutation{}, err
+			}
+			updated, err = store.GetProxyTx(tx, id)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			bindingCounts, err = store.ProxyBindingCountsTx(tx, id)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			if err := tx.Commit(); err != nil {
+				return sched.PlanMutation{}, err
+			}
+			endpointChanged = beforeProxy.Scheme != updated.Scheme || beforeProxy.Host != updated.Host || beforeProxy.Port != updated.Port || beforeProxy.Username != updated.Username
+			labelChanged = beforeProxy.EgressGroupLabel != updated.EgressGroupLabel
+			oldGroupKey = proxyGroupSurrogate(beforeProxy, salt)
+			newGroupKey = proxyGroupSurrogate(updated, salt)
+			after, err := egress.ComputeSnapshot(s.db)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			return sched.PlanMutation{AffectedGroups: egress.AffectedGroupKeys(before, after)}, nil
+		})
 		if err != nil {
-			writeError(w, 500, err.Error())
+			var inputErr proxyInputError
+			var conflictErr proxyConflictError
+			switch {
+			case errors.As(err, &inputErr):
+				writeError(w, 422, inputErr.Error())
+			case errors.As(err, &conflictErr):
+				writeError(w, 409, conflictErr.Error())
+			case errors.Is(err, store.ErrProxyInUse):
+				writeError(w, 409, "该代理仍被账号绑定使用，不能停用；请先调整账号代理配置")
+			case errors.Is(err, store.ErrNotFound):
+				writeError(w, 404, "代理不存在")
+			default:
+				writeError(w, 500, err.Error())
+			}
 			return
 		}
-		s.audit(sess, r, "proxy.update", "proxy", fmtInt(id), map[string]any{"name": updated.Name, "enabled": updated.Enabled, "has_password": updated.PasswordEnc != ""})
-		writeJSON(w, 200, proxyOut(updated))
+		s.audit(sess, r, "proxy.update", "proxy", fmtInt(id), map[string]any{"name": updated.Name, "enabled": updated.Enabled, "has_password": updated.PasswordEnc != "", "endpoint_changed": endpointChanged, "egress_group_label_changed": labelChanged, "old_group_key": oldGroupKey, "new_group_key": newGroupKey})
+		writeJSON(w, 200, proxyOutWithBindings(updated, bindingCounts))
 	case http.MethodDelete:
 		if !s.requireCSRF(w, r, sess) {
 			return
 		}
-		if err := s.db.DeleteProxy(id); err != nil {
+		deletedName := ""
+		_, err = s.scheduler.DoPlanMutation(time.Now(), func() (sched.PlanMutation, error) {
+			before, err := egress.ComputeSnapshot(s.db)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			tx, err := s.db.Begin()
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			defer tx.Rollback()
+			current, err := store.GetProxyTx(tx, id)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			deletedName = current.Name
+			if err := store.DeleteProxyTx(tx, id); err != nil {
+				return sched.PlanMutation{}, err
+			}
+			if err := tx.Commit(); err != nil {
+				return sched.PlanMutation{}, err
+			}
+			after, err := egress.ComputeSnapshot(s.db)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			return sched.PlanMutation{AffectedGroups: egress.AffectedGroupKeys(before, after)}, nil
+		})
+		if err != nil {
 			if errors.Is(err, store.ErrProxyInUse) {
-				writeError(w, 409, "该代理仍被账号绑定使用，请先调整账号代理配置或停用代理")
+				writeError(w, 409, "该代理仍被账号绑定使用，请先调整账号代理配置")
 			} else {
 				writeError(w, 404, "代理不存在")
 			}
 			return
 		}
-		s.audit(sess, r, "proxy.delete", "proxy", fmtInt(id), map[string]any{"name": proxy.Name})
+		s.audit(sess, r, "proxy.delete", "proxy", fmtInt(id), map[string]any{"name": deletedName})
 		w.WriteHeader(204)
 	default:
 		writeError(w, 405, "method not allowed")

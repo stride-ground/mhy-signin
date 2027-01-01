@@ -38,6 +38,9 @@ func (s *Scheduler) DoPlanMutation(now time.Time, mutation func() (PlanMutation,
 	if err != nil {
 		return newReplanResult(), err
 	}
+	if !mut.Global && len(mut.AffectedGroups) == 0 {
+		return newReplanResult(), nil
+	}
 	return s.replanCurrentPlanDateLocked(now, mut.AffectedGroups, mut.Global)
 }
 

@@ -154,11 +154,14 @@
             <h2>代理池管理</h2>
             <button type="button" id="refreshProxies" class="secondary">刷新</button>
           </div>
-          <p class="muted">代理池由管理员统一维护；普通用户只能按账号为米游社社区签到和国服游戏签到选择已有代理。代理密码加密保存，列表和审计不会回显密码。测试只检查通过代理访问米游社/米哈游只读接口的连通性，不验证任何账号凭据有效性。</p>
+          <p class="muted">代理池由管理员统一维护；普通用户只能按账号为米游社社区签到和国服游戏签到选择已有代理。代理密码加密保存，列表和审计不会回显密码。测试只检查通过代理访问米游社/米哈游只读接口的连通性，不验证任何账号凭据有效性。仍被账号引用的代理不能停用或删除，请先在批量账号出口配置中调整绑定。</p>
           <form id="proxyForm" class="grid three compact">
             <input type="hidden" id="proxyId">
             <label>显示名
               <input id="proxyName" required maxlength="80" placeholder="例如：家庭宽带出口">
+            </label>
+            <label>出口组标签（可选）
+              <input id="proxyEgressGroupLabel" maxlength="80" placeholder="已知同出口代理填同一标签">
             </label>
             <label>协议
               <select id="proxyScheme">
@@ -194,6 +197,8 @@
                 <tr>
                   <th>显示名</th>
                   <th>端点</th>
+                  <th>出口组标签</th>
+                  <th>绑定</th>
                   <th>认证</th>
                   <th>状态</th>
                   <th>最近测试</th>

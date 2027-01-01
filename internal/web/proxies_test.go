@@ -172,7 +172,7 @@ func TestProxyOptionsHideEndpointAndAdminAPIRequiresAdmin(t *testing.T) {
 	if option["name"] != "用户可见代理" || option["enabled"] != true {
 		t.Fatalf("option=%#v", option)
 	}
-	for _, forbidden := range []string{"scheme", "host", "port", "username", "has_password", "password"} {
+	for _, forbidden := range []string{"scheme", "host", "port", "username", "has_password", "password", "egress_group_label", "binding_count", "binding_counts"} {
 		if _, exists := option[forbidden]; exists {
 			t.Fatalf("ordinary option leaked %s: %#v", forbidden, option)
 		}
