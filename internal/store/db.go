@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -15,6 +16,8 @@ const SchemaVersion = 11
 const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
 type DB struct{ *sql.DB }
+
+var memoryDSNSequence atomic.Uint64
 
 func FormatTime(t time.Time) string {
 	return t.UTC().Format(timeLayout)
@@ -32,7 +35,7 @@ func Open(path string) (*DB, error) {
 	}
 	dsn := path
 	if path == ":memory:" {
-		dsn = "file::memory:?cache=shared"
+		dsn = fmt.Sprintf("file:mhy-signin-memory-%d?mode=memory&cache=shared", memoryDSNSequence.Add(1))
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

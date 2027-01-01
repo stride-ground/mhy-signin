@@ -2,11 +2,32 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 
 	_ "modernc.org/sqlite"
 )
+
+func TestMemoryOpenInstancesAreIsolated(t *testing.T) {
+	db1, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db1.Close()
+	db2, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db2.Close()
+	if err := db1.SetRuntimeState("memory_isolation_probe", "one"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db2.GetRuntimeState("memory_isolation_probe")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second memory database must not see first database state, err=%v", err)
+	}
+}
 
 func TestMigrateExistingLoginSessionsAddsBindColumn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
