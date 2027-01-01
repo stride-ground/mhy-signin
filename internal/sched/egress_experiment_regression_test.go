@@ -386,3 +386,263 @@ func TestDisableExperimentRestoresLegacyPlan(t *testing.T) {
 		t.Fatalf("closing experiment did not restore clean legacy row: %#v", after)
 	}
 }
+
+func TestTerminalLinkedRunsAreNotRewrittenAndReconcileTerminally(t *testing.T) {
+	cases := []struct {
+		name       string
+		runStatus  string
+		errorType  string
+		wantJob    string
+		wantResult string
+	}{
+		{name: "success", runStatus: "success", wantJob: "succeeded", wantResult: "success"},
+		{name: "captcha", runStatus: "captcha", errorType: "captcha", wantJob: "failed_final", wantResult: "captcha"},
+		{name: "credential expired", runStatus: "failed", errorType: "credential_expired", wantJob: "failed_final", wantResult: "failed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, rm, sc := schedulerFixture(t)
+			defer db.Close()
+			defer rm.Close()
+			account := createEnabledAccount(t, db, "terminal-"+strings.ReplaceAll(tc.name, " ", "-"))
+			run, err := db.CreateRun(account.ID, "schedule")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.FinishRun(run.ID, tc.runStatus, `{}`, tc.errorType, "terminal safe message", "", 100); err != nil {
+				t.Fatal(err)
+			}
+			before, err := db.GetRun(run.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := store.ScheduleJob{JobDate: "2026-12-07", Wave: "first", AccountID: account.ID, SlotIndex: 1, SlotValid: true, ScheduledAt: utcString(shanghai(2026, 12, 7, 5, 0)), Status: "queued", RunID: run.ID}
+			if _, _, err := db.InsertScheduleJob(job); err != nil {
+				t.Fatal(err)
+			}
+
+			sc.cleanupInterruptedRunsAtStartup(shanghai(2026, 12, 7, 7, 0))
+			afterCleanup, err := db.GetRun(run.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(before, afterCleanup) {
+				t.Fatalf("terminal run rewritten by startup cleanup: before=%#v after=%#v", before, afterCleanup)
+			}
+			sc.reconcileFinishedJobs(shanghai(2026, 12, 7, 7, 0))
+			updated, err := db.FirstWaveJob("2026-12-07", account.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if updated.Status != tc.wantJob || updated.ResultStatus != tc.wantResult || updated.ResultErrorType != tc.errorType {
+				t.Fatalf("terminal linked job mismatch: %#v want status=%s result=%s error=%s", updated, tc.wantJob, tc.wantResult, tc.errorType)
+			}
+			jobs, err := db.ListScheduleJobsAll("2026-12-07")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, candidate := range jobs {
+				if candidate.Wave == "retry" && candidate.AccountID == account.ID {
+					t.Fatalf("non-retryable terminal unexpectedly produced retry: %#v", candidate)
+				}
+			}
+		})
+	}
+}
+
+func TestSchedulerStartCleanupIsSynchronousAndLaterRunsStayLive(t *testing.T) {
+	db, rm, sc := schedulerFixture(t)
+	defer db.Close()
+	defer rm.Close()
+	account := createEnabledAccount(t, db, "startup-sync-account")
+	stale, err := db.CreateRun(account.ID, "schedule")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.Start()
+	defer sc.Stop()
+	finished, err := db.GetRun(stale.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished.Status != "failed" || finished.ErrorType != "interrupted" || finished.FinishedAt == "" {
+		t.Fatalf("startup cleanup was not complete when Start returned: %#v", finished)
+	}
+
+	live, err := db.CreateRun(account.ID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	stillLive, err := db.GetRun(live.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stillLive.Status != "running" || stillLive.FinishedAt != "" {
+		t.Fatalf("run created after startup cleanup was incorrectly killed: %#v", stillLive)
+	}
+}
+
+func TestDisabledAccountExperimentRowIsDeletedAndChainReclosesBeforeStart(t *testing.T) {
+	db, rm, sc := schedulerFixture(t)
+	defer db.Close()
+	defer rm.Close()
+	enableExperiment(t, db, true)
+	proxy := createExperimentProxy(t, db, "disable-chain-proxy", "disable-chain")
+	first := createExperimentAccount(t, db, "disable-chain-first", true, false)
+	second := createExperimentAccount(t, db, "disable-chain-second", true, false)
+	assignExperimentProxy(t, db, first.ID, proxy.ID, netproxy.KindBBS)
+	assignExperimentProxy(t, db, second.ID, proxy.ID, netproxy.KindBBS)
+	now := shanghai(2026, 12, 6, 20, 0)
+	sc.RunOnceAt(now)
+	firstJob, err := db.FirstWaveJob("2026-12-07", first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groupKey := firstJob.EgressGroupKey
+	first.Enabled = false
+	if _, err := db.UpdateAccount(first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sc.ReplanAffected(now, []string{groupKey}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.FirstWaveJob("2026-12-07", first.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("disabled account experiment row was not deleted: err=%v", err)
+	}
+	secondJob, err := db.FirstWaveJob("2026-12-07", second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secondJob.Status != "pending" || secondJob.ScheduleMode != egress.ModeEgressGapV1 || secondJob.EgressGroupPosition != 1 {
+		t.Fatalf("remaining chain did not reclose to a single position-one member: %#v", secondJob)
+	}
+	result, err := sc.ReplanAll(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.SkippedDates["2026-12-07"] == "already_started" {
+		t.Fatalf("deleting a pending experiment row must not freeze the date: %#v", result)
+	}
+}
+
+func TestEnsureRetryJobUsesUntruncatedRowsAndReportsNoFreeSlot(t *testing.T) {
+	db, rm, sc := schedulerFixture(t)
+	defer db.Close()
+	defer rm.Close()
+	const accountCount = 411
+	const retrySlots = RetryEnd - RetryStart
+	ids := make([]int64, 0, accountCount)
+	firstIDs := map[int64]int64{}
+	retryIDs := map[int64]int64{}
+	day1 := "2026-12-07"
+	day2 := "2026-12-08"
+
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < accountCount; i++ {
+		id, err := store.InsertAccountTx(tx, store.Account{DisplayName: fmt.Sprintf("untruncated-%03d", i), Enabled: true, DeviceJSON: `{}`, TaskConfigJSON: `{}`})
+		if err != nil {
+			tx.Rollback()
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	firstAt := utcString(shanghai(2026, 12, 7, 4, 15))
+	for _, accountID := range ids {
+		jobID, created, err := store.InsertScheduleJobTx(tx, store.ScheduleJob{JobDate: day1, Wave: "first", AccountID: accountID, ScheduledAt: firstAt, Status: "pending", ScheduleMode: egress.ModeEgressGapV1, EgressGroupKey: "label:untruncated"})
+		if err != nil || !created {
+			tx.Rollback()
+			t.Fatalf("insert day1 first account=%d id=%d created=%v err=%v", accountID, jobID, created, err)
+		}
+		firstIDs[accountID] = jobID
+	}
+	retryBase := shanghai(2026, 12, 7, 6, 30)
+	for i := 0; i < retrySlots; i++ {
+		accountID := ids[i]
+		jobID, created, err := store.InsertScheduleJobTx(tx, store.ScheduleJob{JobDate: day1, Wave: "retry", AccountID: accountID, SlotIndex: i, SlotValid: true, ScheduledAt: utcString(retryBase.Add(time.Duration(i) * time.Minute)), Status: "pending", ParentJobID: firstIDs[accountID]})
+		if err != nil || !created {
+			tx.Rollback()
+			t.Fatalf("insert day1 retry slot=%d id=%d created=%v err=%v", i, jobID, created, err)
+		}
+		retryIDs[accountID] = jobID
+	}
+	targetID := ids[retrySlots-1]
+	targetFirstDay2, created, err := store.InsertScheduleJobTx(tx, store.ScheduleJob{JobDate: day2, Wave: "first", AccountID: targetID, ScheduledAt: utcString(shanghai(2026, 12, 8, 4, 15)), Status: "pending"})
+	if err != nil || !created {
+		tx.Rollback()
+		t.Fatalf("insert day2 target first id=%d created=%v err=%v", targetFirstDay2, created, err)
+	}
+	fullRetryBase := shanghai(2026, 12, 8, 6, 30)
+	for i := 0; i < retrySlots; i++ {
+		accountID := ids[retrySlots+i]
+		if _, created, err := store.InsertScheduleJobTx(tx, store.ScheduleJob{JobDate: day2, Wave: "retry", AccountID: accountID, SlotIndex: i, SlotValid: true, ScheduledAt: utcString(fullRetryBase.Add(time.Duration(i) * time.Minute)), Status: "pending"}); err != nil || !created {
+			tx.Rollback()
+			t.Fatalf("insert day2 filler retry slot=%d created=%v err=%v", i, created, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	var total int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schedule_jobs WHERE job_date=?", day1).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total <= 500 {
+		t.Fatalf("regression fixture must exceed the old display limit, total=%d", total)
+	}
+
+	firstJob, err := db.FirstWaveJob(day1, targetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err = db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotID, ok, err := sc.ensureRetryJobTx(tx, firstJob, shanghai(2026, 12, 7, 7, 0))
+	if err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if !ok || gotID != retryIDs[targetID] {
+		tx.Rollback()
+		t.Fatalf("existing retry beyond old display limit not honored: gotID=%d ok=%v want=%d", gotID, ok, retryIDs[targetID])
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	day2First, err := db.FirstWaveJob(day2, targetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err = db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotID, ok, err = sc.ensureRetryJobTx(tx, day2First, shanghai(2026, 12, 8, 7, 0))
+	if err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if ok || gotID != 0 {
+		tx.Rollback()
+		t.Fatalf("fully occupied retry window must report unavailable instead of a false success: gotID=%d ok=%v", gotID, ok)
+	}
+	var targetRetries int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM schedule_jobs WHERE job_date=? AND wave='retry' AND account_id=?", day2, targetID).Scan(&targetRetries); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if targetRetries != 0 {
+		tx.Rollback()
+		t.Fatalf("fully occupied retry window inserted a conflicting retry row, count=%d", targetRetries)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,11 +1,15 @@
 package web
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/stride-ground/mhy-signin/internal/egress"
 	"github.com/stride-ground/mhy-signin/internal/netproxy"
 	"github.com/stride-ground/mhy-signin/internal/store"
 )
@@ -242,4 +246,181 @@ func TestBulkProxyAssignmentsCapacity409AndOrdinaryMinimalDisclosure(t *testing.
 	if detail != "该出口组已满，请联系管理员调整" || strings.Contains(detail, "容量出口") || strings.Contains(detail, "容量账号") {
 		t.Fatalf("ordinary capacity disclosure not minimal: %#v", out)
 	}
+}
+
+type concurrentJSONResult struct {
+	status int
+	body   map[string]any
+	err    error
+}
+
+func requestJSONConcurrent(method, url, cookie, csrf string, body any) concurrentJSONResult {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return concurrentJSONResult{err: err}
+	}
+	req, err := http.NewRequest(method, url, bytes.NewReader(raw))
+	if err != nil {
+		return concurrentJSONResult{err: err}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
+	if csrf != "" {
+		req.Header.Set("X-CSRF-Token", csrf)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return concurrentJSONResult{err: err}
+	}
+	defer resp.Body.Close()
+	out := map[string]any{}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return concurrentJSONResult{status: resp.StatusCode, body: out}
+}
+
+func runConcurrentJSONRequests(t *testing.T, requests ...func() concurrentJSONResult) []concurrentJSONResult {
+	t.Helper()
+	start := make(chan struct{})
+	results := make([]concurrentJSONResult, len(requests))
+	var wg sync.WaitGroup
+	for i, request := range requests {
+		wg.Add(1)
+		go func(i int, request func() concurrentJSONResult) {
+			defer wg.Done()
+			<-start
+			results[i] = request()
+		}(i, request)
+	}
+	close(start)
+	wg.Wait()
+	for i, result := range results {
+		if result.err != nil {
+			t.Fatalf("concurrent request %d failed: %v", i, result.err)
+		}
+	}
+	return results
+}
+
+func seedProxyGroupMembers(t *testing.T, db *store.DB, proxyID int64, prefix string, count int) {
+	t.Helper()
+	for i := 0; i < count; i++ {
+		account := createBulkTestAccount(t, db, fmt.Sprintf("%s-%02d", prefix, i))
+		if _, err := db.UpsertAccountProxyAssignment(store.AccountProxyAssignment{AccountID: account.ID, Kind: netproxy.KindBBS, Mode: netproxy.ModeProxy, ProxyID: proxyID, FailurePolicy: netproxy.PolicyFailClosed}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func proxyAssignmentPayload(proxyID int64) map[string]any {
+	return map[string]any{"bbs": map[string]any{"mode": "proxy", "proxy_id": proxyID, "failure_policy": "fail_closed"}}
+}
+
+func TestGroupingCapacityConcurrentMutationsAreSerialized(t *testing.T) {
+	t.Run("concurrent account creates cannot exceed nine", func(t *testing.T) {
+		ts, db := testServer(t)
+		defer ts.Close()
+		defer db.Close()
+		cookie, csrf := loginCookieCSRF(t, ts.URL)
+		proxyID := createBulkTestProxy(t, ts.URL, cookie, csrf, "并发创建代理", "并发创建出口")
+		seedProxyGroupMembers(t, db, proxyID, "并发创建填充", 8)
+		status, out := patch(t, ts.URL, "/api/settings/scheduler", cookie, csrf, map[string]any{"egress_gap_experiment_enabled": true})
+		if status != 200 {
+			t.Fatalf("enable experiment status=%d out=%#v", status, out)
+		}
+		create := func(name string) func() concurrentJSONResult {
+			return func() concurrentJSONResult {
+				return requestJSONConcurrent(http.MethodPost, ts.URL+"/api/accounts/manual", cookie, csrf, map[string]any{"display_name": name, "enabled": true, "proxy_assignments": proxyAssignmentPayload(proxyID)})
+			}
+		}
+		results := runConcurrentJSONRequests(t, create("并发创建候选A"), create("并发创建候选B"))
+		successes := 0
+		conflicts := 0
+		for _, result := range results {
+			switch result.status {
+			case 201:
+				successes++
+			case 409:
+				conflicts++
+			default:
+				t.Fatalf("unexpected concurrent create status=%d body=%#v", result.status, result.body)
+			}
+		}
+		if successes != 1 || conflicts != 1 {
+			t.Fatalf("concurrent creates not serialized by capacity: successes=%d conflicts=%d results=%#v", successes, conflicts, results)
+		}
+	})
+
+	t.Run("concurrent bulk and patch cannot exceed nine", func(t *testing.T) {
+		ts, db := testServer(t)
+		defer ts.Close()
+		defer db.Close()
+		cookie, csrf := loginCookieCSRF(t, ts.URL)
+		proxyID := createBulkTestProxy(t, ts.URL, cookie, csrf, "并发批补丁代理", "并发批补丁出口")
+		seedProxyGroupMembers(t, db, proxyID, "并发批补丁填充", 8)
+		status, out := patch(t, ts.URL, "/api/settings/scheduler", cookie, csrf, map[string]any{"egress_gap_experiment_enabled": true})
+		if status != 200 {
+			t.Fatalf("enable experiment status=%d out=%#v", status, out)
+		}
+		bulkCandidate := createBulkTestAccount(t, db, "并发批量候选")
+		patchCandidate := createBulkTestAccount(t, db, "并发补丁候选")
+		results := runConcurrentJSONRequests(t,
+			func() concurrentJSONResult {
+				return requestJSONConcurrent(http.MethodPost, ts.URL+"/api/admin/accounts/proxy-assignments/bulk", cookie, csrf, map[string]any{"account_ids": []int64{bulkCandidate.ID}, "assignments": proxyAssignmentPayload(proxyID)})
+			},
+			func() concurrentJSONResult {
+				return requestJSONConcurrent(http.MethodPatch, ts.URL+"/api/accounts/"+fmtInt(patchCandidate.ID), cookie, csrf, map[string]any{"proxy_assignments": proxyAssignmentPayload(proxyID)})
+			},
+		)
+		successes := 0
+		conflicts := 0
+		for _, result := range results {
+			switch result.status {
+			case 200:
+				successes++
+			case 409:
+				conflicts++
+			default:
+				t.Fatalf("unexpected bulk/patch status=%d body=%#v", result.status, result.body)
+			}
+		}
+		if successes != 1 || conflicts != 1 {
+			t.Fatalf("concurrent bulk/patch not serialized by capacity: successes=%d conflicts=%d results=%#v", successes, conflicts, results)
+		}
+	})
+
+	t.Run("settings enable races account create without overshoot", func(t *testing.T) {
+		ts, db := testServer(t)
+		defer ts.Close()
+		defer db.Close()
+		cookie, csrf := loginCookieCSRF(t, ts.URL)
+		proxyID := createBulkTestProxy(t, ts.URL, cookie, csrf, "并发开关代理", "并发开关出口")
+		seedProxyGroupMembers(t, db, proxyID, "并发开关填充", 9)
+		results := runConcurrentJSONRequests(t,
+			func() concurrentJSONResult {
+				return requestJSONConcurrent(http.MethodPatch, ts.URL+"/api/settings/scheduler", cookie, csrf, map[string]any{"egress_gap_experiment_enabled": true})
+			},
+			func() concurrentJSONResult {
+				return requestJSONConcurrent(http.MethodPost, ts.URL+"/api/accounts/manual", cookie, csrf, map[string]any{"display_name": "并发开关候选", "enabled": true, "proxy_assignments": proxyAssignmentPayload(proxyID)})
+			},
+		)
+		enableStatus := results[0].status
+		createStatus := results[1].status
+		validOrdering := (enableStatus == 200 && createStatus == 409) || (enableStatus == 409 && createStatus == 201)
+		if !validOrdering {
+			t.Fatalf("settings/create race overshot or failed unexpectedly: enable=%d create=%d results=%#v", enableStatus, createStatus, results)
+		}
+		settings, err := db.GetSchedulerSettings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := egress.ComputeSnapshot(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if settings.EgressGapExperimentEnabled && len(egress.CapacityViolations(snapshot, egress.MaxGroupSize)) != 0 {
+			t.Fatalf("experiment enabled with over-capacity snapshot after concurrent mutation")
+		}
+	})
 }

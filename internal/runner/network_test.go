@@ -423,3 +423,43 @@ func TestManualRunInvalidProxyDoesNotPerformNetworkRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestDisabledAccountRunFailsBeforeAnyNetworkRequest(t *testing.T) {
+	db := networkTestDB(t)
+	box := networkTestBox(t)
+	manager := NewManager(db, box, "Asia/Shanghai", "")
+	defer manager.Close()
+	manager.newClient = func() *signin.Client {
+		return &signin.Client{HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			t.Errorf("unexpected network request for disabled account: %s", req.URL.String())
+			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{}}`), nil
+		})}, RandSleep: false}
+	}
+
+	cookie := "ltuid=1; cookie_token=disabled-zero-flow-secret;"
+	enc, err := box.EncryptSecret(cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskConfig, _ := json.Marshal(networkTaskConfig(true, true))
+	account, err := db.CreateAccount(store.Account{DisplayName: "disabled-zero-flow", Enabled: false, CNCookieEnc: enc, DeviceJSON: "{}", TaskConfigJSON: string(taskConfig)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.CreateRun(account.ID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.execute(run.ID)
+
+	finished, err := db.GetRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished.Status != "failed" || finished.ErrorType != "failure" {
+		t.Fatalf("disabled account zero-flow terminal mismatch: %#v", finished)
+	}
+	if strings.Contains(finished.SummaryJSON, "disabled-zero-flow-secret") || strings.Contains(finished.ErrorMessageSafe, "disabled-zero-flow-secret") {
+		t.Fatalf("disabled zero-flow run leaked cookie material: %#v", finished)
+	}
+}
