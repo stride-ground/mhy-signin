@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>管理员设置 - 米游社签到管理</title>
-  <link rel="stylesheet" href="/static/styles.css?v=proxy-ip-1">
+  <link rel="stylesheet" href="/static/styles.css?v=egress-exp-1">
 </head>
 <body>
   <main class="shell">
@@ -45,6 +45,7 @@
           <a href="#adminPluginsCard">签到插件</a>
           <a href="#adminLogTokensCard">日志令牌</a>
           <a href="#adminAnnouncementsCard">agent 公告</a>
+          <a href="#schedulerExperimentCard">调度实验</a>
           <a href="#adminSchedulerCard">调度状态</a>
           <a href="#adminAuditCard">行为审计</a>
           <a href="#adminNotificationEventsCard">通知记录</a>
@@ -359,6 +360,32 @@
           </div>
         </section>
 
+        <section class="card" id="schedulerExperimentCard">
+          <div class="section-title">
+            <h2>同出口长间隔调度实验</h2>
+            <button type="button" id="refreshSchedulerExperiment" class="secondary">刷新</button>
+          </div>
+          <p class="muted">实验默认关闭。开启后，同一出口组内启用账号的首波签到从 04:15 起按 60-90 分钟间隔拉开，并叠加 20-39 秒微扰；每组最多 9 个启用账号。04:30-06:00 legacy 分钟格、06:30-08:30 重试窗口和通知节拍不变。</p>
+          <div class="guidance-box">这是实验变量，不承诺降低验证码或风控；system/direct/代理出口组是根据配置与管理员标签推导的分组，不是探测到的真实出口 IP。超出重试窗口的晚间实验节点没有自动重试。</div>
+          <form id="schedulerExperimentForm" class="compact">
+            <label class="checkline"><input id="egressExperimentEnabled" type="checkbox"> 开启同出口长间隔调度实验</label>
+            <div class="actions">
+              <button type="submit">保存实验开关</button>
+            </div>
+          </form>
+          <div id="schedulerExperimentStatus" class="badges"></div>
+          <div id="schedulerExperimentWarnings"></div>
+          <h3>分组预览</h3>
+          <p class="muted">标签只用于管理员合并已知同出口代理；group key 是加盐摘要，不包含标签或 endpoint 原文。scope=none 账号仍按 legacy 分钟格排程，不占 9 人容量。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>类型</th><th>标签</th><th>group key</th><th>人数</th><th>账号</th><th>状态</th></tr></thead>
+              <tbody id="egressGroupRows"></tbody>
+            </table>
+          </div>
+          <p class="muted" id="schedulerExperimentLastChange">尚无实验开关变更记录。</p>
+        </section>
+
         <section class="card" id="adminSchedulerCard">
           <div class="section-title">
             <h2>自动调度状态</h2>
@@ -369,7 +396,7 @@
           <div id="schedulerSummary" class="badges"></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>波次</th><th>账号</th><th>计划时间（UTC+8）</th><th>状态</th><th>结果</th></tr></thead>
+              <thead><tr><th>波次</th><th>账号</th><th>计划时间（UTC+8）</th><th>模式</th><th>出口组/序号</th><th>间隔/微扰</th><th>状态</th><th>结果</th></tr></thead>
               <tbody id="schedulerRows"></tbody>
             </table>
           </div>
@@ -466,6 +493,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </main>
-  <script src="/static/app.js?v=proxy-ip-1" defer></script>
+  <script src="/static/app.js?v=egress-exp-1" defer></script>
 </body>
 </html>

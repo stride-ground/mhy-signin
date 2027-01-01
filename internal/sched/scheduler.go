@@ -248,7 +248,11 @@ func (s *Scheduler) Status() map[string]any { return s.StatusAt(time.Now()) }
 
 func (s *Scheduler) StatusAt(now time.Time) map[string]any {
 	day := localDay(now, s.tz)
-	jobs, _ := s.db.ListUpcomingScheduleJobs(day, 100)
+	jobs, _ := s.db.ListUpcomingScheduleJobs(day, 101)
+	jobsTruncated := len(jobs) > 100
+	if jobsTruncated {
+		jobs = jobs[:100]
+	}
 	pending, _ := s.db.CountPendingNotifications()
 	counts := map[string]int{}
 	var next string
@@ -272,5 +276,5 @@ func (s *Scheduler) StatusAt(now time.Time) map[string]any {
 	last := s.lastError
 	running := s.running
 	s.mu.Unlock()
-	return map[string]any{"running": running, "timezone": s.tz.String(), "date": day, "next_run_at": next, "pending_notifications": pending, "status_counts": counts, "jobs": jobs, "last_error": last}
+	return map[string]any{"running": running, "timezone": s.tz.String(), "date": day, "next_run_at": next, "pending_notifications": pending, "status_counts": counts, "jobs": jobs, "jobs_truncated": jobsTruncated, "last_error": last}
 }

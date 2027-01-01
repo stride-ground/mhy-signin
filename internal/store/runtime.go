@@ -11,6 +11,7 @@ const (
 	RuntimeStateEgressGroupSalt = "egress_group_salt"
 	RuntimeStateEgressOrderSeed = "egress_order_seed"
 	RuntimeStateEgressOrder     = "egress_order_state"
+	RuntimeStateSchedulerChange = "scheduler_settings_last_change"
 )
 
 func setRuntimeState(exec SQLExecutor, key, value string) error {

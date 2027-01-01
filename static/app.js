@@ -97,7 +97,7 @@ async function loadCurrentView() {
     tasks.push(loadAccounts());
   }
   if (hasAdminUi() && isAdminPage && currentRole === 'admin') {
-    tasks.push(loadNotificationSettings(), loadUsers(), loadAdminProxies(), loadNotificationAccountOptions(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
+    tasks.push(loadNotificationSettings(), loadUsers(), loadAdminProxies(), loadNotificationAccountOptions(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerExperimentSettings(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
   }
   await Promise.all(tasks);
 }
@@ -1022,6 +1022,108 @@ async function loadAuditLogs() {
   renderAdminLogPagination('audit', auditLogState);
 }
 
+function shortGroupKey(key) {
+  if (!key) return '—';
+  if (key === 'system' || key === 'direct') return key;
+  return key.length > 18 ? `${key.slice(0, 18)}…` : key;
+}
+
+function groupTypeText(type) {
+  return {system: 'system 出口', direct: 'direct 出口', proxy: '代理出口组'}[type] || type || '—';
+}
+
+function renderSchedulerExperiment(data) {
+  if (!$('egressExperimentEnabled')) return;
+  $('egressExperimentEnabled').checked = Boolean(data.egress_gap_experiment_enabled);
+  const grouping = data.grouping || {};
+  const groups = grouping.groups || [];
+  const violations = grouping.capacity_violations || [];
+  const labelWarnings = grouping.label_warnings || [];
+  $('schedulerExperimentStatus').innerHTML = [
+    `<span class="badge ${data.egress_gap_experiment_enabled ? 'warn' : 'off'}">${data.egress_gap_experiment_enabled ? '实验已开启' : '实验默认关闭'}</span>`,
+    `<span class="badge ${grouping.valid ? 'ok' : 'err'}">${grouping.valid ? '分组容量合法' : '存在超限出口组'}</span>`,
+    `<span class="badge off">出口组 ${groups.length} 个</span>`,
+    '<span class="badge off">每组最多 9 个启用账号</span>',
+    '<span class="badge off">retry 窗口不变</span>',
+  ].join('');
+
+  const warningHtml = [];
+  if (grouping.system_direct_overlap_warning) {
+    warningHtml.push(`<div class="guidance-box">${escapeHtml(grouping.system_direct_overlap_message || 'system 与 direct 两组可能共用同一宿主机公网 IP')}</div>`);
+  }
+  labelWarnings.forEach((warning) => {
+    warningHtml.push(`<div class="guidance-box">${escapeHtml(warning.message)}：${escapeHtml((warning.proxy_names || []).join('、'))}</div>`);
+  });
+  violations.forEach((group) => {
+    const names = (group.accounts || []).map((account) => `${account.display_name}#${account.id}`).join('、');
+    warningHtml.push(`<div class="guidance-box err">出口组 ${escapeHtml(group.label || shortGroupKey(group.group_key))} 当前 ${escapeHtml(group.account_count)} 人，超过 9 人上限。请调整账号：${escapeHtml(names)}</div>`);
+  });
+  $('schedulerExperimentWarnings').innerHTML = warningHtml.join('');
+
+  const tbody = $('egressGroupRows');
+  if (!groups.length) {
+    tbody.innerHTML = '<tr><td colspan="6">当前没有进入实验分组的启用账号；scope=none 账号不显示在这里。</td></tr>';
+  } else {
+    tbody.innerHTML = groups.map((group) => {
+      const names = (group.accounts || []).map((account) => `${escapeHtml(account.display_name)}#${escapeHtml(account.id)}<small>（${escapeHtml(account.scope)}）</small>`).join('<br>');
+      const state = group.over_capacity ? '<span class="badge err">超限</span>' : '<span class="badge ok">容量内</span>';
+      return `<tr>
+        <td>${escapeHtml(groupTypeText(group.group_type))}</td>
+        <td>${escapeHtml(group.label || '—')}</td>
+        <td><code>${escapeHtml(shortGroupKey(group.group_key))}</code></td>
+        <td>${escapeHtml(group.account_count)}</td>
+        <td>${names}</td>
+        <td>${state}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  const last = data.last_change;
+  if (last && last.at) {
+    const result = last.replan_result || {};
+    const skipped = Object.keys(result.skipped_dates || {}).length;
+    const errorText = last.error_category ? `；配置侧错误：${last.error_category}` : '';
+    $('schedulerExperimentLastChange').textContent = `最近变更：${formatUtc8(last.at)}，开关=${last.egress_gap_experiment_enabled ? '开启' : '关闭'}，更新 job ${result.updated_jobs || 0} 个，跳过日期 ${skipped} 个${errorText}`;
+  } else {
+    $('schedulerExperimentLastChange').textContent = '尚无实验开关变更记录。';
+  }
+}
+
+async function loadSchedulerExperimentSettings() {
+  if (!$('egressExperimentEnabled')) return;
+  const data = await api('/api/settings/scheduler');
+  renderSchedulerExperiment(data);
+}
+
+function utc8MinuteOfDay(value) {
+  const source = new Date(value);
+  if (Number.isNaN(source.getTime())) return null;
+  const shifted = new Date(source.getTime() + 8 * 60 * 60 * 1000);
+  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+}
+
+function schedulerModeText(row) {
+  if (row.schedule_mode === 'egress_gap_v1') return '同出口实验';
+  if (row.egress_censored_reason === 'after_cutoff') return 'legacy（cutoff 回退）';
+  return 'legacy';
+}
+
+function schedulerGroupText(row) {
+  if (row.schedule_mode !== 'egress_gap_v1') return '—';
+  return `${groupTypeText(row.egress_group_type)} ${shortGroupKey(row.egress_group_key)} / 第 ${row.egress_group_position || '?'} 位`;
+}
+
+function schedulerGapText(row) {
+  if (row.schedule_mode !== 'egress_gap_v1') return row.slot_valid ? '分钟格' : '—';
+  if ((row.egress_group_position || 0) <= 1) return `起点 +${row.egress_jitter_seconds || 0}s`;
+  return `+${row.egress_gap_minutes || 0}m +${row.egress_jitter_seconds || 0}s`;
+}
+
+function schedulerNoAutoRetry(row) {
+  const minute = utc8MinuteOfDay(row.scheduled_at);
+  return row.wave === 'first' && row.schedule_mode === 'egress_gap_v1' && minute !== null && minute > 8 * 60 + 30;
+}
+
 async function loadSchedulerStatus() {
   if (!$('schedulerRows')) return;
   const data = await api('/api/admin/scheduler');
@@ -1036,22 +1138,27 @@ async function loadSchedulerStatus() {
     `<span class="badge off">时区 ${escapeHtml(data.timezone)}</span>`,
     `<span class="badge off">待发邮件 ${escapeHtml(data.pending_notifications)}</span>`,
     data.next_run_at ? `<span class="badge warn">下次预计执行（UTC+8）：${escapeHtml(formatUtc8(data.next_run_at))}</span>` : '<span class="badge off">暂无待执行调度</span>',
+    data.jobs_truncated ? '<span class="badge warn">调度列表已截断，仅显示前 100 条</span>' : '',
     data.last_error ? `<span class="badge err">错误 ${escapeHtml(data.last_error)}</span>` : '',
   ].join('');
   const rows = data.jobs || [];
   if (!rows.length) {
-    $('schedulerRows').innerHTML = '<tr><td colspan="5">当前没有待执行调度；服务会自动规划下一波。</td></tr>';
+    $('schedulerRows').innerHTML = '<tr><td colspan="8">当前没有待执行调度；服务会自动规划下一波。</td></tr>';
     return;
   }
   $('schedulerRows').innerHTML = rows.map((row) => {
     const state = statusText[row.status] || row.status;
     const cls = row.status === 'succeeded' ? 'ok' : row.status === 'failed_final' || row.status === 'skipped' ? 'err' : row.status === 'retry_scheduled' ? 'warn' : 'off';
     const result = [row.result_status, row.result_error_type].filter(Boolean).join(' / ');
+    const noRetry = schedulerNoAutoRetry(row) ? '<br><span class="badge warn">无自动重试</span>' : '';
     return `<tr>
       <td>${escapeHtml(waveText[row.wave] || row.wave)}</td>
       <td>${escapeHtml(row.display_name)}</td>
       <td><small>${escapeHtml(formatUtc8(row.scheduled_at))}</small></td>
-      <td><span class="badge ${cls}">${escapeHtml(state)}</span></td>
+      <td>${escapeHtml(schedulerModeText(row))}</td>
+      <td><small>${escapeHtml(schedulerGroupText(row))}</small></td>
+      <td><small>${escapeHtml(schedulerGapText(row))}</small></td>
+      <td><span class="badge ${cls}">${escapeHtml(state)}</span>${noRetry}</td>
       <td><small>${escapeHtml(result || '—')}</small></td>
     </tr>`;
   }).join('');
@@ -1943,6 +2050,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if ($('refreshNotificationEvents')) $('refreshNotificationEvents').addEventListener('click', loadNotificationEventsSafely);
   if ($('refreshSchedulerStatus')) $('refreshSchedulerStatus').addEventListener('click', loadSchedulerStatus);
+  if ($('refreshSchedulerExperiment')) $('refreshSchedulerExperiment').addEventListener('click', loadSchedulerExperimentSettings);
+  if ($('schedulerExperimentForm')) $('schedulerExperimentForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const enabled = $('egressExperimentEnabled').checked;
+    try {
+      const data = await api('/api/settings/scheduler', {method: 'PATCH', body: JSON.stringify({egress_gap_experiment_enabled: enabled})});
+      renderSchedulerExperiment(data);
+      await loadSchedulerStatus();
+      toast(enabled ? '实验已开启，未开始日期已重排' : '实验已关闭，未开始日期已恢复 legacy 分钟格', 'success');
+    } catch (error) {
+      try { await loadSchedulerExperimentSettings(); } catch {}
+      toast(error.message, 'error');
+    }
+  });
   if ($('refreshAuditLogs')) $('refreshAuditLogs').addEventListener('click', loadAuditLogsSafely);
   if ($('auditFilterForm')) $('auditFilterForm').addEventListener('submit', async (event) => {
     event.preventDefault();

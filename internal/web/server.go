@@ -46,6 +46,7 @@ func (s *Server) routes() {
 	}
 	s.mux.HandleFunc("/api/admin/users", s.adminUsers)
 	s.mux.HandleFunc("/api/admin/users/", s.adminUserByID)
+	s.mux.HandleFunc("/api/settings/scheduler", s.schedulerSettings)
 	s.mux.HandleFunc("/api/settings/notifications", s.notificationSettings)
 	s.mux.HandleFunc("/api/settings/notifications/digest", s.notificationDigest)
 	s.mux.HandleFunc("/api/settings/notifications/test", s.notificationTest)

@@ -2,6 +2,7 @@ package egress
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/stride-ground/mhy-signin/internal/netproxy"
 	"github.com/stride-ground/mhy-signin/internal/store"
@@ -150,6 +151,46 @@ func CheckCapacity(snapshot Snapshot) error {
 		return nil
 	}
 	return &CapacityError{Violations: violations}
+}
+
+type LabelConflictWarning struct {
+	ProxyNames []string
+	Message    string
+}
+
+func SingleSidedLabelWarnings(proxies []store.Proxy) []LabelConflictWarning {
+	type bucket struct {
+		labeled   []string
+		unlabeled []string
+	}
+	byEndpoint := map[string]*bucket{}
+	for _, proxy := range proxies {
+		fingerprint := EndpointFingerprint(proxy.Scheme, proxy.Host, proxy.Port, proxy.Username)
+		entry := byEndpoint[fingerprint]
+		if entry == nil {
+			entry = &bucket{}
+			byEndpoint[fingerprint] = entry
+		}
+		label, err := NormalizeGroupLabel(proxy.EgressGroupLabel)
+		if err == nil && label != "" {
+			entry.labeled = append(entry.labeled, proxy.Name)
+		} else {
+			entry.unlabeled = append(entry.unlabeled, proxy.Name)
+		}
+	}
+	out := []LabelConflictWarning{}
+	for _, entry := range byEndpoint {
+		if len(entry.labeled) == 0 || len(entry.unlabeled) == 0 {
+			continue
+		}
+		names := append(append([]string{}, entry.labeled...), entry.unlabeled...)
+		sort.Strings(names)
+		out = append(out, LabelConflictWarning{ProxyNames: names, Message: "同 endpoint 同时存在于标签组与非标签组，请统一出口组标签"})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return strings.Join(out[i].ProxyNames, "\x00") < strings.Join(out[j].ProxyNames, "\x00")
+	})
+	return out
 }
 
 func AffectedGroupKeys(before, after Snapshot) []string {
