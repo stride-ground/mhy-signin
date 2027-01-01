@@ -119,6 +119,9 @@ func insertScheduleJob(exec SQLExecutor, j ScheduleJob) (int64, bool, error) {
 	}
 	var id int64
 	err = exec.QueryRow("SELECT id FROM schedule_jobs WHERE job_date=? AND wave=? AND account_id=?", j.JobDate, j.Wave, j.AccountID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
 	if err != nil {
 		return 0, false, err
 	}
@@ -150,6 +153,36 @@ func (db *DB) DueScheduleJobs(now string, limit int) ([]ScheduleJob, error) {
 	}
 	return out, rows.Err()
 }
+func (db *DB) DueScheduleJobsExcluding(now string, limit int, excludeIDs []int64) ([]ScheduleJob, error) {
+	if len(excludeIDs) == 0 {
+		return db.DueScheduleJobs(now, limit)
+	}
+	placeholders := ""
+	args := []any{now}
+	for i, id := range excludeIDs {
+		if i > 0 {
+			placeholders += ","
+		}
+		placeholders += "?"
+		args = append(args, id)
+	}
+	args = append(args, limit)
+	rows, err := db.Query("SELECT "+jobCols+" FROM schedule_jobs WHERE status='pending' AND scheduled_at<=? AND id NOT IN ("+placeholders+") ORDER BY scheduled_at LIMIT ?", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ScheduleJob{}
+	for rows.Next() {
+		j, e := scanJob(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
 func (db *DB) ListScheduleJobs(day string, limit int) ([]ScheduleJob, error) {
 	if limit <= 0 {
 		limit = 100
@@ -215,6 +248,23 @@ func (db *DB) ListScheduleJobsByStatus(status string, limit int) ([]ScheduleJob,
 	return out, rows.Err()
 }
 
+func (db *DB) ListScheduleJobsByStatusAll(status string) ([]ScheduleJob, error) {
+	rows, err := db.Query("SELECT "+jobCols+" FROM schedule_jobs WHERE status=? ORDER BY scheduled_at,id", status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ScheduleJob{}
+	for rows.Next() {
+		j, e := scanJob(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
 func (db *DB) ListUpcomingScheduleJobs(day string, limit int) ([]ScheduleJob, error) {
 	if limit <= 0 {
 		limit = 100
@@ -245,6 +295,61 @@ func (db *DB) GetScheduleJob(id int64) (ScheduleJob, error) {
 func (db *DB) UpdateScheduleJobStatus(id int64, status string, runID int64, resultStatus, resultError string) error {
 	_, err := db.Exec("UPDATE schedule_jobs SET status=?,run_id=?,result_status=?,result_error_type=?,updated_at=? WHERE id=?", status, nullInt(int(runID)), nullString(resultStatus), nullString(resultError), Now(), id)
 	return err
+}
+
+func updateScheduleJobStatusWhere(exec SQLExecutor, id int64, status string, runID int64, resultStatus, resultError, where string, args ...any) (int64, error) {
+	args = append([]any{status, nullInt(int(runID)), nullString(resultStatus), nullString(resultError), Now(), id}, args...)
+	res, err := exec.Exec("UPDATE schedule_jobs SET status=?,run_id=?,result_status=?,result_error_type=?,updated_at=? WHERE id=? AND "+where, args...)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+func (db *DB) UpdateScheduleJobStatusWhere(id int64, status string, runID int64, resultStatus, resultError, where string, args ...any) (int64, error) {
+	return updateScheduleJobStatusWhere(db, id, status, runID, resultStatus, resultError, where, args...)
+}
+
+func UpdateScheduleJobStatusWhereTx(tx *sql.Tx, id int64, status string, runID int64, resultStatus, resultError, where string, args ...any) (int64, error) {
+	return updateScheduleJobStatusWhere(tx, id, status, runID, resultStatus, resultError, where, args...)
+}
+
+func deleteScheduleJob(exec SQLExecutor, id int64) error {
+	_, err := exec.Exec("DELETE FROM schedule_jobs WHERE id=?", id)
+	return err
+}
+
+func (db *DB) DeleteScheduleJob(id int64) error {
+	return deleteScheduleJob(db, id)
+}
+
+func DeleteScheduleJobTx(tx *sql.Tx, id int64) error {
+	return deleteScheduleJob(tx, id)
+}
+
+func firstWaveJob(exec SQLExecutor, day string, accountID int64) (ScheduleJob, error) {
+	j, e := scanJob(exec.QueryRow("SELECT "+jobCols+" FROM schedule_jobs WHERE job_date=? AND wave='first' AND account_id=?", day, accountID))
+	if errors.Is(e, sql.ErrNoRows) {
+		return j, ErrNotFound
+	}
+	return j, e
+}
+
+func FirstWaveJobTx(tx *sql.Tx, day string, accountID int64) (ScheduleJob, error) {
+	return firstWaveJob(tx, day, accountID)
+}
+
+func getScheduleJobByRunID(exec SQLExecutor, runID int64) (ScheduleJob, error) {
+	j, e := scanJob(exec.QueryRow("SELECT "+jobCols+" FROM schedule_jobs WHERE run_id=? ORDER BY id DESC LIMIT 1", runID))
+	if errors.Is(e, sql.ErrNoRows) {
+		return j, ErrNotFound
+	}
+	return j, e
+}
+
+func GetScheduleJobByRunIDTx(tx *sql.Tx, runID int64) (ScheduleJob, error) {
+	return getScheduleJobByRunID(tx, runID)
 }
 func (db *DB) GetScheduleJobByRunID(runID int64) (ScheduleJob, error) {
 	j, e := scanJob(db.QueryRow("SELECT "+jobCols+" FROM schedule_jobs WHERE run_id=? ORDER BY id DESC LIMIT 1", runID))

@@ -125,6 +125,33 @@ func GroupCounts(snapshot Snapshot) map[string]int {
 	return out
 }
 
+func CapacityViolations(snapshot Snapshot, limit int) []GroupSummary {
+	out := []GroupSummary{}
+	for _, summary := range GroupSummaries(snapshot) {
+		if len(summary.AccountIDs) > limit {
+			out = append(out, summary)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].GroupKey < out[j].GroupKey })
+	return out
+}
+
+type CapacityError struct {
+	Violations []GroupSummary
+}
+
+func (e *CapacityError) Error() string {
+	return "出口组启用账号数超过上限"
+}
+
+func CheckCapacity(snapshot Snapshot) error {
+	violations := CapacityViolations(snapshot, MaxGroupSize)
+	if len(violations) == 0 {
+		return nil
+	}
+	return &CapacityError{Violations: violations}
+}
+
 func AffectedGroupKeys(before, after Snapshot) []string {
 	keys := map[string]bool{}
 	ids := map[int64]bool{}

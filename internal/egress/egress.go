@@ -20,6 +20,8 @@ const (
 
 	ModeLegacy      = "legacy"
 	ModeEgressGapV1 = "egress_gap_v1"
+
+	MaxGroupSize = 9
 )
 
 func NormalizeGroupLabel(raw string) (string, error) {

@@ -34,12 +34,46 @@ func (db *DB) FinishRun(id int64, status, summaryJSON, errorType, errorMessage, 
 	return err
 }
 
-func (db *DB) GetRun(id int64) (RunRecord, error) {
-	r, err := scanRun(db.QueryRow("SELECT "+runCols+" FROM run_records WHERE id=?", id))
+func getRun(exec SQLExecutor, id int64) (RunRecord, error) {
+	r, err := scanRun(exec.QueryRow("SELECT "+runCols+" FROM run_records WHERE id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
 	return r, err
+}
+
+func (db *DB) GetRun(id int64) (RunRecord, error) {
+	return getRun(db, id)
+}
+
+func GetRunTx(tx *sql.Tx, id int64) (RunRecord, error) {
+	return getRun(tx, id)
+}
+
+func (db *DB) ListRunningRuns() ([]RunRecord, error) {
+	rows, err := db.Query("SELECT " + runCols + " FROM run_records WHERE status='running' ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RunRecord{}
+	for rows.Next() {
+		run, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, run)
+	}
+	return out, rows.Err()
+}
+
+func FinishRunIfRunningTx(tx *sql.Tx, id int64, status, summaryJSON, errorType, errorMessage, outputTail, finishedAt string, durationMS int) (int64, error) {
+	res, err := tx.Exec("UPDATE run_records SET status=?,summary_json=?,error_type=?,error_message_safe=?,output_tail_safe=?,finished_at=?,duration_ms=? WHERE id=? AND status='running'", status, summaryJSON, nullString(errorType), nullString(errorMessage), outputTail, finishedAt, durationMS, id)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 func (db *DB) ListRunsForAccount(accountID int64, limit int) ([]RunRecord, error) {
