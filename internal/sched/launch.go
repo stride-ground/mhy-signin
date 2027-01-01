@@ -67,7 +67,7 @@ func (s *Scheduler) launchDueJobs(now time.Time) bool {
 		if job.Wave == "retry" {
 			trigger = "retry"
 		}
-		runID, startErr := s.runner.Start(job.AccountID, trigger)
+		runID, startErr := s.startRun(job.AccountID, trigger)
 		if startErr == nil {
 			s.planMu.Lock()
 			_, err := s.db.UpdateScheduleJobStatusWhere(job.ID, "queued", runID, "", "", "status='queued' AND run_id IS NULL")

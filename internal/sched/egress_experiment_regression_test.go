@@ -646,3 +646,177 @@ func TestEnsureRetryJobUsesUntruncatedRowsAndReportsNoFreeSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type runnerStartFunc func(accountID int64, trigger string) (int64, error)
+
+func (f runnerStartFunc) Start(accountID int64, trigger string) (int64, error) {
+	return f(accountID, trigger)
+}
+
+func insertDueFirstJob(t *testing.T, db *store.DB, accountID int64, at time.Time) store.ScheduleJob {
+	t.Helper()
+	loc, _ := time.LoadLocation("Asia/Shanghai")
+	job := store.ScheduleJob{JobDate: localDay(at, loc), Wave: "first", AccountID: accountID, ScheduledAt: utcString(at), Status: "pending"}
+	id, created, err := db.InsertScheduleJob(job)
+	if err != nil || !created {
+		t.Fatalf("insert due job id=%d created=%v err=%v", id, created, err)
+	}
+	job.ID = id
+	return job
+}
+
+func TestLaunchDueJobsRunnerStartStateMachine(t *testing.T) {
+	t.Run("success links run id", func(t *testing.T) {
+		db, rm, sc := schedulerFixture(t)
+		defer db.Close()
+		defer rm.Close()
+		account := createEnabledAccount(t, db, "launch-success-account")
+		now := shanghai(2026, 12, 7, 5, 0)
+		job := insertDueFirstJob(t, db, account.ID, now)
+		calls := 0
+		sc.startRun = runnerStartFunc(func(accountID int64, trigger string) (int64, error) {
+			calls++
+			if accountID != account.ID || trigger != "schedule" {
+				t.Errorf("unexpected Start args account=%d trigger=%s", accountID, trigger)
+			}
+			run, err := db.CreateRun(accountID, trigger)
+			if err != nil {
+				return 0, err
+			}
+			return run.ID, nil
+		})
+		sc.launchDueJobs(now.Add(time.Minute))
+		updated, err := db.GetScheduleJob(job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls != 1 || updated.Status != "queued" || updated.RunID == 0 {
+			t.Fatalf("successful runner.Start state mismatch calls=%d job=%#v", calls, updated)
+		}
+	})
+
+	t.Run("queue full returns pending and backs off without blocking others", func(t *testing.T) {
+		db, rm, sc := schedulerFixture(t)
+		defer db.Close()
+		defer rm.Close()
+		firstAccount := createEnabledAccount(t, db, "queue-full-first")
+		secondAccount := createEnabledAccount(t, db, "queue-full-second")
+		now := shanghai(2026, 12, 7, 5, 0)
+		firstJob := insertDueFirstJob(t, db, firstAccount.ID, now)
+		secondJob := insertDueFirstJob(t, db, secondAccount.ID, now.Add(time.Minute))
+		calls := map[int64]int{}
+		sc.startRun = runnerStartFunc(func(accountID int64, trigger string) (int64, error) {
+			calls[accountID]++
+			return 0, errors.New("runner queue full")
+		})
+		launchNow := now.Add(2 * time.Minute)
+		if !sc.launchDueJobs(launchNow) {
+			t.Fatal("runner.Start failure must be reported as launch error")
+		}
+		firstAfter, err := db.GetScheduleJob(firstJob.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secondAfter, err := db.GetScheduleJob(secondJob.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if firstAfter.Status != "pending" || firstAfter.RunID != 0 || secondAfter.Status != "pending" || secondAfter.RunID != 0 {
+			t.Fatalf("queue-full jobs must roll back to unlinked pending: first=%#v second=%#v", firstAfter, secondAfter)
+		}
+		if calls[firstAccount.ID] != 1 || calls[secondAccount.ID] != 1 {
+			t.Fatalf("initial launch calls=%v", calls)
+		}
+		sc.planMu.Lock()
+		if _, ok := sc.launchBackoff[firstJob.ID]; !ok {
+			sc.planMu.Unlock()
+			t.Fatalf("first job missing backoff: %#v", sc.launchBackoff)
+		}
+		sc.planMu.Unlock()
+
+		sc.launchDueJobs(launchNow.Add(time.Minute))
+		if calls[firstAccount.ID] != 1 || calls[secondAccount.ID] != 1 {
+			t.Fatalf("active backoff should suppress both failed jobs before expiry: calls=%v", calls)
+		}
+		successAccount := createEnabledAccount(t, db, "queue-full-later")
+		laterJob := insertDueFirstJob(t, db, successAccount.ID, now.Add(2*time.Minute))
+		sc.startRun = runnerStartFunc(func(accountID int64, trigger string) (int64, error) {
+			calls[accountID]++
+			if accountID == successAccount.ID {
+				run, err := db.CreateRun(accountID, trigger)
+				if err != nil {
+					return 0, err
+				}
+				return run.ID, nil
+			}
+			return 0, errors.New("runner queue full")
+		})
+		sc.launchDueJobs(launchNow.Add(2 * time.Minute))
+		laterAfter, err := db.GetScheduleJob(laterJob.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls[successAccount.ID] != 1 || laterAfter.Status != "queued" || laterAfter.RunID == 0 {
+			t.Fatalf("backed-off jobs must not block a later due job: calls=%v job=%#v", calls, laterAfter)
+		}
+
+		sc.launchDueJobs(launchNow.Add(5*time.Minute + time.Second))
+		if calls[firstAccount.ID] != 2 {
+			t.Fatalf("first job was not retried after backoff expiry: calls=%v", calls)
+		}
+	})
+
+	t.Run("account deleted during start leaves no run and clears backoff", func(t *testing.T) {
+		db, rm, sc := schedulerFixture(t)
+		defer db.Close()
+		defer rm.Close()
+		account := createEnabledAccount(t, db, "delete-during-start")
+		now := shanghai(2026, 12, 7, 5, 0)
+		job := insertDueFirstJob(t, db, account.ID, now)
+		sc.startRun = runnerStartFunc(func(accountID int64, trigger string) (int64, error) {
+			if err := db.DeleteAccount(accountID); err != nil {
+				t.Errorf("delete account inside Start seam: %v", err)
+			}
+			return 0, errors.New("runner start failed after deletion")
+		})
+		sc.launchDueJobs(now.Add(time.Minute))
+		if _, err := db.GetScheduleJob(job.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("deleted account job should cascade away, err=%v", err)
+		}
+		sc.planMu.Lock()
+		_, backedOff := sc.launchBackoff[job.ID]
+		sc.planMu.Unlock()
+		if backedOff {
+			t.Fatal("deleted account job must not remain in launch backoff")
+		}
+	})
+
+	t.Run("disabled during start is skipped without run", func(t *testing.T) {
+		db, rm, sc := schedulerFixture(t)
+		defer db.Close()
+		defer rm.Close()
+		account := createEnabledAccount(t, db, "disable-during-start")
+		now := shanghai(2026, 12, 7, 5, 0)
+		job := insertDueFirstJob(t, db, account.ID, now)
+		sc.startRun = runnerStartFunc(func(accountID int64, trigger string) (int64, error) {
+			current, err := db.GetAccount(accountID)
+			if err != nil {
+				t.Errorf("read account inside Start seam: %v", err)
+				return 0, errors.New("runner start failed")
+			}
+			current.Enabled = false
+			if _, err := db.UpdateAccount(current); err != nil {
+				t.Errorf("disable account inside Start seam: %v", err)
+			}
+			return 0, errors.New("runner start failed after disable")
+		})
+		sc.launchDueJobs(now.Add(time.Minute))
+		updated, err := db.GetScheduleJob(job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updated.Status != "skipped" || updated.ResultErrorType != "account_disabled" || updated.RunID != 0 {
+			t.Fatalf("disable-during-start job mismatch: %#v", updated)
+		}
+	})
+}

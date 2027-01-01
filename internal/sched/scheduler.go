@@ -85,6 +85,7 @@ func JitterSeconds(day, wave string, accountID int64) int {
 type Scheduler struct {
 	db            *store.DB
 	runner        *runner.Manager
+	startRun      func(accountID int64, trigger string) (int64, error)
 	tz            *time.Location
 	stop          chan struct{}
 	mu            sync.Mutex
@@ -100,7 +101,9 @@ func New(db *store.DB, r *runner.Manager, tzName string) *Scheduler {
 	if err != nil {
 		loc = time.FixedZone("CST", 8*3600)
 	}
-	return &Scheduler{db: db, runner: r, tz: loc, stop: make(chan struct{}), launchBackoff: map[int64]time.Time{}}
+	s := &Scheduler{db: db, runner: r, tz: loc, stop: make(chan struct{}), launchBackoff: map[int64]time.Time{}}
+	s.startRun = r.Start
+	return s
 }
 
 func (s *Scheduler) Start() {
