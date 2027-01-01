@@ -1862,6 +1862,7 @@ function setBulkSelectionForVisible(selected) {
 }
 
 function syncBulkModuleControls(prefix) {
+  if (!$(`${prefix}Apply`)) return;
   const apply = checked(`${prefix}Apply`);
   const mode = $(`${prefix}Mode`)?.value || 'system';
   if ($(`${prefix}Mode`)) $(`${prefix}Mode`).disabled = !apply;
