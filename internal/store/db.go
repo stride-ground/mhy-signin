@@ -5,16 +5,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 10
+const SchemaVersion = 11
 
 const timeLayout = "2006-01-02T15:04:05.999999+00:00"
 
 type DB struct{ *sql.DB }
+
+var memoryDSNSequence atomic.Uint64
 
 func FormatTime(t time.Time) string {
 	return t.UTC().Format(timeLayout)
@@ -32,7 +35,7 @@ func Open(path string) (*DB, error) {
 	}
 	dsn := path
 	if path == ":memory:" {
-		dsn = "file::memory:?cache=shared"
+		dsn = fmt.Sprintf("file:mhy-signin-memory-%d?mode=memory&cache=shared", memoryDSNSequence.Add(1))
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -61,6 +64,12 @@ func Init(db *sql.DB) error {
 		return fmt.Errorf("init schema: %w", err)
 	}
 	if _, err := db.Exec("INSERT OR IGNORE INTO notification_settings(id, updated_at) VALUES(1, ?)", Now()); err != nil {
+		return err
+	}
+	if _, err := db.Exec("INSERT OR IGNORE INTO scheduler_settings(id, updated_at) VALUES(1, ?)", Now()); err != nil {
+		return err
+	}
+	if err := ensureEgressRandomMaterial(db); err != nil {
 		return err
 	}
 	_, err = db.Exec("INSERT OR REPLACE INTO schema_meta(key, value) VALUES('schema_version', ?)", fmt.Sprint(SchemaVersion))
@@ -124,6 +133,19 @@ func migrateExisting(db *sql.DB) error {
 		}},
 		{"notification_settings", []struct{ column, ddl string }{
 			{"public_base_url", "ALTER TABLE notification_settings ADD COLUMN public_base_url TEXT NOT NULL DEFAULT ''"},
+		}},
+		{"proxies", []struct{ column, ddl string }{
+			{"egress_group_label", "ALTER TABLE proxies ADD COLUMN egress_group_label TEXT NOT NULL DEFAULT ''"},
+		}},
+		{"schedule_jobs", []struct{ column, ddl string }{
+			{"schedule_mode", "ALTER TABLE schedule_jobs ADD COLUMN schedule_mode TEXT NOT NULL DEFAULT 'legacy'"},
+			{"egress_group_type", "ALTER TABLE schedule_jobs ADD COLUMN egress_group_type TEXT NOT NULL DEFAULT ''"},
+			{"egress_group_key", "ALTER TABLE schedule_jobs ADD COLUMN egress_group_key TEXT NOT NULL DEFAULT ''"},
+			{"egress_scope", "ALTER TABLE schedule_jobs ADD COLUMN egress_scope TEXT NOT NULL DEFAULT ''"},
+			{"egress_group_position", "ALTER TABLE schedule_jobs ADD COLUMN egress_group_position INTEGER NOT NULL DEFAULT 0"},
+			{"egress_gap_minutes", "ALTER TABLE schedule_jobs ADD COLUMN egress_gap_minutes INTEGER NOT NULL DEFAULT 0"},
+			{"egress_jitter_seconds", "ALTER TABLE schedule_jobs ADD COLUMN egress_jitter_seconds INTEGER NOT NULL DEFAULT 0"},
+			{"egress_censored_reason", "ALTER TABLE schedule_jobs ADD COLUMN egress_censored_reason TEXT NOT NULL DEFAULT ''"},
 		}},
 	} {
 		if err := ensureColumns(db, table.name, table.columns); err != nil {
@@ -364,9 +386,22 @@ CREATE TABLE IF NOT EXISTS schedule_jobs (
  parent_job_id INTEGER REFERENCES schedule_jobs(id) ON DELETE SET NULL,
  result_status TEXT,
  result_error_type TEXT,
+ schedule_mode TEXT NOT NULL DEFAULT 'legacy',
+ egress_group_type TEXT NOT NULL DEFAULT '',
+ egress_group_key TEXT NOT NULL DEFAULT '',
+ egress_scope TEXT NOT NULL DEFAULT '',
+ egress_group_position INTEGER NOT NULL DEFAULT 0,
+ egress_gap_minutes INTEGER NOT NULL DEFAULT 0,
+ egress_jitter_seconds INTEGER NOT NULL DEFAULT 0,
+ egress_censored_reason TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL,
  updated_at TEXT NOT NULL,
  UNIQUE(job_date, wave, account_id)
+);
+CREATE TABLE IF NOT EXISTS scheduler_settings (
+ id INTEGER PRIMARY KEY CHECK(id = 1),
+ egress_gap_experiment_enabled INTEGER NOT NULL DEFAULT 0,
+ updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS log_access_tokens (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -445,6 +480,7 @@ CREATE TABLE IF NOT EXISTS proxies (
  port INTEGER NOT NULL CHECK(port >= 1 AND port <= 65535),
  username TEXT NOT NULL DEFAULT '',
  password_enc TEXT NOT NULL DEFAULT '',
+ egress_group_label TEXT NOT NULL DEFAULT '',
  enabled INTEGER NOT NULL DEFAULT 1,
  last_test_at TEXT,
  last_test_ok INTEGER,

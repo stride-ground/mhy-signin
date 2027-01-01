@@ -2,11 +2,32 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 
 	_ "modernc.org/sqlite"
 )
+
+func TestMemoryOpenInstancesAreIsolated(t *testing.T) {
+	db1, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db1.Close()
+	db2, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db2.Close()
+	if err := db1.SetRuntimeState("memory_isolation_probe", "one"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db2.GetRuntimeState("memory_isolation_probe")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second memory database must not see first database state, err=%v", err)
+	}
+}
 
 func TestMigrateExistingLoginSessionsAddsBindColumn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
@@ -249,5 +270,39 @@ func TestMigrateRunPluginDebugAddsRuntimeError(t *testing.T) {
 	}
 	if rows2[0].RunID != 2 {
 		t.Fatalf("range order wrong, first run_id=%d", rows2[0].RunID)
+	}
+}
+
+func TestScheduleJobConditionalStatusUpdateLosesAfterReplan(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	account, err := db.CreateAccount(Account{DisplayName: "conditional job account", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID, created, err := db.InsertScheduleJob(ScheduleJob{JobDate: "2026-12-07", Wave: "first", AccountID: account.ID, ScheduledAt: Now(), Status: "pending"})
+	if err != nil || !created {
+		t.Fatalf("insert job id=%d created=%v err=%v", jobID, created, err)
+	}
+	rows, err := db.UpdateScheduleJobStatusWhere(jobID, "queued", 0, "", "", "status='pending'")
+	if err != nil || rows != 1 {
+		t.Fatalf("first conditional claim rows=%d err=%v", rows, err)
+	}
+	rows, err = db.UpdateScheduleJobStatusWhere(jobID, "queued", 0, "", "", "status='pending'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Fatalf("second conditional claim must lose after status changed, rows=%d", rows)
+	}
+	job, err := db.GetScheduleJob(jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.Status != "queued" {
+		t.Fatalf("losing conditional update rewrote job status: %#v", job)
 	}
 }

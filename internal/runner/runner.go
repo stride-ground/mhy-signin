@@ -174,8 +174,7 @@ func (m *Manager) execute(runID int64) {
 	result := client.ExecutePreparedWithModules(prepared, bbsModule, gameModule)
 	if result.UpdatedCookie != "" && result.UpdatedCookie != cookie {
 		if enc, err := m.box.EncryptSecret(result.UpdatedCookie); err == nil {
-			account.CNCookieEnc = enc
-			_, _ = m.db.UpdateAccount(account)
+			_ = m.db.UpdateAccountCookieEnc(account.ID, enc)
 		}
 	}
 	if len(result.DeviceUpdates) > 0 {
@@ -183,8 +182,7 @@ func (m *Manager) execute(runID int64) {
 			device[key] = value
 		}
 		if encoded, err := json.Marshal(device); err == nil {
-			account.DeviceJSON = string(encoded)
-			_, _ = m.db.UpdateAccount(account)
+			_ = m.db.UpdateAccountDeviceJSON(account.ID, string(encoded))
 		}
 	}
 	if result.DeviceUpdateError != "" {
@@ -204,7 +202,7 @@ func (m *Manager) execute(runID int64) {
 	if _, ok := summary["impl"]; !ok {
 		summary["impl"] = signin.ImplBuiltin
 	}
-	if networkSummary := networkPlan.summary(); len(networkSummary) > 0 {
+	if networkSummary := networkPlan.summary(standardNetworkSnapshotScopes(account, task, cookie, stoken)); len(networkSummary) > 0 {
 		summary["network"] = networkSummary
 	}
 	issueKeys := IssueKeysForTasks(result.Tasks)

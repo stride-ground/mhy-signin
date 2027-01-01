@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/stride-ground/mhy-signin/internal/auth"
 	"github.com/stride-ground/mhy-signin/internal/config"
@@ -28,6 +29,7 @@ type Server struct {
 	agentCaps        []agentCapability
 	recoveryLimiter  *recoveryRateLimiter
 	proxyTestLimiter *recoveryRateLimiter
+	qrStatusLocks    [64]sync.Mutex
 }
 
 func NewServer(cfg config.Config, db *store.DB, box *sec.SecretBox, authm *auth.Manager, rm *runner.Manager, sc *sched.Scheduler) *Server {

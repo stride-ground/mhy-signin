@@ -122,7 +122,7 @@ func TestNetworkPlanSummaryDoesNotLeakProxyEndpointOrCredentials(t *testing.T) {
 	}
 	plan := manager.buildAccountNetworkPlan(account.ID, networkTaskConfig(true, false))
 	defer plan.cleanup()
-	encoded, err := json.Marshal(plan.summary())
+	encoded, err := json.Marshal(plan.summary(map[string]bool{netproxy.KindSessionPrep: true, signin.ModuleKindBBS: true, signin.ModuleKindGameCN: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +134,215 @@ func TestNetworkPlanSummaryDoesNotLeakProxyEndpointOrCredentials(t *testing.T) {
 		if strings.Contains(text, forbidden) {
 			t.Fatalf("summary leaked %q: %s", forbidden, text)
 		}
+	}
+}
+
+func clearProxyEnvForTest(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
+		t.Setenv(key, "")
+	}
+}
+
+func TestNetworkSummaryEgressSnapshotAndRunMetadata(t *testing.T) {
+	clearProxyEnvForTest(t)
+	t.Setenv("ALL_PROXY", "http://all-proxy-should-not-count.invalid")
+	t.Setenv("NO_PROXY", "localhost")
+	db := networkTestDB(t)
+	box := networkTestBox(t)
+	manager := &Manager{db: db, box: box}
+	account, err := db.CreateAccount(store.Account{DisplayName: "snapshot", Enabled: true, MID: "mid-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := db.CreateProxy(store.Proxy{Name: "snapshot-proxy", Scheme: "http", Host: "snapshot-proxy.example.invalid", Port: 8080, Enabled: true, EgressGroupLabel: "出口A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpsertAccountProxyAssignment(store.AccountProxyAssignment{AccountID: account.ID, Kind: netproxy.KindBBS, Mode: netproxy.ModeProxy, ProxyID: proxy.ID, FailurePolicy: netproxy.PolicyFailClosed}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpsertAccountProxyAssignment(store.AccountProxyAssignment{AccountID: account.ID, Kind: netproxy.KindGameCN, Mode: netproxy.ModeDirect, FailurePolicy: netproxy.PolicyFallbackDirect}); err != nil {
+		t.Fatal(err)
+	}
+
+	plan := manager.buildAccountNetworkPlan(account.ID, networkTaskConfig(true, true))
+	defer plan.cleanup()
+	executed := map[string]bool{netproxy.KindSessionPrep: true, signin.ModuleKindBBS: true, signin.ModuleKindGameCN: true}
+	summary := plan.summary(executed)
+	bbs := summary[signin.ModuleKindBBS].(map[string]any)
+	session := summary[netproxy.KindSessionPrep].(map[string]any)
+	game := summary[signin.ModuleKindGameCN].(map[string]any)
+	if bbs["egress_group_type"] != "proxy" || session["egress_group_type"] != "proxy" {
+		t.Fatalf("proxy scope group types missing: %#v", summary)
+	}
+	if bbs["egress_group_key"] == "" || bbs["egress_group_key"] != session["egress_group_key"] {
+		t.Fatalf("derived session_prep should share bbs proxy group: bbs=%#v session=%#v", bbs, session)
+	}
+	if game["egress_group_type"] != "direct" || game["egress_group_key"] != "direct" {
+		t.Fatalf("direct fixed group missing: %#v", game)
+	}
+	run := summary["run"].(map[string]any)
+	if run["mixed_egress_other_module"] != true || run["fallback_used"] != false || run["explicit_session_prep"] != false {
+		t.Fatalf("run metadata mismatch: %#v", run)
+	}
+	if run["env_proxy_set"] != false {
+		t.Fatalf("ALL_PROXY/NO_PROXY must not count as env proxy: %#v", run)
+	}
+	encoded, _ := json.Marshal(summary)
+	for _, forbidden := range []string{"出口A", "snapshot-proxy.example.invalid", "8080"} {
+		if strings.Contains(string(encoded), forbidden) {
+			t.Fatalf("network snapshot leaked %q: %s", forbidden, encoded)
+		}
+	}
+
+	t.Setenv("http_proxy", "http://lower-proxy-example.invalid")
+	if !envProxySet() {
+		t.Fatal("lowercase http_proxy presence should be detected")
+	}
+}
+
+func TestNetworkSummaryScopeNoneLeavesGroupFieldsEmpty(t *testing.T) {
+	clearProxyEnvForTest(t)
+	db := networkTestDB(t)
+	box := networkTestBox(t)
+	manager := &Manager{db: db, box: box}
+	account, err := db.CreateAccount(store.Account{DisplayName: "scope-none", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := manager.buildAccountNetworkPlan(account.ID, networkTaskConfig(false, false))
+	defer plan.cleanup()
+	summary := plan.summary(map[string]bool{netproxy.KindSessionPrep: true})
+	session := summary[netproxy.KindSessionPrep].(map[string]any)
+	if _, exists := session["egress_group_key"]; exists {
+		t.Fatalf("scope=none session_prep must not carry a group key: %#v", session)
+	}
+	run := summary["run"].(map[string]any)
+	if run["mixed_egress_other_module"] != false {
+		t.Fatalf("scope=none mixed flag must stay false: %#v", run)
+	}
+}
+
+func TestNetworkRunSummaryFallbackAggregationAndFirstFallbackSemantics(t *testing.T) {
+	clearProxyEnvForTest(t)
+	runtime := func(fallback bool) netproxy.Runtime {
+		return netproxy.Runtime{Mode: netproxy.ModeProxy, FailurePolicy: netproxy.PolicyFallbackDirect, FallbackUsed: func() bool { return fallback }}
+	}
+	plan := &accountNetworkPlan{entries: map[string]networkRuntimeEntry{
+		netproxy.KindSessionPrep: {runtime: runtime(false), source: "derived", groupType: "proxy", groupKey: "label:g1"},
+		signin.ModuleKindBBS:     {runtime: runtime(true), source: "explicit", groupType: "proxy", groupKey: "label:g1"},
+		signin.ModuleKindGameCN:  {runtime: runtime(false), source: "explicit", groupType: "proxy", groupKey: "label:g1"},
+	}}
+	executed := map[string]bool{netproxy.KindSessionPrep: true, signin.ModuleKindBBS: true, signin.ModuleKindGameCN: true}
+	run := plan.runSummary(executed)
+	if run["fallback_used"] != true {
+		t.Fatalf("first module fallback should aggregate to run fallback: %#v", run)
+	}
+	if run["mixed_egress_other_module"] != false {
+		t.Fatalf("first module fallback alone must not set mixed egress: %#v", run)
+	}
+
+	session := plan.entries[netproxy.KindSessionPrep]
+	session.runtime = runtime(true)
+	plan.entries[netproxy.KindSessionPrep] = session
+	run = plan.runSummary(executed)
+	if run["mixed_egress_other_module"] != true {
+		t.Fatalf("other scope fallback to direct should differ from proxy baseline: %#v", run)
+	}
+}
+
+func TestNetworkSummaryInvalidProxyKeepsIntentGroupKey(t *testing.T) {
+	clearProxyEnvForTest(t)
+	db := networkTestDB(t)
+	box := networkTestBox(t)
+	manager := &Manager{db: db, box: box}
+	account, err := db.CreateAccount(store.Account{DisplayName: "invalid-intent", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := db.CreateProxy(store.Proxy{Name: "invalid-intent-proxy", Scheme: "http", Host: "invalid-intent.example.invalid", Port: 8080, Enabled: false, EgressGroupLabel: "无效意图组"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpsertAccountProxyAssignment(store.AccountProxyAssignment{AccountID: account.ID, Kind: netproxy.KindBBS, Mode: netproxy.ModeProxy, ProxyID: proxy.ID, FailurePolicy: netproxy.PolicyFailClosed}); err != nil {
+		t.Fatal(err)
+	}
+	plan := manager.buildAccountNetworkPlan(account.ID, networkTaskConfig(true, false))
+	defer plan.cleanup()
+	summary := plan.summary(map[string]bool{signin.ModuleKindBBS: true})
+	bbs := summary[signin.ModuleKindBBS].(map[string]any)
+	if bbs["status"] != "invalid" || bbs["egress_group_type"] != "proxy" || bbs["egress_group_key"] == "" {
+		t.Fatalf("invalid proxy should retain intent group key: %#v", bbs)
+	}
+	encoded, _ := json.Marshal(summary)
+	if strings.Contains(string(encoded), "无效意图组") || strings.Contains(string(encoded), "invalid-intent.example.invalid") {
+		t.Fatalf("invalid intent snapshot leaked raw label or endpoint: %s", encoded)
+	}
+
+	if _, err := db.Exec("PRAGMA foreign_keys=OFF"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DELETE FROM proxies WHERE id=?", proxy.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("PRAGMA foreign_keys=ON"); err != nil {
+		t.Fatal(err)
+	}
+	plan = manager.buildAccountNetworkPlan(account.ID, networkTaskConfig(true, false))
+	defer plan.cleanup()
+	summary = plan.summary(map[string]bool{signin.ModuleKindBBS: true})
+	bbs = summary[signin.ModuleKindBBS].(map[string]any)
+	if _, exists := bbs["egress_group_key"]; exists {
+		t.Fatalf("deleted proxy cannot derive a group key: %#v", bbs)
+	}
+}
+
+func TestCaptchaRecoverySnapshotDoesNotCountUnexecutedGame(t *testing.T) {
+	clearProxyEnvForTest(t)
+	db := networkTestDB(t)
+	box := networkTestBox(t)
+	manager := &Manager{db: db, box: box}
+	account, err := db.CreateAccount(store.Account{DisplayName: "recovery-snapshot", Enabled: true, MID: "mid-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := db.CreateProxy(store.Proxy{Name: "recovery-proxy", Scheme: "http", Host: "recovery-proxy.example.invalid", Port: 8080, Enabled: true, EgressGroupLabel: "恢复出口"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpsertAccountProxyAssignment(store.AccountProxyAssignment{AccountID: account.ID, Kind: netproxy.KindBBS, Mode: netproxy.ModeProxy, ProxyID: proxy.ID, FailurePolicy: netproxy.PolicyFailClosed}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpsertAccountProxyAssignment(store.AccountProxyAssignment{AccountID: account.ID, Kind: netproxy.KindGameCN, Mode: netproxy.ModeDirect, FailurePolicy: netproxy.PolicyFallbackDirect}); err != nil {
+		t.Fatal(err)
+	}
+	plan := manager.buildAccountNetworkPlan(account.ID, networkTaskConfig(true, true))
+	defer plan.cleanup()
+	executed := recoveryNetworkSnapshotScopes(account, "cookie", "stoken")
+	summary := plan.summary(executed)
+	game := summary[signin.ModuleKindGameCN].(map[string]any)
+	if _, exists := game["egress_group_key"]; exists {
+		t.Fatalf("unexecuted game.cn must not carry a runtime group key: %#v", game)
+	}
+	run := summary["run"].(map[string]any)
+	if run["mixed_egress_other_module"] != false {
+		t.Fatalf("captcha recovery must not be marked mixed by unexecuted game.cn: %#v", run)
+	}
+}
+
+func TestRecoverySnapshotScopesExcludeGameAndMissingCredentials(t *testing.T) {
+	account := store.Account{Enabled: true, MID: "mid-1"}
+	scopes := recoveryNetworkSnapshotScopes(account, "cookie", "stoken")
+	if !scopes[netproxy.KindSessionPrep] || !scopes[signin.ModuleKindBBS] || scopes[signin.ModuleKindGameCN] {
+		t.Fatalf("recovery scopes=%#v", scopes)
+	}
+	if got := recoveryNetworkSnapshotScopes(account, "", "stoken"); len(got) != 0 {
+		t.Fatalf("missing cookie must produce no recovery scopes: %#v", got)
+	}
+	standardWithoutSToken := standardNetworkSnapshotScopes(account, networkTaskConfig(true, true), "cookie", "")
+	if standardWithoutSToken[netproxy.KindSessionPrep] || !standardWithoutSToken[signin.ModuleKindBBS] || !standardWithoutSToken[signin.ModuleKindGameCN] {
+		t.Fatalf("missing stoken should exclude only session_prep: %#v", standardWithoutSToken)
 	}
 }
 
@@ -212,5 +421,45 @@ func TestManualRunInvalidProxyDoesNotPerformNetworkRequests(t *testing.T) {
 		if strings.Contains(finished.SummaryJSON, forbidden) || strings.Contains(finished.ErrorMessageSafe, forbidden) {
 			t.Fatalf("persisted run leaked %q summary=%s message=%s", forbidden, finished.SummaryJSON, finished.ErrorMessageSafe)
 		}
+	}
+}
+
+func TestDisabledAccountRunFailsBeforeAnyNetworkRequest(t *testing.T) {
+	db := networkTestDB(t)
+	box := networkTestBox(t)
+	manager := NewManager(db, box, "Asia/Shanghai", "")
+	defer manager.Close()
+	manager.newClient = func() *signin.Client {
+		return &signin.Client{HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			t.Errorf("unexpected network request for disabled account: %s", req.URL.String())
+			return fakeJSONResponse(`{"retcode":0,"message":"OK","data":{}}`), nil
+		})}, RandSleep: false}
+	}
+
+	cookie := "ltuid=1; cookie_token=disabled-zero-flow-secret;"
+	enc, err := box.EncryptSecret(cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskConfig, _ := json.Marshal(networkTaskConfig(true, true))
+	account, err := db.CreateAccount(store.Account{DisplayName: "disabled-zero-flow", Enabled: false, CNCookieEnc: enc, DeviceJSON: "{}", TaskConfigJSON: string(taskConfig)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.CreateRun(account.ID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.execute(run.ID)
+
+	finished, err := db.GetRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished.Status != "failed" || finished.ErrorType != "failure" {
+		t.Fatalf("disabled account zero-flow terminal mismatch: %#v", finished)
+	}
+	if strings.Contains(finished.SummaryJSON, "disabled-zero-flow-secret") || strings.Contains(finished.ErrorMessageSafe, "disabled-zero-flow-secret") {
+		t.Fatalf("disabled zero-flow run leaked cookie material: %#v", finished)
 	}
 }

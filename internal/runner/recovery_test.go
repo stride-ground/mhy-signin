@@ -115,6 +115,17 @@ func waitFor(t *testing.T, timeout time.Duration, cond func() bool, what string)
 	t.Fatalf("timeout waiting for %s", what)
 }
 
+func waitForRecovery(t *testing.T, db *store.DB, recoveryID int64, cond func(store.CaptchaRecovery) bool, what string) store.CaptchaRecovery {
+	t.Helper()
+	var current store.CaptchaRecovery
+	waitFor(t, 3*time.Second, func() bool {
+		var err error
+		current, err = db.GetCaptchaRecovery(recoveryID)
+		return err == nil && cond(current)
+	}, what)
+	return current
+}
+
 // TestRecoveryEndToEnd 是 CR-0003 的王冠集成测试：
 // captcha 通知事件 → 恢复创建 → 发送时链接替换 → 兑换 → 阶段一执行 →
 // 挑战下发 → 用户提交 → 阶段二执行 → write_confirmed 成功。
@@ -128,13 +139,15 @@ func TestRecoveryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 3*time.Second, func() bool {
-		run, err := db.GetRun(runID)
-		return err == nil && run.FinishedAt != ""
-	}, "origin run to finish")
-
 	var eventID, recoveryID int64
 	var body string
+	waitFor(t, 3*time.Second, func() bool {
+		if err := db.QueryRow("SELECT id, body FROM notification_events ORDER BY id DESC LIMIT 1").Scan(&eventID, &body); err != nil {
+			return false
+		}
+		return db.QueryRow("SELECT id FROM captcha_recoveries WHERE account_id=?", account.ID).Scan(&recoveryID) == nil
+	}, "captcha notification and recovery row")
+
 	err = db.QueryRow("SELECT id, body FROM notification_events ORDER BY id DESC LIMIT 1").Scan(&eventID, &body)
 	if err != nil {
 		t.Fatalf("notification event missing: %v", err)
@@ -150,7 +163,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec.State != recovery.StateIssued || rec.NotificationEventID != eventID {
+	if rec.State != recovery.StateIssued || rec.NotificationEventID != eventID || rec.OriginRunID != runID {
 		t.Fatalf("unexpected recovery state: %#v", rec)
 	}
 	if rec.BootstrapTokenHash != "" {
@@ -218,13 +231,14 @@ func TestRecoveryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 3*time.Second, func() bool {
-		run, err := db.GetRun(phase1Run)
-		return err == nil && run.FinishedAt != ""
-	}, "phase1 run to finish")
-	rec, _ = db.GetCaptchaRecovery(recoveryID)
+	rec = waitForRecovery(t, db, recoveryID, func(current store.CaptchaRecovery) bool {
+		return current.ExecState == recovery.ExecAwaitingUser
+	}, "phase1 recovery state")
 	if rec.ExecState != recovery.ExecAwaitingUser {
 		t.Fatalf("exec_state=%q after phase1", rec.ExecState)
+	}
+	if rec.Phase1RunID != phase1Run {
+		t.Fatalf("phase1 run link=%d, want %d", rec.Phase1RunID, phase1Run)
 	}
 	challenge, err := recovery.ParseChallenge(rec.ChallengePayload)
 	if err != nil || challenge.Challenge != "challenge-e2e" || challenge.GT != "gt-e2e" {
@@ -250,12 +264,9 @@ func TestRecoveryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 3*time.Second, func() bool {
-		run, err := db.GetRun(phase2Run)
-		return err == nil && run.FinishedAt != ""
-	}, "phase2 run to finish")
-
-	rec, _ = db.GetCaptchaRecovery(recoveryID)
+	rec = waitForRecovery(t, db, recoveryID, func(current store.CaptchaRecovery) bool {
+		return current.State == recovery.StateSuccess
+	}, "phase2 recovery success")
 	if rec.State != recovery.StateSuccess {
 		t.Fatalf("state=%q detail=%q", rec.State, rec.ResultDetailSafe)
 	}
@@ -301,13 +312,14 @@ func TestRecoveryVerifyRejectedReturnsToAwaitingUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 3*time.Second, func() bool {
-		run, err := db.GetRun(phase1Run)
-		return err == nil && run.FinishedAt != ""
-	}, "phase1 finish")
-	rec, _ = db.GetCaptchaRecovery(rec.ID)
+	rec = waitForRecovery(t, db, rec.ID, func(current store.CaptchaRecovery) bool {
+		return current.ExecState == recovery.ExecAwaitingUser
+	}, "phase1 challenge state")
 	if rec.ExecState != recovery.ExecAwaitingUser {
 		t.Fatalf("exec_state=%q", rec.ExecState)
+	}
+	if rec.Phase1RunID != phase1Run {
+		t.Fatalf("phase1 run link=%d, want %d", rec.Phase1RunID, phase1Run)
 	}
 
 	resolution := recovery.ResolutionPayload{
@@ -322,17 +334,17 @@ func TestRecoveryVerifyRejectedReturnsToAwaitingUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 3*time.Second, func() bool {
-		run, err := db.GetRun(phase2Run)
-		return err == nil && run.FinishedAt != ""
-	}, "phase2 finish")
-
-	rec, _ = db.GetCaptchaRecovery(rec.ID)
+	rec = waitForRecovery(t, db, rec.ID, func(current store.CaptchaRecovery) bool {
+		return !recovery.Terminal(current.State) && current.ExecState == recovery.ExecAwaitingUser
+	}, "phase2 rejection recovery state")
 	if recovery.Terminal(rec.State) {
 		t.Fatalf("verify rejection must not be terminal: state=%q", rec.State)
 	}
 	if rec.ExecState != recovery.ExecAwaitingUser {
 		t.Fatalf("exec_state=%q after rejection", rec.ExecState)
+	}
+	if rec.Phase2RunID != phase2Run {
+		t.Fatalf("phase2 run link=%d, want %d", rec.Phase2RunID, phase2Run)
 	}
 	if rec.ChallengePayload != "" {
 		t.Fatal("consumed challenge must be cleared after rejection")
@@ -364,13 +376,14 @@ func TestRecoveryCredentialExpiredIsTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 3*time.Second, func() bool {
-		run, err := db.GetRun(phase1Run)
-		return err == nil && run.FinishedAt != ""
-	}, "phase1 finish")
-	rec, _ = db.GetCaptchaRecovery(rec.ID)
+	rec = waitForRecovery(t, db, rec.ID, func(current store.CaptchaRecovery) bool {
+		return current.State == recovery.StateFailed
+	}, "credential-expired recovery terminal state")
 	if rec.State != recovery.StateFailed {
 		t.Fatalf("state=%q", rec.State)
+	}
+	if rec.Phase1RunID != phase1Run {
+		t.Fatalf("phase1 run link=%d, want %d", rec.Phase1RunID, phase1Run)
 	}
 	if rec.ResultDetailSafe == "" {
 		t.Fatal("terminal failure should carry user-facing detail")
@@ -487,13 +500,14 @@ func TestDirectSuccessSkipsChallengeCreation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 3*time.Second, func() bool {
-		run, err := db.GetRun(phase1Run)
-		return err == nil && run.FinishedAt != ""
-	}, "phase1 finish")
-	rec, _ = db.GetCaptchaRecovery(rec.ID)
+	rec = waitForRecovery(t, db, rec.ID, func(current store.CaptchaRecovery) bool {
+		return current.State == recovery.StateSuccess
+	}, "direct-success recovery terminal state")
 	if rec.State != recovery.StateSuccess {
 		t.Fatalf("state=%q", rec.State)
+	}
+	if rec.Phase1RunID != phase1Run {
+		t.Fatalf("phase1 run link=%d, want %d", rec.Phase1RunID, phase1Run)
 	}
 	if rec.ResultStatus != recovery.ResultWriteConfirmed {
 		t.Fatalf("result_status=%q", rec.ResultStatus)

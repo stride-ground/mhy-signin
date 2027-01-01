@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>管理员设置 - 米游社签到管理</title>
-  <link rel="stylesheet" href="/static/styles.css?v=proxy-ip-1">
+  <link rel="stylesheet" href="/static/styles.css?v=egress-exp-6">
 </head>
 <body>
   <main class="shell">
@@ -42,9 +42,11 @@
           <a href="#adminNotificationsCard">通知设置</a>
           <a href="#adminUsersCard">登录用户</a>
           <a href="#adminProxiesCard">代理池</a>
+          <a href="#bulkProxyAssignmentsCard">批量出口配置</a>
           <a href="#adminPluginsCard">签到插件</a>
           <a href="#adminLogTokensCard">日志令牌</a>
           <a href="#adminAnnouncementsCard">agent 公告</a>
+          <a href="#schedulerExperimentCard">调度实验</a>
           <a href="#adminSchedulerCard">调度状态</a>
           <a href="#adminAuditCard">行为审计</a>
           <a href="#adminNotificationEventsCard">通知记录</a>
@@ -153,11 +155,14 @@
             <h2>代理池管理</h2>
             <button type="button" id="refreshProxies" class="secondary">刷新</button>
           </div>
-          <p class="muted">代理池由管理员统一维护；普通用户只能按账号为米游社社区签到和国服游戏签到选择已有代理。代理密码加密保存，列表和审计不会回显密码。测试只检查通过代理访问米游社/米哈游只读接口的连通性，不验证任何账号凭据有效性。</p>
+          <p class="muted">代理池由管理员统一维护；普通用户只能按账号为米游社社区签到和国服游戏签到选择已有代理。代理密码加密保存，列表和审计不会回显密码。测试只检查通过代理访问米游社/米哈游只读接口的连通性，不验证任何账号凭据有效性。仍被账号引用的代理不能停用或删除，请先在批量账号出口配置中调整绑定。</p>
           <form id="proxyForm" class="grid three compact">
             <input type="hidden" id="proxyId">
             <label>显示名
               <input id="proxyName" required maxlength="80" placeholder="例如：家庭宽带出口">
+            </label>
+            <label>出口组标签（可选）
+              <input id="proxyEgressGroupLabel" maxlength="80" placeholder="已知同出口代理填同一标签">
             </label>
             <label>协议
               <select id="proxyScheme">
@@ -193,6 +198,8 @@
                 <tr>
                   <th>显示名</th>
                   <th>端点</th>
+                  <th>出口组标签</th>
+                  <th>绑定</th>
                   <th>认证</th>
                   <th>状态</th>
                   <th>最近测试</th>
@@ -202,6 +209,79 @@
               <tbody id="proxyRows"></tbody>
             </table>
           </div>
+        </section>
+
+        <section class="card" id="bulkProxyAssignmentsCard">
+          <div class="section-title">
+            <h2>批量账号出口配置</h2>
+            <button type="button" id="refreshBulkProxyAssignments" class="secondary">刷新</button>
+          </div>
+          <p class="muted">一次最多配置 50 个账号；所有校验通过后整批写入，任一项失败就整批回滚。session_prep 不开放独立配置，继续跟随首个启用模块。实验开启时，批量结果仍受每组 9 个启用账号上限约束。</p>
+          <div class="actions">
+            <button type="button" id="selectVisibleBulkAccounts" class="secondary">全选当前筛选可见行</button>
+            <button type="button" id="clearVisibleBulkAccounts" class="secondary">清空当前筛选可见行</button>
+            <label class="checkline"><input id="bulkOnlyEnabled" type="checkbox"> 只看启用账号</label>
+            <label>按展示名搜索
+              <input id="bulkAccountSearch" placeholder="输入账号名片段">
+            </label>
+          </div>
+          <p class="muted" id="bulkSelectionMeta">已选择 0 个账号；全选/清空只作用于当前筛选可见行。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>选择</th><th>展示名</th><th>启用</th><th>首个启用模块</th><th>effective egress group</th><th>BBS 出口</th><th>game.cn 出口</th><th>配置异常</th></tr></thead>
+              <tbody id="bulkAssignmentRows"></tbody>
+            </table>
+          </div>
+          <form id="bulkProxyAssignmentForm" class="compact">
+            <div class="grid two compact">
+              <fieldset>
+                <legend>米游社社区签到（bbs）</legend>
+                <label class="checkline"><input id="bulkBbsApply" type="checkbox"> 应用到 bbs</label>
+                <label>出口模式
+                  <select id="bulkBbsMode">
+                    <option value="system">system（跟随环境）</option>
+                    <option value="direct">direct（严格直连）</option>
+                    <option value="proxy">proxy（显式代理）</option>
+                  </select>
+                </label>
+                <label>代理
+                  <select id="bulkBbsProxy"></select>
+                </label>
+                <label>failure policy（显式代理必选）
+                  <select id="bulkBbsFailurePolicy">
+                    <option value="">请选择，不默认降级</option>
+                    <option value="fail_closed">fail_closed：代理失败则停止</option>
+                    <option value="fallback_direct">fallback_direct：失败回退严格直连</option>
+                  </select>
+                </label>
+              </fieldset>
+              <fieldset>
+                <legend>国服游戏签到（game.cn）</legend>
+                <label class="checkline"><input id="bulkGameApply" type="checkbox"> 应用到 game.cn</label>
+                <label>出口模式
+                  <select id="bulkGameMode">
+                    <option value="system">system（跟随环境）</option>
+                    <option value="direct">direct（严格直连）</option>
+                    <option value="proxy">proxy（显式代理）</option>
+                  </select>
+                </label>
+                <label>代理
+                  <select id="bulkGameProxy"></select>
+                </label>
+                <label>failure policy（显式代理必选）
+                  <select id="bulkGameFailurePolicy">
+                    <option value="">请选择，不默认降级</option>
+                    <option value="fail_closed">fail_closed：代理失败则停止</option>
+                    <option value="fallback_direct">fallback_direct：失败回退严格直连</option>
+                  </select>
+                </label>
+              </fieldset>
+            </div>
+            <div class="guidance-box">提交前会二次确认账号数与模块范围。若目标 failure_policy 是 fallback_direct，而选中账号当前为 fail_closed，会显著提示降级风险；当天已开始的调度日期保持冻结，通常次日生效。</div>
+            <div class="actions">
+              <button type="submit">批量应用出口配置</button>
+            </div>
+          </form>
         </section>
 
         <section class="card" id="adminPluginsCard">
@@ -258,7 +338,7 @@
             <h2>日志访问令牌</h2>
             <button type="button" id="refreshLogTokens" class="secondary">刷新</button>
           </div>
-          <p class="muted">为运维 agent 签发短期只读日志令牌。令牌明文只在创建后显示一次，服务端只保存哈希；请通过 HTTPS 以 <code>Authorization: Bearer</code> 使用，不要写入 URL、日志或公开 issue。</p>
+          <p class="muted">为运维 agent 签发短期只读日志令牌。令牌明文只在创建后显示一次，服务端只保存哈希；请通过 HTTPS 以 <code>Authorization: Bearer</code> 使用，不要写入 URL、日志或公开 issue。若用于完整导出，翻页型采集每次请求都会消耗一次使用次数：请按预计页数预留次数，或选择有效期内不限次数；一次性令牌不适合多页导出。</p>
           <form id="logTokenForm" class="grid three compact">
             <label>用途/备注
               <input id="logTokenName" required maxlength="80" placeholder="例如：排查 12 月签到失败">
@@ -359,6 +439,32 @@
           </div>
         </section>
 
+        <section class="card" id="schedulerExperimentCard">
+          <div class="section-title">
+            <h2>同出口长间隔调度实验</h2>
+            <button type="button" id="refreshSchedulerExperiment" class="secondary">刷新</button>
+          </div>
+          <p class="muted">实验默认关闭。开启后，同一出口组内启用账号的首波签到从 04:15 起按 60-90 分钟间隔拉开，并叠加 20-39 秒微扰；每组最多 9 个启用账号。04:30-06:00 legacy 分钟格、06:30-08:30 重试窗口和通知节拍不变。</p>
+          <div class="guidance-box">这是实验变量，不承诺降低验证码或风控；system/direct/代理出口组是根据配置与管理员标签推导的分组，不是探测到的真实出口 IP。超出重试窗口的晚间实验节点没有自动重试。</div>
+          <form id="schedulerExperimentForm" class="compact">
+            <label class="checkline"><input id="egressExperimentEnabled" type="checkbox"> 开启同出口长间隔调度实验</label>
+            <div class="actions">
+              <button type="submit">保存实验开关</button>
+            </div>
+          </form>
+          <div id="schedulerExperimentStatus" class="badges"></div>
+          <div id="schedulerExperimentWarnings"></div>
+          <h3>分组预览</h3>
+          <p class="muted">标签只用于管理员合并已知同出口代理；group key 是加盐摘要，不包含标签或 endpoint 原文。scope=none 账号仍按 legacy 分钟格排程，不占 9 人容量。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>类型</th><th>标签</th><th>group key</th><th>人数</th><th>账号</th><th>状态</th></tr></thead>
+              <tbody id="egressGroupRows"></tbody>
+            </table>
+          </div>
+          <p class="muted" id="schedulerExperimentLastChange">尚无实验开关变更记录。</p>
+        </section>
+
         <section class="card" id="adminSchedulerCard">
           <div class="section-title">
             <h2>自动调度状态</h2>
@@ -369,7 +475,7 @@
           <div id="schedulerSummary" class="badges"></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>波次</th><th>账号</th><th>计划时间（UTC+8）</th><th>状态</th><th>结果</th></tr></thead>
+              <thead><tr><th>波次</th><th>账号</th><th>计划时间（UTC+8）</th><th>模式</th><th>出口组/序号</th><th>间隔/微扰</th><th>状态</th><th>结果</th></tr></thead>
               <tbody id="schedulerRows"></tbody>
             </table>
           </div>
@@ -466,6 +572,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </main>
-  <script src="/static/app.js?v=proxy-ip-1" defer></script>
+  <script src="/static/app.js?v=egress-exp-6" defer></script>
 </body>
 </html>

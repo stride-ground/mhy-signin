@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/stride-ground/mhy-signin/internal/runner"
-	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
 )
 
@@ -84,13 +83,17 @@ func JitterSeconds(day, wave string, accountID int64) int {
 }
 
 type Scheduler struct {
-	db        *store.DB
-	runner    *runner.Manager
-	tz        *time.Location
-	stop      chan struct{}
-	mu        sync.Mutex
-	running   bool
-	lastError string
+	db            *store.DB
+	runner        *runner.Manager
+	startRun      func(accountID int64, trigger string) (int64, error)
+	tz            *time.Location
+	stop          chan struct{}
+	mu            sync.Mutex
+	planMu        sync.Mutex
+	running       bool
+	lastError     string
+	launchBackoff map[int64]time.Time
+	cleanupOnce   sync.Once
 }
 
 func New(db *store.DB, r *runner.Manager, tzName string) *Scheduler {
@@ -98,7 +101,9 @@ func New(db *store.DB, r *runner.Manager, tzName string) *Scheduler {
 	if err != nil {
 		loc = time.FixedZone("CST", 8*3600)
 	}
-	return &Scheduler{db: db, runner: r, tz: loc, stop: make(chan struct{})}
+	s := &Scheduler{db: db, runner: r, tz: loc, stop: make(chan struct{}), launchBackoff: map[int64]time.Time{}}
+	s.startRun = r.Start
+	return s
 }
 
 func (s *Scheduler) Start() {
@@ -107,6 +112,11 @@ func (s *Scheduler) Start() {
 		s.mu.Unlock()
 		return
 	}
+	s.mu.Unlock()
+	s.cleanupOnce.Do(func() {
+		s.cleanupInterruptedRunsAtStartup(time.Now())
+	})
+	s.mu.Lock()
 	s.running = true
 	s.mu.Unlock()
 	go s.loop()
@@ -178,6 +188,19 @@ func utcString(t time.Time) string {
 	return t.UTC().Format("2006-01-02T15:04:05.999999+00:00")
 }
 
+func parseStoreTime(value string) (time.Time, error) {
+	return time.Parse("2006-01-02T15:04:05.999999+00:00", value)
+}
+
+func (s *Scheduler) setLastError(err error) {
+	if err == nil {
+		return
+	}
+	s.mu.Lock()
+	s.lastError = err.Error()
+	s.mu.Unlock()
+}
+
 func (s *Scheduler) RunOnce() { s.RunOnceAt(time.Now()) }
 
 func (s *Scheduler) RunOnceAt(now time.Time) {
@@ -197,177 +220,42 @@ func (s *Scheduler) RunOnceAt(now time.Time) {
 	if planDate == today {
 		earliest = earliestSlotIndex(now, today, FirstStart, FirstEnd, s.tz)
 	}
-	if err := s.ensureFirstWavePlan(planDate, earliest); err != nil {
+	reconcileHadError := s.reconcileFinishedJobs(now)
+	if err := s.ensureFirstWavePlanAt(planDate, now, earliest); err != nil {
 		s.mu.Lock()
 		s.lastError = err.Error()
 		s.mu.Unlock()
 		return
 	}
-	s.launchDueJobs(now)
-	s.reconcileFinishedJobs(now)
+	launchHadError := s.launchDueJobs(now)
 	s.runner.ProcessDueNotifications(1)
-	s.mu.Lock()
-	s.lastError = ""
-	s.mu.Unlock()
-}
-
-func (s *Scheduler) ensureFirstWavePlan(day string, earliest int) error {
-	accounts, err := s.db.ListAccounts(true)
-	if err != nil {
-		return err
-	}
-	if len(accounts) == 0 {
-		return nil
-	}
-	jobs, err := s.db.ListScheduleJobs(day, 300)
-	if err != nil {
-		return err
-	}
-	existing := map[int64]bool{}
-	occupied := map[int]bool{}
-	for _, job := range jobs {
-		if job.Wave != "first" {
-			continue
-		}
-		existing[job.AccountID] = true
-		if job.SlotValid {
-			occupied[job.SlotIndex] = true
-		}
-	}
-	missing := []int64{}
-	for _, account := range accounts {
-		if !existing[account.ID] {
-			missing = append(missing, account.ID)
-		}
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	assignments, overflow := AssignMinuteSlots(missing, FirstEnd-FirstStart, day+"|first", earliest, occupied)
-	for accountID, slot := range assignments {
-		_, _, err := s.db.InsertScheduleJob(store.ScheduleJob{JobDate: day, Wave: "first", AccountID: accountID, SlotIndex: slot, SlotValid: true, ScheduledAt: scheduledUTC(day, "first", FirstStart, int64(slot), accountID, s.tz), Status: "pending"})
-		if err != nil {
-			return err
-		}
-	}
-	for _, accountID := range overflow {
-		_, _, err := s.db.InsertScheduleJob(store.ScheduleJob{JobDate: day, Wave: "first", AccountID: accountID, SlotIndex: 0, ScheduledAt: utcString(windowEndUTC(day, FirstEnd, s.tz)), Status: "skipped", ResultErrorType: "slot_exhausted"})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *Scheduler) launchDueJobs(now time.Time) {
-	jobs, err := s.db.DueScheduleJobs(utcString(now), 5)
-	if err != nil {
+	if !launchHadError && !reconcileHadError {
 		s.mu.Lock()
-		s.lastError = err.Error()
+		s.lastError = ""
 		s.mu.Unlock()
-		return
 	}
-	for _, job := range jobs {
-		account, err := s.db.GetAccount(job.AccountID)
-		if err != nil || !account.Enabled {
-			_ = s.db.UpdateScheduleJobStatus(job.ID, "skipped", 0, "", "account_disabled")
-			continue
-		}
-		trigger := "schedule"
-		if job.Wave == "retry" {
-			trigger = "retry"
-		}
-		runID, err := s.runner.Start(job.AccountID, trigger)
-		if err != nil {
-			s.mu.Lock()
-			s.lastError = err.Error()
-			s.mu.Unlock()
-			continue
-		}
-		_ = s.db.UpdateScheduleJobStatus(job.ID, "queued", runID, "", "")
-	}
+}
+
+func (s *Scheduler) ensureFirstWavePlanAt(day string, now time.Time, earliest int) error {
+	s.planMu.Lock()
+	defer s.planMu.Unlock()
+	_, err := s.replanDayLocked(day, now, earliest, nil, true)
+	return err
 }
 
 func isRetryable(status, errorType string) bool {
 	return (status == "failed" || status == "partial") && errorType != "credential_expired" && errorType != "reauth_required" && errorType != "captcha" && status != "captcha"
 }
 
-func (s *Scheduler) reconcileFinishedJobs(now time.Time) {
-	jobs, err := s.db.ListScheduleJobsByStatus("queued", 500)
-	if err != nil {
-		return
-	}
-	for _, job := range jobs {
-		if job.Status != "queued" || job.RunID == 0 {
-			continue
-		}
-		run, err := s.db.GetRun(job.RunID)
-		if err != nil || run.Status == "running" {
-			continue
-		}
-		nextStatus := "failed_final"
-		if run.Status == "success" {
-			nextStatus = "succeeded"
-		} else if job.Wave == "first" && isRetryable(run.Status, run.ErrorType) {
-			if _, ok := s.ensureRetryJob(job, now); ok {
-				nextStatus = "retry_scheduled"
-			}
-		}
-		_ = s.db.UpdateScheduleJobStatus(job.ID, nextStatus, job.RunID, run.Status, run.ErrorType)
-		if run.Status == "success" || nextStatus == "failed_final" {
-			if account, err := s.db.GetAccount(job.AccountID); err == nil {
-				message := run.ErrorMessageSafe
-				if message == "" {
-					if run.Status == "success" {
-						message = "签到成功。"
-					} else {
-						message = "签到失败，需要手动处理。"
-					}
-				}
-				trigger := "schedule"
-				if job.Wave == "retry" {
-					trigger = "retry"
-				}
-				tasks := signin.TaskResultsFromSummaryJSON(run.SummaryJSON)
-				s.runner.QueueRunNotification(account, run.ID, trigger, run.Status, run.ErrorType, message, signin.UserSafeDetailLines(tasks), signin.UserSafeDetailFocus(tasks), runner.IssueKeysFromSummaryJSON(run.SummaryJSON, tasks), tasks)
-			}
-		}
-	}
-}
-
-func (s *Scheduler) ensureRetryJob(firstJob store.ScheduleJob, now time.Time) (int64, bool) {
-	jobs, err := s.db.ListScheduleJobs(firstJob.JobDate, 500)
-	if err == nil {
-		for _, job := range jobs {
-			if job.Wave == "retry" && job.AccountID == firstJob.AccountID {
-				return job.ID, true
-			}
-		}
-	}
-	if !now.Before(windowEndUTC(firstJob.JobDate, RetryEnd, s.tz)) {
-		return 0, false
-	}
-	occupied := map[int]bool{}
-	for _, job := range jobs {
-		if job.Wave == "retry" && job.SlotValid {
-			occupied[job.SlotIndex] = true
-		}
-	}
-	earliest := earliestSlotIndex(now, firstJob.JobDate, RetryStart, RetryEnd, s.tz)
-	assignments, overflow := AssignMinuteSlots([]int64{firstJob.AccountID}, RetryEnd-RetryStart, firstJob.JobDate+"|retry", earliest, occupied)
-	slot, ok := assignments[firstJob.AccountID]
-	if !ok || len(overflow) > 0 {
-		return 0, false
-	}
-	id, created, err := s.db.InsertScheduleJob(store.ScheduleJob{JobDate: firstJob.JobDate, Wave: "retry", AccountID: firstJob.AccountID, SlotIndex: slot, SlotValid: true, ScheduledAt: scheduledUTC(firstJob.JobDate, "retry", RetryStart, int64(slot), firstJob.AccountID, s.tz), Status: "pending", ParentJobID: firstJob.ID})
-	return id, err == nil && (created || id != 0)
-}
-
 func (s *Scheduler) Status() map[string]any { return s.StatusAt(time.Now()) }
 
 func (s *Scheduler) StatusAt(now time.Time) map[string]any {
 	day := localDay(now, s.tz)
-	jobs, _ := s.db.ListUpcomingScheduleJobs(day, 100)
+	jobs, _ := s.db.ListUpcomingScheduleJobs(day, 101)
+	jobsTruncated := len(jobs) > 100
+	if jobsTruncated {
+		jobs = jobs[:100]
+	}
 	pending, _ := s.db.CountPendingNotifications()
 	counts := map[string]int{}
 	var next string
@@ -391,5 +279,5 @@ func (s *Scheduler) StatusAt(now time.Time) map[string]any {
 	last := s.lastError
 	running := s.running
 	s.mu.Unlock()
-	return map[string]any{"running": running, "timezone": s.tz.String(), "date": day, "next_run_at": next, "pending_notifications": pending, "status_counts": counts, "jobs": jobs, "last_error": last}
+	return map[string]any{"running": running, "timezone": s.tz.String(), "date": day, "next_run_at": next, "pending_notifications": pending, "status_counts": counts, "jobs": jobs, "jobs_truncated": jobsTruncated, "last_error": last}
 }

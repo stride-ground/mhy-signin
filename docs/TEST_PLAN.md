@@ -58,7 +58,7 @@
 
 - 需要登录和 CSRF；
 - 每批最多 50 个文件、单个文件最大 256 KiB UTF-8；
-- 服务端按提交顺序逐项处理，单项失败不阻止后续项；
+- 服务端先逐项解析/转换/校验再单事务写入；任一 item 非法、批内规范化重名、同名冲突未确认或实验容量超限都整批拒绝，自身合法但未落库项返回 `not_applied`，不得出现半批导入；
 - 默认拒绝同名覆盖，显式确认后按替换语义更新；
 - API 响应和审计日志不包含 YAML 原文、Cookie、SToken 或 Token；
 - YAML 解析错误不回显原文片段；
@@ -69,7 +69,7 @@
 - QR 创建/确认状态解析；
 - App-BBS 产品身份使用 `bll8iq97cem8` / client_type `2` / `bbs_cn`，但走 app endpoint；
 - SToken V2 exchange 补齐 LToken/CookieToken；
-- 确认后自动建号且不 echo secret；
+- 确认后新建账号先落 `enabled=false` 凭据占位且不 echo secret；`created=true` 时才由前端 PATCH 启用，同名覆盖/重新授权只写凭据并保留既有配置；
 - 不实现旧 HYPContainer `flow=app` 和 Web flow。
 
 ### 6. 签到 runtime
@@ -143,6 +143,18 @@
 - runner/signin/plugin：`session_prep` 无显式绑定时跟随首个启用模块（bbs 优先、其次 game.cn），显式绑定优先；模块 HTTP client 必须进入 builtin 模块输入与插件 `http_json` capability；代理配置无效时产生 `proxy_invalid` 且不发出网络请求；`fail_closed` 网络失败改写为 `proxy_unavailable`；run summary `network` 与插件调试 transcript/runtime stderr 不泄露 host/port/username/password 或 URL userinfo 编码形态秘密。
 - guidance：`proxy_invalid`/`proxy_unavailable` 必须按 reason_code 分类，不被普通 network 文案吞掉。
 - 浏览器 smoke test：管理员创建代理、测试反馈、编辑不回显密码、账号创建/编辑选择代理并持久化、账号列表只显示代理显示名、停用/不存在代理提示、引用中代理删除被拒、DOM/console 无秘密和无未捕获异常；同时锁定动态任务 schema 加载后默认社区板块仍保持勾选。
+
+### 12. 同出口长间隔调度实验与出口治理（D-0036）
+
+详细验收矩阵以 [CR-0005](changes/CR-0005.md) §17.1 为权威；本节登记必须长期保留的测试策略重点：
+
+- store/migration：schema v10→v11、`scheduler_settings` 默认行与 roundtrip、分组 salt/排序 seed 持久稳定、代理标签与实验 job metadata roundtrip、tx-aware helper 在 `SetMaxOpenConns(1)` 下无嵌套死锁。
+- grouping：system/direct 固定分组；同标签跨 endpoint 合并；无标签同 fingerprint 合并；`socks5`/`socks5h`、host 大小写/尾点/IPv6/Unicode 空白规范化；单边标签拆组警示；BBS 优先、game.cn 兜底、scope=none 不进实验且不占容量；group key 加盐 HMAC 且无盐 digest 不回归。
+- scheduler：首节点/间隔/微扰边界、9 人 worst case、两桶轮换公平性和毕业规则、 deterministic seed 重启稳定、cutoff 边界表、已开始日期冻结、禁用/删除 row 删除、关闭实验恢复 legacy、原子抢占、backoff 队头不阻塞、runner.Start 成功/失败/删除间隙/queue full 状态机。
+- 崩溃与中断对账：启动清理同步完成且不误杀之后 live run；残留 running fail-closed；success/captcha/credential_expired 终态不改写；首波可重试中断当天至多一次 retry，retry 不衍生 retry；未链接 queued 宽限、窗口后单次通知、条件 UPDATE RowsAffected=0 不误通知；正确性读取突破展示 LIMIT。
+- 容量与并发：恰好 9 人允许、10 人拒绝；实验开启中单账号/批量/import/QR PATCH 迁入满员组拒绝；并发 bulk/account PATCH/settings enable 由 `planMu` 串行化且不越限。
+- Web/API：scheduler settings 权限/CSRF/audit；`jobs_truncated` sentinel；代理标签校验和使用中代理禁停用；批量 GET 最小披露、POST 原子与显式 failure_policy；import-legacy 整批原子、`not_applied` 逐项状态与计数恒等；QR `created/account_enabled`、并发确认单占位、覆盖/重授权保留配置；agent logs `before_id` 分页和前置 422；普通用户 network 白名单裁剪；agent schedule_jobs 无标签/endpoint/秘密。
+- 浏览器 smoke：实验默认关闭、超限开启失败和合法开启、分组预览/调度 metadata/“无自动重试”、批量多选与二次确认降级警示、批量失败无半批更新、使用中代理按钮和 409、关闭实验恢复 legacy、操作菜单零布局变化/视口/焦点/滚动/resize/z-index、import-legacy 非 2xx 不误导成功且保留内容、QR PATCH 失败模态/in-flight/beforeunload 与同名覆盖不自动 PATCH。
 
 ## 人工/真实环境验证
 

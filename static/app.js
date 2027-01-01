@@ -2,6 +2,8 @@ let csrfToken = '';
 let accounts = [];
 let proxyOptions = [];
 let adminProxies = [];
+let bulkProxyAssignmentRows = [];
+const bulkSelectedAccountIds = new Set();
 let currentRole = null;
 let currentUsername = '';
 const isAdminPage = window.location.pathname === '/admin';
@@ -34,7 +36,7 @@ function toast(message, type = '') {
   toast.timer = setTimeout(() => el.classList.add('hidden'), 4500);
 }
 
-async function apiResponse(path, options = {}) {
+async function apiResponseAllowError(path, options = {}) {
   const headers = {'Content-Type': 'application/json', ...(options.headers || {})};
   if (!['GET', 'HEAD', 'OPTIONS'].includes((options.method || 'GET').toUpperCase())) {
     headers['X-CSRF-Token'] = csrfToken;
@@ -44,6 +46,12 @@ async function apiResponse(path, options = {}) {
   const text = await response.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (response.status === 401) showLogin();
+  return {data, response};
+}
+
+async function apiResponse(path, options = {}) {
+  const {data, response} = await apiResponseAllowError(path, options);
   if (!response.ok) {
     if (response.status === 401) showLogin();
     const detail = data && data.detail ? data.detail : `HTTP ${response.status}`;
@@ -55,6 +63,121 @@ async function apiResponse(path, options = {}) {
 async function api(path, options = {}) {
   return (await apiResponse(path, options)).data;
 }
+
+
+let activeRowActionsMenu = null;
+
+function rowActionsPanel(menu) {
+  return menu ? menu.querySelector(':scope > .row-actions-items') : null;
+}
+
+function positionRowActionsMenu(menu) {
+  const summary = menu.querySelector('summary');
+  const panel = rowActionsPanel(menu);
+  if (!summary || !panel) return;
+  panel.style.left = '0px';
+  panel.style.top = '0px';
+  panel.style.maxHeight = '';
+  panel.style.maxWidth = '';
+
+  const margin = 8;
+  const gap = 6;
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  const anchor = summary.getBoundingClientRect();
+  let width = panel.offsetWidth;
+  let height = panel.offsetHeight;
+  const belowSpace = viewportHeight - anchor.bottom - gap - margin;
+  const aboveSpace = anchor.top - gap - margin;
+  let openUp = false;
+
+  if (height > belowSpace && aboveSpace > belowSpace) openUp = true;
+  const availableSpace = openUp ? aboveSpace : belowSpace;
+  if (height > availableSpace) {
+    const viewportCap = Math.max(48, viewportHeight - margin * 2);
+    const capped = Math.max(48, Math.min(viewportCap, availableSpace));
+    panel.style.maxHeight = `${Math.floor(capped)}px`;
+    height = Math.min(height, capped);
+  }
+
+  width = panel.offsetWidth;
+  if (width + margin * 2 > viewportWidth) {
+    panel.style.maxWidth = `${Math.max(96, viewportWidth - margin * 2)}px`;
+    width = panel.offsetWidth;
+  }
+  let left = anchor.right - width;
+  left = Math.max(margin, Math.min(left, viewportWidth - width - margin));
+  let top = openUp ? anchor.top - gap - height : anchor.bottom + gap;
+  top = Math.max(margin, Math.min(top, viewportHeight - height - margin));
+
+  panel.style.left = `${Math.round(left)}px`;
+  panel.style.top = `${Math.round(top)}px`;
+  menu.classList.add('menu-positioned');
+}
+
+function closeRowActionsMenu(menu, options = {}) {
+  if (!menu) return;
+  const summary = menu.querySelector('summary');
+  if (menu.open) menu.open = false;
+  menu.classList.remove('menu-positioned');
+  if (activeRowActionsMenu === menu) activeRowActionsMenu = null;
+  if (options.restoreFocus && summary) summary.focus();
+}
+
+document.addEventListener('toggle', (event) => {
+  const menu = event.target;
+  if (!(menu instanceof HTMLDetailsElement) || !menu.classList.contains('row-actions-menu')) return;
+  if (menu.open) {
+    if (activeRowActionsMenu && activeRowActionsMenu !== menu) closeRowActionsMenu(activeRowActionsMenu);
+    activeRowActionsMenu = menu;
+    menu.rowActionsFocusGeneration = (menu.rowActionsFocusGeneration || 0) + 1;
+    positionRowActionsMenu(menu);
+  } else {
+    menu.rowActionsFocusGeneration = (menu.rowActionsFocusGeneration || 0) + 1;
+    menu.classList.remove('menu-positioned');
+    if (activeRowActionsMenu === menu) activeRowActionsMenu = null;
+  }
+}, true);
+
+document.addEventListener('click', (event) => {
+  const menu = activeRowActionsMenu;
+  if (!menu) return;
+  if (!menu.isConnected) {
+    activeRowActionsMenu = null;
+    return;
+  }
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (!menu.contains(target)) {
+    closeRowActionsMenu(menu);
+    return;
+  }
+  if (target.closest('.row-actions-items button')) closeRowActionsMenu(menu);
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !activeRowActionsMenu) return;
+  event.preventDefault();
+  closeRowActionsMenu(activeRowActionsMenu, {restoreFocus: true});
+});
+
+document.addEventListener('focusout', (event) => {
+  const menu = activeRowActionsMenu;
+  if (!menu || !(event.target instanceof Node) || !menu.contains(event.target)) return;
+  if (event.relatedTarget instanceof Node && menu.contains(event.relatedTarget)) return;
+  const generation = menu.rowActionsFocusGeneration || 0;
+  setTimeout(() => {
+    if (activeRowActionsMenu === menu && menu.open && menu.rowActionsFocusGeneration === generation && menu.isConnected && !menu.contains(document.activeElement)) closeRowActionsMenu(menu);
+  }, 0);
+});
+
+document.addEventListener('scroll', () => {
+  if (activeRowActionsMenu) closeRowActionsMenu(activeRowActionsMenu);
+}, true);
+
+window.addEventListener('resize', () => {
+  if (activeRowActionsMenu) closeRowActionsMenu(activeRowActionsMenu);
+});
 
 function showLogin() {
   $('loginPanel').classList.remove('hidden');
@@ -97,7 +220,7 @@ async function loadCurrentView() {
     tasks.push(loadAccounts());
   }
   if (hasAdminUi() && isAdminPage && currentRole === 'admin') {
-    tasks.push(loadNotificationSettings(), loadUsers(), loadAdminProxies(), loadNotificationAccountOptions(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
+    tasks.push(loadNotificationSettings(), loadUsers(), loadAdminProxies(), loadBulkProxyAssignments(), loadNotificationAccountOptions(), loadNotificationEvents(), loadAuditLogs(), loadSchedulerExperimentSettings(), loadSchedulerStatus(), loadLogTokens(), loadAgentAnnouncements(), loadPlugins());
   }
   await Promise.all(tasks);
 }
@@ -800,12 +923,18 @@ function updateLegacyImportControls() {
 function legacyImportResultHtml(item) {
   if (!item.result) return '<span class="badge off">待导入</span>';
   const result = item.result;
-  if (result.status === 'failed') {
-    return `<span class="badge err">失败</span><br><small>${escapeHtml(result.error || '转换失败')}</small>`;
-  }
-  const actionText = result.status === 'updated' ? '已更新' : '已创建';
   const warnings = (result.warnings || []).length ? `<br><small>警告：${escapeHtml(result.warnings.join('；'))}</small>` : '';
-  return `<span class="badge ok">${actionText}</span> <small>账号 #${escapeHtml(result.account_id)}</small>${warnings}`;
+  if (result.status === 'failed') {
+    return `<span class="badge err">失败</span><br><small>${escapeHtml(result.error || '转换失败')}</small>${warnings}`;
+  }
+  if (result.status === 'not_applied') {
+    return `<span class="badge off">未应用（整批未导入）</span>${warnings}`;
+  }
+  if (result.status === 'created' || result.status === 'updated') {
+    const actionText = result.status === 'updated' ? '已更新' : '已创建';
+    return `<span class="badge ok">${actionText}</span> <small>账号 #${escapeHtml(result.account_id)}</small>${warnings}`;
+  }
+  return `<span class="badge warn">未知状态</span><br><small>${escapeHtml(result.status || 'missing status')}</small>${warnings}`;
 }
 
 function renderLegacyImportRows() {
@@ -860,14 +989,14 @@ async function submitLegacyYamlImport() {
   if (!itemsToImport.length) { toast('请先选择 YAML 文件', 'error'); return; }
   const emptyName = itemsToImport.find((item) => !item.displayName.trim());
   if (emptyName) { toast(`文件 ${emptyName.filename} 的展示名不能为空`, 'error'); return; }
-  const normalizedNames = itemsToImport.map((item) => item.displayName.trim().replace(/\s+/g, ' ').toLowerCase());
-  if (new Set(normalizedNames).size !== normalizedNames.length && !confirm('列表中存在重复展示名。服务端会按顺序逐项处理，后项可能因为同名而失败或覆盖前项。确定继续吗？')) return;
+  const normalizedNames = itemsToImport.map((item) => item.displayName.trim().toLowerCase());
+  if (new Set(normalizedNames).size !== normalizedNames.length && !confirm('列表中存在重复展示名。批内重名将整批拒绝，所有账号都不会导入。确定仍要提交检查吗？')) return;
   if (checked('legacyImportOverwrite') && !confirm('覆盖同名账号是破坏性操作：legacy 文件中缺失或清空的凭据字段会清除旧值。确定继续吗？')) return;
 
   legacyImportSubmitting = true;
   updateLegacyImportControls();
   try {
-    const response = await api('/api/accounts/import-legacy', {
+    const {data: response, response: httpResponse} = await apiResponseAllowError('/api/accounts/import-legacy', {
       method: 'POST',
       body: JSON.stringify({
         update_existing: checked('legacyImportOverwrite'),
@@ -878,15 +1007,22 @@ async function submitLegacyYamlImport() {
         })),
       }),
     });
+    if (!response || !Array.isArray(response.results)) {
+      throw new Error(`导入响应格式异常（HTTP ${httpResponse.status}）`);
+    }
     response.results.forEach((result, index) => {
       const item = itemsToImport[index];
       if (!item) return;
       item.result = result;
-      item.content = result.status === 'failed' ? item.content : '';
+      item.content = (result.status === 'created' || result.status === 'updated') ? '' : item.content;
     });
     renderLegacyImportRows();
-    toast(`YAML 转换完成：成功 ${response.succeeded} 个，失败 ${response.failed} 个。`, response.failed ? 'error' : 'success');
-    await loadAccounts();
+    if (!httpResponse.ok || response.batch_status === 'rejected' || response.succeeded === 0) {
+      toast(`YAML 整批未导入：${response.error || `HTTP ${httpResponse.status}`}`, 'error');
+    } else {
+      toast(`YAML 转换完成：成功 ${response.succeeded} 个，失败 ${response.failed} 个。`, 'success');
+      await loadAccounts();
+    }
   } catch (error) {
     toast(error.message, 'error');
   } finally {
@@ -1022,6 +1158,108 @@ async function loadAuditLogs() {
   renderAdminLogPagination('audit', auditLogState);
 }
 
+function shortGroupKey(key) {
+  if (!key) return '—';
+  if (key === 'system' || key === 'direct') return key;
+  return key.length > 18 ? `${key.slice(0, 18)}…` : key;
+}
+
+function groupTypeText(type) {
+  return {system: 'system 出口', direct: 'direct 出口', proxy: '代理出口组'}[type] || type || '—';
+}
+
+function renderSchedulerExperiment(data) {
+  if (!$('egressExperimentEnabled')) return;
+  $('egressExperimentEnabled').checked = Boolean(data.egress_gap_experiment_enabled);
+  const grouping = data.grouping || {};
+  const groups = grouping.groups || [];
+  const violations = grouping.capacity_violations || [];
+  const labelWarnings = grouping.label_warnings || [];
+  $('schedulerExperimentStatus').innerHTML = [
+    `<span class="badge ${data.egress_gap_experiment_enabled ? 'warn' : 'off'}">${data.egress_gap_experiment_enabled ? '实验已开启' : '实验默认关闭'}</span>`,
+    `<span class="badge ${grouping.valid ? 'ok' : 'err'}">${grouping.valid ? '分组容量合法' : '存在超限出口组'}</span>`,
+    `<span class="badge off">出口组 ${groups.length} 个</span>`,
+    '<span class="badge off">每组最多 9 个启用账号</span>',
+    '<span class="badge off">retry 窗口不变</span>',
+  ].join('');
+
+  const warningHtml = [];
+  if (grouping.system_direct_overlap_warning) {
+    warningHtml.push(`<div class="guidance-box">${escapeHtml(grouping.system_direct_overlap_message || 'system 与 direct 两组可能共用同一宿主机公网 IP')}</div>`);
+  }
+  labelWarnings.forEach((warning) => {
+    warningHtml.push(`<div class="guidance-box">${escapeHtml(warning.message)}：${escapeHtml((warning.proxy_names || []).join('、'))}</div>`);
+  });
+  violations.forEach((group) => {
+    const names = (group.accounts || []).map((account) => `${account.display_name}#${account.id}`).join('、');
+    warningHtml.push(`<div class="guidance-box err">出口组 ${escapeHtml(group.label || shortGroupKey(group.group_key))} 当前 ${escapeHtml(group.account_count)} 人，超过 9 人上限。请调整账号：${escapeHtml(names)}</div>`);
+  });
+  $('schedulerExperimentWarnings').innerHTML = warningHtml.join('');
+
+  const tbody = $('egressGroupRows');
+  if (!groups.length) {
+    tbody.innerHTML = '<tr><td colspan="6">当前没有进入实验分组的启用账号；scope=none 账号不显示在这里。</td></tr>';
+  } else {
+    tbody.innerHTML = groups.map((group) => {
+      const names = (group.accounts || []).map((account) => `${escapeHtml(account.display_name)}#${escapeHtml(account.id)}<small>（${escapeHtml(account.scope)}）</small>`).join('<br>');
+      const state = group.over_capacity ? '<span class="badge err">超限</span>' : '<span class="badge ok">容量内</span>';
+      return `<tr>
+        <td>${escapeHtml(groupTypeText(group.group_type))}</td>
+        <td>${escapeHtml(group.label || '—')}</td>
+        <td><code>${escapeHtml(shortGroupKey(group.group_key))}</code></td>
+        <td>${escapeHtml(group.account_count)}</td>
+        <td>${names}</td>
+        <td>${state}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  const last = data.last_change;
+  if (last && last.at) {
+    const result = last.replan_result || {};
+    const skipped = Object.keys(result.skipped_dates || {}).length;
+    const errorText = last.error_category ? `；配置侧错误：${last.error_category}` : '';
+    $('schedulerExperimentLastChange').textContent = `最近变更：${formatUtc8(last.at)}，开关=${last.egress_gap_experiment_enabled ? '开启' : '关闭'}，更新 job ${result.updated_jobs || 0} 个，跳过日期 ${skipped} 个${errorText}`;
+  } else {
+    $('schedulerExperimentLastChange').textContent = '尚无实验开关变更记录。';
+  }
+}
+
+async function loadSchedulerExperimentSettings() {
+  if (!$('egressExperimentEnabled')) return;
+  const data = await api('/api/settings/scheduler');
+  renderSchedulerExperiment(data);
+}
+
+function utc8MinuteOfDay(value) {
+  const source = new Date(value);
+  if (Number.isNaN(source.getTime())) return null;
+  const shifted = new Date(source.getTime() + 8 * 60 * 60 * 1000);
+  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+}
+
+function schedulerModeText(row) {
+  if (row.schedule_mode === 'egress_gap_v1') return '同出口实验';
+  if (row.egress_censored_reason === 'after_cutoff') return 'legacy（cutoff 回退）';
+  return 'legacy';
+}
+
+function schedulerGroupText(row) {
+  if (row.schedule_mode !== 'egress_gap_v1') return '—';
+  return `${groupTypeText(row.egress_group_type)} ${shortGroupKey(row.egress_group_key)} / 第 ${row.egress_group_position || '?'} 位`;
+}
+
+function schedulerGapText(row) {
+  if (row.schedule_mode !== 'egress_gap_v1') return row.slot_valid ? '分钟格' : '—';
+  if ((row.egress_group_position || 0) <= 1) return `起点 +${row.egress_jitter_seconds || 0}s`;
+  return `+${row.egress_gap_minutes || 0}m +${row.egress_jitter_seconds || 0}s`;
+}
+
+function schedulerNoAutoRetry(row) {
+  const minute = utc8MinuteOfDay(row.scheduled_at);
+  return row.wave === 'first' && row.schedule_mode === 'egress_gap_v1' && minute !== null && minute > 8 * 60 + 30;
+}
+
 async function loadSchedulerStatus() {
   if (!$('schedulerRows')) return;
   const data = await api('/api/admin/scheduler');
@@ -1036,22 +1274,27 @@ async function loadSchedulerStatus() {
     `<span class="badge off">时区 ${escapeHtml(data.timezone)}</span>`,
     `<span class="badge off">待发邮件 ${escapeHtml(data.pending_notifications)}</span>`,
     data.next_run_at ? `<span class="badge warn">下次预计执行（UTC+8）：${escapeHtml(formatUtc8(data.next_run_at))}</span>` : '<span class="badge off">暂无待执行调度</span>',
+    data.jobs_truncated ? '<span class="badge warn">调度列表已截断，仅显示前 100 条</span>' : '',
     data.last_error ? `<span class="badge err">错误 ${escapeHtml(data.last_error)}</span>` : '',
   ].join('');
   const rows = data.jobs || [];
   if (!rows.length) {
-    $('schedulerRows').innerHTML = '<tr><td colspan="5">当前没有待执行调度；服务会自动规划下一波。</td></tr>';
+    $('schedulerRows').innerHTML = '<tr><td colspan="8">当前没有待执行调度；服务会自动规划下一波。</td></tr>';
     return;
   }
   $('schedulerRows').innerHTML = rows.map((row) => {
     const state = statusText[row.status] || row.status;
     const cls = row.status === 'succeeded' ? 'ok' : row.status === 'failed_final' || row.status === 'skipped' ? 'err' : row.status === 'retry_scheduled' ? 'warn' : 'off';
     const result = [row.result_status, row.result_error_type].filter(Boolean).join(' / ');
+    const noRetry = schedulerNoAutoRetry(row) ? '<br><span class="badge warn">无自动重试</span>' : '';
     return `<tr>
       <td>${escapeHtml(waveText[row.wave] || row.wave)}</td>
       <td>${escapeHtml(row.display_name)}</td>
       <td><small>${escapeHtml(formatUtc8(row.scheduled_at))}</small></td>
-      <td><span class="badge ${cls}">${escapeHtml(state)}</span></td>
+      <td>${escapeHtml(schedulerModeText(row))}</td>
+      <td><small>${escapeHtml(schedulerGroupText(row))}</small></td>
+      <td><small>${escapeHtml(schedulerGapText(row))}</small></td>
+      <td><span class="badge ${cls}">${escapeHtml(state)}</span>${noRetry}</td>
       <td><small>${escapeHtml(result || '—')}</small></td>
     </tr>`;
   }).join('');
@@ -1297,13 +1540,15 @@ function buildLogTokenBriefing(created) {
     '2. 查询日志（types 省略时默认查询本令牌授权的全部类型）：',
     `   curl -H "Authorization: Bearer ${created.token}" "${origin}/api/agent/logs"`,
     '',
-    '3. 本令牌授权范围：',
+    '3. 完整导出/翻页：首轮可先合并查询；若 results.<类型>.truncated=true，再对该类型显式单类型查询，并携带 before_id=<上一页 next_before_id> 逐页翻取，直到 truncated=false。每次翻页都会消耗一次使用次数，请确认本令牌次数预算足够。',
+    '',
+    '4. 本令牌授权范围：',
     `   - 日志类型：${types}`,
     `   - 日期范围：${dates}`,
     `   - 有效期至：${created.expires_at}（UTC）`,
     `   - 使用次数：${usage}`,
     '',
-    '4. 安全规则：',
+    '5. 安全规则：',
     '   - 令牌是秘密，只能放在 Authorization: Bearer 请求头中，不得放入 URL、日志、截图、issue 或 PR；',
     '   - 仅在 HTTPS 上使用；',
     ...((created.log_types || []).includes('audit_logs_privileged') ? ['   - 本令牌包含高权限审计详情权限：公开访问地址等非秘密配置原值可见；只允许交给当前配置排障所需的受信任 agent。'] : []),
@@ -1479,24 +1724,33 @@ function renderAdminProxies(rows) {
   const tbody = $('proxyRows');
   if (!tbody) return;
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="6">还没有代理。添加后，普通用户才能在账号代理配置中选择。</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8">还没有代理。添加后，普通用户才能在账号代理配置中选择。</td></tr>';
     return;
   }
   tbody.innerHTML = rows.map((proxy) => {
     const auth = proxy.username ? `用户 ${escapeHtml(proxy.username)}${proxy.has_password ? ' + 密码' : '（无密码）'}` : '无认证';
     const status = `<span class="badge ${proxy.enabled ? 'ok' : 'err'}">${proxy.enabled ? '启用' : '停用'}</span>`;
+    const counts = proxy.binding_counts || {};
+    const sessionPrepWarning = counts.session_prep_non_proxy ? `<br><span class="badge warn">session_prep 异常 ${escapeHtml(counts.session_prep_non_proxy)}</span>` : '';
+    const binding = `BBS ${escapeHtml(counts.bbs || 0)}<br>game.cn ${escapeHtml(counts.game_cn || 0)}<br>session_prep ${escapeHtml(counts.session_prep || 0)}${sessionPrepWarning}`;
+    const inUse = Number(proxy.binding_count || 0) > 0;
+    const inUseTitle = inUse ? '仍被账号绑定，不能停用或删除；请先调整账号代理配置' : '';
+    const disableToggle = inUse && proxy.enabled ? ' disabled' : '';
+    const disableDelete = inUse ? ' disabled' : '';
     const actions = `<details class="row-actions-menu">
       <summary>操作</summary>
       <div class="row-actions-items">
         <button class="small secondary" onclick="testProxy(${proxy.id})">测试连通性</button>
         <button class="small secondary" onclick="editProxy(${proxy.id})">编辑</button>
-        <button class="small secondary" onclick="toggleProxy(${proxy.id}, ${proxy.enabled ? 'false' : 'true'})">${proxy.enabled ? '停用' : '启用'}</button>
-        <button class="small danger" onclick="deleteProxy(${proxy.id})">删除</button>
+        <button class="small secondary" title="${escapeHtml(inUseTitle)}" onclick="toggleProxy(${proxy.id}, ${proxy.enabled ? 'false' : 'true'})"${disableToggle}>${proxy.enabled ? '停用' : '启用'}</button>
+        <button class="small danger" title="${escapeHtml(inUseTitle)}" onclick="deleteProxy(${proxy.id})"${disableDelete}>删除</button>
       </div>
     </details>`;
     return `<tr>
       <td><strong>${escapeHtml(proxy.name)}</strong><br><small>#${proxy.id}</small></td>
       <td><span class="proxy-endpoint">${escapeHtml(proxyEndpointText(proxy))}</span></td>
+      <td>${escapeHtml(proxy.egress_group_label || '—')}</td>
+      <td><small>${binding}</small></td>
       <td>${auth}</td>
       <td>${status}</td>
       <td>${proxyLastTestHtml(proxy)}</td>
@@ -1509,6 +1763,141 @@ async function loadAdminProxies() {
   if (!hasAdminUi() || currentRole !== 'admin' || !$('proxyRows')) return;
   adminProxies = await api('/api/admin/proxies');
   renderAdminProxies(adminProxies);
+  fillBulkProxySelects();
+}
+
+function fillBulkProxySelects() {
+  for (const prefix of ['bulkBbs', 'bulkGame']) {
+    const select = $(`${prefix}Proxy`);
+    if (!select) continue;
+    const previous = select.value;
+    select.innerHTML = adminProxies.map((proxy) => `<option value="${proxy.id}"${proxy.enabled ? '' : ' disabled'}>${escapeHtml(proxy.name)}${proxy.enabled ? '' : '（已停用）'}</option>`).join('');
+    if (previous && Array.from(select.options).some((option) => option.value === previous && !option.disabled)) select.value = previous;
+  }
+}
+
+function bulkModuleConfigText(config) {
+  if (!config) return '—';
+  const modeText = {system: 'system', direct: 'direct', proxy: 'proxy'}[config.mode] || config.mode || 'system';
+  if (config.mode === 'proxy') {
+    const policy = config.failure_policy === 'fail_closed' ? '失败停止' : '失败回退直连';
+    return `proxy：${config.proxy_name || `#${config.proxy_id || '?'}`}（${policy}）`;
+  }
+  return modeText;
+}
+
+function bulkGroupText(row) {
+  if (!row.group_key) return row.effective_scope === 'none' ? 'scope=none（legacy）' : '未进入启用分组';
+  const label = row.group_label ? `「${row.group_label}」` : shortGroupKey(row.group_key);
+  return `${groupTypeText(row.group_type)} ${label}`;
+}
+
+function visibleBulkAssignmentRows() {
+  const query = ($('bulkAccountSearch')?.value || '').trim().toLowerCase();
+  const onlyEnabled = Boolean($('bulkOnlyEnabled')?.checked);
+  return bulkProxyAssignmentRows.filter((row) => {
+    if (onlyEnabled && !row.enabled) return false;
+    if (query && !String(row.display_name || '').toLowerCase().includes(query)) return false;
+    return true;
+  });
+}
+
+function updateBulkSelectionMeta() {
+  if (!$('bulkSelectionMeta')) return;
+  $('bulkSelectionMeta').textContent = `已选择 ${bulkSelectedAccountIds.size} 个账号；全选/清空只作用于当前筛选可见行（当前可见 ${visibleBulkAssignmentRows().length} 行）。`;
+}
+
+function renderBulkProxyAssignments() {
+  const tbody = $('bulkAssignmentRows');
+  if (!tbody) return;
+  const rows = visibleBulkAssignmentRows();
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="8">当前筛选条件下没有账号。</td></tr>';
+  } else {
+    tbody.innerHTML = rows.map((row) => {
+      const bbs = row.bbs || {};
+      const game = row['game.cn'] || {};
+      const sessionPrep = row.session_prep || {};
+      const anomalies = [];
+      if (bbs.invalid) anomalies.push('BBS 代理无效/停用');
+      if (game.invalid) anomalies.push('game.cn 代理无效/停用');
+      if (sessionPrep.exists && sessionPrep.mode_anomaly) anomalies.push('session_prep 异常绑定需 DBA 清理');
+      if (sessionPrep.proxy_missing) anomalies.push('session_prep 引用缺失代理');
+      const anomalyHtml = anomalies.length ? `<span class="badge warn">${escapeHtml(anomalies.join('；'))}</span>` : '<span class="badge ok">无</span>';
+      return `<tr>
+        <td><input type="checkbox" aria-label="选择 ${escapeHtml(row.display_name)}"${bulkSelectedAccountIds.has(row.account_id) ? ' checked' : ''} onchange="toggleBulkAccountSelection(${row.account_id}, this.checked)"></td>
+        <td><strong>${escapeHtml(row.display_name)}</strong><br><small>#${row.account_id}</small></td>
+        <td><span class="badge ${row.enabled ? 'ok' : 'off'}">${row.enabled ? '启用' : '禁用'}</span></td>
+        <td>${escapeHtml(row.effective_scope || 'none')}</td>
+        <td><small>${escapeHtml(bulkGroupText(row))}</small></td>
+        <td><small>${escapeHtml(bulkModuleConfigText(bbs))}${bbs.invalid ? '；无效' : ''}</small></td>
+        <td><small>${escapeHtml(bulkModuleConfigText(game))}${game.invalid ? '；无效' : ''}</small></td>
+        <td>${anomalyHtml}</td>
+      </tr>`;
+    }).join('');
+  }
+  updateBulkSelectionMeta();
+}
+
+async function loadBulkProxyAssignments() {
+  if (!hasAdminUi() || currentRole !== 'admin' || !$('bulkAssignmentRows')) return;
+  bulkProxyAssignmentRows = await api('/api/admin/accounts/proxy-assignments');
+  const existing = new Set(bulkProxyAssignmentRows.map((row) => row.account_id));
+  Array.from(bulkSelectedAccountIds).forEach((id) => { if (!existing.has(id)) bulkSelectedAccountIds.delete(id); });
+  renderBulkProxyAssignments();
+}
+
+window.toggleBulkAccountSelection = function toggleBulkAccountSelection(id, selected) {
+  if (selected) bulkSelectedAccountIds.add(id);
+  else bulkSelectedAccountIds.delete(id);
+  updateBulkSelectionMeta();
+};
+
+function setBulkSelectionForVisible(selected) {
+  visibleBulkAssignmentRows().forEach((row) => {
+    if (selected) bulkSelectedAccountIds.add(row.account_id);
+    else bulkSelectedAccountIds.delete(row.account_id);
+  });
+  renderBulkProxyAssignments();
+}
+
+function syncBulkModuleControls(prefix) {
+  if (!$(`${prefix}Apply`)) return;
+  const apply = checked(`${prefix}Apply`);
+  const mode = $(`${prefix}Mode`)?.value || 'system';
+  if ($(`${prefix}Mode`)) $(`${prefix}Mode`).disabled = !apply;
+  if ($(`${prefix}Proxy`)) $(`${prefix}Proxy`).disabled = !apply || mode !== 'proxy';
+  if ($(`${prefix}FailurePolicy`)) $(`${prefix}FailurePolicy`).disabled = !apply || mode !== 'proxy';
+}
+
+function collectBulkAssignmentPayload() {
+  const accountIDs = Array.from(bulkSelectedAccountIds);
+  if (!accountIDs.length) return {error: '请至少选择一个账号'};
+  const assignments = {};
+  const modules = [];
+  const moduleSpecs = [
+    ['bulkBbs', 'bbs', '米游社社区签到'],
+    ['bulkGame', 'game.cn', '国服游戏签到'],
+  ];
+  for (const [prefix, kind, label] of moduleSpecs) {
+    if (!checked(`${prefix}Apply`)) continue;
+    const mode = $(`${prefix}Mode`).value;
+    const item = {mode};
+    if (mode === 'proxy') {
+      const proxyID = Number($(`${prefix}Proxy`).value || 0);
+      const failurePolicy = $(`${prefix}FailurePolicy`).value;
+      if (!proxyID) return {error: `${label} 使用显式代理时必须选择代理`};
+      if (!failurePolicy) return {error: `${label} 使用显式代理时必须显式选择 failure_policy`};
+      item.proxy_id = proxyID;
+      item.failure_policy = failurePolicy;
+    } else if ($(`${prefix}FailurePolicy`).value) {
+      item.failure_policy = $(`${prefix}FailurePolicy`).value;
+    }
+    assignments[kind] = item;
+    modules.push({kind, label, item});
+  }
+  if (!modules.length) return {error: '请至少选择一个要应用的模块'};
+  return {accountIDs, assignments, modules};
 }
 
 function resetProxyForm() {
@@ -1516,6 +1905,7 @@ function resetProxyForm() {
   $('proxyForm').reset();
   $('proxyId').value = '';
   $('proxyEnabled').checked = true;
+  $('proxyEgressGroupLabel').value = '';
   $('proxyPassword').placeholder = '编辑时留空表示不修改';
   $('proxyClearPassword').checked = false;
   $('proxyClearPasswordLabel').classList.add('hidden');
@@ -1532,6 +1922,7 @@ window.editProxy = function editProxy(id) {
   $('proxyHost').value = proxy.host;
   $('proxyPort').value = proxy.port;
   $('proxyUsername').value = proxy.username || '';
+  $('proxyEgressGroupLabel').value = proxy.egress_group_label || '';
   $('proxyPassword').value = '';
   $('proxyPassword').placeholder = proxy.has_password ? '留空表示不修改；可勾选清除已保存密码' : '留空表示不设置密码';
   $('proxyEnabled').checked = proxy.enabled;
@@ -1545,7 +1936,7 @@ window.editProxy = function editProxy(id) {
 window.toggleProxy = async function toggleProxy(id, enabled) {
   try {
     await api(`/api/admin/proxies/${id}`, {method: 'PATCH', body: JSON.stringify({enabled})});
-    toast(enabled ? '代理已启用，账号现在可以选择它' : '代理已停用；已绑定账号会在下次运行时视为配置无效', 'success');
+    toast(enabled ? '代理已启用，账号现在可以选择它' : '代理已停用', 'success');
     await loadAdminProxies();
   } catch (error) { toast(error.message, 'error'); }
 };
@@ -1584,55 +1975,118 @@ window.testProxy = async function testProxy(id) {
 
 
 let qrTimer = null;
+const qrPollInFlight = new Set();
+const qrAutoPatchStarted = new Set();
+const qrPendingEnableAccounts = new Set();
+
+function qrBeforeUnloadHandler(event) {
+  if (!qrPendingEnableAccounts.size) return;
+  event.preventDefault();
+  event.returnValue = '';
+}
+
+function armQRPendingEnable(accountID) {
+  if (!accountID) return;
+  qrPendingEnableAccounts.add(Number(accountID));
+  window.addEventListener('beforeunload', qrBeforeUnloadHandler);
+}
+
+function clearQRPendingEnable(accountID) {
+  qrPendingEnableAccounts.delete(Number(accountID));
+  if (!qrPendingEnableAccounts.size) window.removeEventListener('beforeunload', qrBeforeUnloadHandler);
+}
+
+function closeQREnableFailedModal() {
+  if ($('qrEnableFailedModal')) $('qrEnableFailedModal').classList.add('hidden');
+}
+
+function qrUIDText(uid) {
+  return uid ? `（UID：${uid}，请核对）` : '（UID 请核对）';
+}
+
+function enterQRCreatedEditRecovery(accountID, displayName, reason) {
+  $('accountId').value = String(accountID);
+  $('qrEnableFailedAck').dataset.accountId = String(accountID);
+  setCredentialEditMode(true);
+  $('accountFormTitle').textContent = `编辑账号：${displayName}`;
+  editSnapshot = null;
+  $('qrEnableFailedMessage').textContent = `账号已创建但未启用，不会自动签到。启用/配置保存失败原因：${reason}。凭据已保存，不会丢失；请返回编辑检查容量或配置后点击“保存修改”。`;
+  $('qrEnableFailedModal').classList.remove('hidden');
+  showFormFeedback(`扫码授权成功，但账号尚未启用：${reason}。请在弹窗中选择下一步。`, 'error');
+}
+
+function buildQRAutoPatchPayload(context) {
+  const settingsPayload = {
+    display_name: $('displayName').value.trim() || context.displayName,
+    enabled: checked('accountEnabled'),
+    task_config: buildTaskConfig(),
+    proxy_assignments: buildProxyAssignments(),
+    notify_email_enabled: checked('notifyEnabled'),
+    notify_email: valueOrUndefined('notifyEmail'),
+    notify_on_failure: checked('notifyFailure'),
+    notify_on_captcha: checked('notifyCaptcha'),
+    notify_on_credential_expired: checked('notifyCredential'),
+    notify_on_success: checked('notifySuccess'),
+  };
+  if (!settingsPayload.notify_email) delete settingsPayload.notify_email;
+  return settingsPayload;
+}
+
+async function handleQRCreatedAccount(sessionID, data, context) {
+  $('qrPanel').classList.add('hidden');
+  if (!data.account_id) {
+    showFormFeedback(`扫码已确认，但账号写入失败：${data.message || '未知错误'}。当前表单配置已保留，请重新扫码或改用下方手动填写凭据。`, 'error');
+    loadAccounts();
+    return;
+  }
+  armQRPendingEnable(data.account_id);
+  if (qrAutoPatchStarted.has(sessionID)) return;
+  qrAutoPatchStarted.add(sessionID);
+  try {
+    const updated = await api(`/api/accounts/${data.account_id}`, {method: 'PATCH', body: JSON.stringify(buildQRAutoPatchPayload(context))});
+    if (updated.enabled === true) clearQRPendingEnable(data.account_id);
+    fillAccountForm(updated);
+    showFormFeedback(`扫码授权成功，账号「${updated.display_name}」已创建。你在扫码前勾选的签到内容和通知设置已保留并保存；如需验证能否跑通，请点击列表中的“立即签到”。`, 'success');
+  } catch (error) {
+    enterQRCreatedEditRecovery(data.account_id, $('displayName').value.trim() || context.displayName || '扫码账号', error.message || '未知错误');
+  }
+  loadAccounts();
+}
+
+function handleQRExistingAccount(data, context) {
+  $('qrPanel').classList.add('hidden');
+  if (!data.account_id) {
+    const target = context.mode === 'edit' ? '凭据写入失败' : '账号写入失败';
+    showFormFeedback(`扫码已确认，但${target}：${data.message || '未知错误'}。请重新扫码，或改用下方手动填写凭据。`, 'error');
+    loadAccounts();
+    return;
+  }
+  const disabledHint = data.account_enabled === false ? '该账号当前为停用状态，不会自动签到；如需启用请进入编辑。' : '';
+  if (context.mode === 'edit') {
+    showFormFeedback(`扫码重新授权成功：已更新「${context.displayName}」的国服 Cookie 与 SToken（UID：${data.uid || '未知'}）。请核对 UID 是否为当前账号的米哈游 UID；如不一致说明扫错了账号，需要重新扫码授权。${disabledHint}`, 'success');
+  } else {
+    showFormFeedback(`扫码授权成功：已更新既有账号「${context.displayName}」的凭据${qrUIDText(data.uid)}；该账号既有配置保留不变，如需修改请进入编辑。${disabledHint}`, 'success');
+  }
+  loadAccounts();
+}
+
 async function pollQr(id) {
+  if (qrPollInFlight.has(id)) return;
+  qrPollInFlight.add(id);
   try {
     const data = await api(`/api/auth/mihoyo/qr/${id}/status`);
     $('qrStatus').textContent = `状态：${data.status}${data.uid ? '，UID：' + data.uid : ''}`;
     if (data.status === 'confirmed') {
       clearInterval(qrTimer); qrTimer = null;
-      if (qrContext && qrContext.mode === 'edit') {
-        $('qrPanel').classList.add('hidden');
-        if (data.account_id) {
-          showFormFeedback(`扫码重新授权成功：已更新「${qrContext.displayName}」的国服 Cookie 与 SToken（UID：${data.uid || '未知'}）。请核对 UID 是否为当前账号的米哈游 UID；如不一致说明扫错了账号，需要重新扫码授权。`, 'success');
-        } else {
-          showFormFeedback(`扫码已确认，但凭据写入失败：${data.message || '未知错误'}。请重新扫码，或改用下方手动填写凭据。`, 'error');
-        }
-        qrContext = null;
-        loadAccounts();
-      } else {
-        const context = qrContext || {};
-        qrContext = null;
-        if (!data.account_id) {
-          showFormFeedback(`扫码已确认，但账号写入失败：${data.message || '未知错误'}。当前表单配置已保留，请重新扫码或改用下方手动填写凭据。`, 'error');
-          loadAccounts();
-          return;
-        }
-        const settingsPayload = {
-          display_name: $('displayName').value.trim() || context.displayName,
-          enabled: checked('accountEnabled'),
-          task_config: buildTaskConfig(),
-          proxy_assignments: buildProxyAssignments(),
-          notify_email_enabled: checked('notifyEnabled'),
-          notify_email: valueOrUndefined('notifyEmail'),
-          notify_on_failure: checked('notifyFailure'),
-          notify_on_captcha: checked('notifyCaptcha'),
-          notify_on_credential_expired: checked('notifyCredential'),
-          notify_on_success: checked('notifySuccess'),
-        };
-        if (!settingsPayload.notify_email) delete settingsPayload.notify_email;
-        try {
-          const updated = await api(`/api/accounts/${data.account_id}`, {method: 'PATCH', body: JSON.stringify(settingsPayload)});
-          fillAccountForm(updated);
-          showFormFeedback(`扫码授权成功，账号「${updated.display_name}」已创建。你在扫码前勾选的签到内容和通知设置已保留并保存；如需验证能否跑通，请点击列表中的“立即签到”。`, 'success');
-        } catch (error) {
-          showFormFeedback(`扫码授权成功，但保留表单配置失败：${error.message}。当前表单未重置，请检查后立即点击“保存修改”或重新编辑账号。`, 'error');
-        }
-        loadAccounts();
-      }
+      const context = qrContext || {};
+      qrContext = null;
+      if (data.created === true) await handleQRCreatedAccount(id, data, context);
+      else handleQRExistingAccount(data, context);
     } else if (['expired','error'].includes(data.status)) {
       clearInterval(qrTimer); qrTimer = null;
     }
   } catch (error) { clearInterval(qrTimer); qrTimer = null; toast(error.message, 'error'); }
+  finally { qrPollInFlight.delete(id); }
 }
 
 
@@ -1812,6 +2266,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   if ($('exitEditModal')) $('exitEditModal').addEventListener('click', (event) => {
     if (event.target === $('exitEditModal')) closeExitEditModal();
   });
+  if ($('qrEnableFailedReturn')) $('qrEnableFailedReturn').addEventListener('click', () => {
+    closeQREnableFailedModal();
+    $('accountFormTitle').scrollIntoView({block: 'start'});
+    if ($('saveAccountBtn')) $('saveAccountBtn').focus();
+  });
+  if ($('qrEnableFailedAck')) $('qrEnableFailedAck').addEventListener('click', () => {
+    clearQRPendingEnable(Number(($('qrEnableFailedAck').dataset.accountId || $('accountId').value || 0)));
+    closeQREnableFailedModal();
+  });
   if ($('accountForm')) $('accountForm').addEventListener('input', hideFormFeedback);
   if ($('confirmCredentialChange')) $('confirmCredentialChange').addEventListener('change', () => {
     setCredentialInputsEnabled(checked('confirmCredentialChange'));
@@ -1850,6 +2313,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       if (id) {
         const updated = await api(`/api/accounts/${id}`, {method: 'PATCH', body: JSON.stringify(payload)});
+        if (updated.enabled === true) clearQRPendingEnable(id);
         toast(`对「${updated.display_name}」的修改已保存成功。`, 'success');
         fillAccountForm(updated);
         showFormFeedback(`对「${updated.display_name}」的修改已保存成功。下方展示的是保存后的当前配置；未勾选“确认更改凭据”时凭据保持原设置，留空字段不会被修改。如需验证修改后能否跑通，请点击左侧列表中的“立即签到”。`, 'success');
@@ -1894,6 +2358,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       host: $('proxyHost').value.trim(),
       port: Number($('proxyPort').value || 0),
       username: $('proxyUsername').value.trim(),
+      egress_group_label: $('proxyEgressGroupLabel').value.trim(),
       enabled: checked('proxyEnabled'),
     };
     if (!id || password) payload.password = password;
@@ -1913,6 +2378,45 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   if ($('refreshProxies')) $('refreshProxies').addEventListener('click', loadAdminProxies);
   if ($('cancelProxyEdit')) $('cancelProxyEdit').addEventListener('click', resetProxyForm);
+  if ($('refreshBulkProxyAssignments')) $('refreshBulkProxyAssignments').addEventListener('click', loadBulkProxyAssignments);
+  if ($('selectVisibleBulkAccounts')) $('selectVisibleBulkAccounts').addEventListener('click', () => setBulkSelectionForVisible(true));
+  if ($('clearVisibleBulkAccounts')) $('clearVisibleBulkAccounts').addEventListener('click', () => setBulkSelectionForVisible(false));
+  if ($('bulkOnlyEnabled')) $('bulkOnlyEnabled').addEventListener('change', renderBulkProxyAssignments);
+  if ($('bulkAccountSearch')) $('bulkAccountSearch').addEventListener('input', renderBulkProxyAssignments);
+  for (const prefix of ['bulkBbs', 'bulkGame']) {
+    if ($(`${prefix}Apply`)) $(`${prefix}Apply`).addEventListener('change', () => syncBulkModuleControls(prefix));
+    if ($(`${prefix}Mode`)) $(`${prefix}Mode`).addEventListener('change', () => syncBulkModuleControls(prefix));
+    syncBulkModuleControls(prefix);
+  }
+  if ($('bulkProxyAssignmentForm')) $('bulkProxyAssignmentForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const collected = collectBulkAssignmentPayload();
+    if (collected.error) {
+      toast(collected.error, 'error');
+      return;
+    }
+    const moduleText = collected.modules.map((module) => module.label).join('、');
+    let downgradeCount = 0;
+    for (const row of bulkProxyAssignmentRows) {
+      if (!bulkSelectedAccountIds.has(row.account_id)) continue;
+      const downgraded = collected.modules.some((module) => module.item.failure_policy === 'fallback_direct' && (row[module.kind] || {}).failure_policy === 'fail_closed');
+      if (downgraded) downgradeCount += 1;
+    }
+    let message = `将把 ${collected.accountIDs.length} 个账号的 ${moduleText} 出口配置批量更新为所选值。\n当天已开始的调度日期保持冻结，通常次日生效。`;
+    if (downgradeCount) {
+      message += `\n\n显著警示：将把 ${downgradeCount} 个账号从 fail_closed 降级为 fallback_direct，代理失败时可能暴露服务器真实出口。`;
+    }
+    message += '\n\n确定继续吗？';
+    if (!confirm(message)) return;
+    try {
+      const result = await api('/api/admin/accounts/proxy-assignments/bulk', {method: 'POST', body: JSON.stringify({account_ids: collected.accountIDs, assignments: collected.assignments})});
+      bulkSelectedAccountIds.clear();
+      await Promise.all([loadBulkProxyAssignments(), loadAdminProxies(), loadSchedulerStatus(), loadSchedulerExperimentSettings()]);
+      toast(`批量出口配置已应用：${result.updated_accounts || collected.accountIDs.length} 个账号，更新调度 job ${result.updated_jobs || 0} 个`, 'success');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  });
 
   if ($('notificationForm')) $('notificationForm').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1943,6 +2447,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if ($('refreshNotificationEvents')) $('refreshNotificationEvents').addEventListener('click', loadNotificationEventsSafely);
   if ($('refreshSchedulerStatus')) $('refreshSchedulerStatus').addEventListener('click', loadSchedulerStatus);
+  if ($('refreshSchedulerExperiment')) $('refreshSchedulerExperiment').addEventListener('click', loadSchedulerExperimentSettings);
+  if ($('schedulerExperimentForm')) $('schedulerExperimentForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const enabled = $('egressExperimentEnabled').checked;
+    try {
+      const data = await api('/api/settings/scheduler', {method: 'PATCH', body: JSON.stringify({egress_gap_experiment_enabled: enabled})});
+      renderSchedulerExperiment(data);
+      await loadSchedulerStatus();
+      toast(enabled ? '实验已开启，未开始日期已重排' : '实验已关闭，未开始日期已恢复 legacy 分钟格', 'success');
+    } catch (error) {
+      try { await loadSchedulerExperimentSettings(); } catch {}
+      toast(error.message, 'error');
+    }
+  });
   if ($('refreshAuditLogs')) $('refreshAuditLogs').addEventListener('click', loadAuditLogsSafely);
   if ($('auditFilterForm')) $('auditFilterForm').addEventListener('submit', async (event) => {
     event.preventDefault();

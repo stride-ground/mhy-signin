@@ -72,7 +72,7 @@ details { border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; ma
 input:disabled, textarea:disabled { background: #f1f5f9; color: #94a3b8; cursor: not-allowed; }
 summary { cursor: pointer; font-weight: 700; color: #334155; }
 .qr-image { display: block; width: 220px; height: 220px; margin: 12px auto; image-rendering: pixelated; }
-.toast { position: fixed; right: 24px; bottom: 24px; max-width: 520px; padding: 12px 16px; border-radius: 10px; color: white; background: #0f172a; box-shadow: 0 12px 30px rgb(15 23 42 / 25%); white-space: pre-wrap; }
+.toast { position: fixed; right: 24px; bottom: 24px; z-index: 50; max-width: 520px; padding: 12px 16px; border-radius: 10px; color: white; background: #0f172a; box-shadow: 0 12px 30px rgb(15 23 42 / 25%); white-space: pre-wrap; }
 .toast.error { background: #b91c1c; }
 .toast.success { background: #15803d; }
 
@@ -86,7 +86,8 @@ section[id] { scroll-margin-top: 76px; }
 .row-actions-menu summary::-webkit-details-marker { display: none; }
 .row-actions-menu summary::after { content: "▾"; margin-left: 5px; font-size: 10px; }
 .row-actions-menu[open] summary { background: #cbd5e1; }
-.row-actions-items { display: grid; gap: 4px; min-width: 132px; margin-top: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 9px; background: #fff; box-shadow: 0 8px 22px rgb(15 23 42 / 9%); }
+.row-actions-items { position: fixed; z-index: 30; display: grid; gap: 4px; min-width: min(132px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; margin-top: 0; padding: 6px; border: 1px solid var(--line); border-radius: 9px; background: #fff; box-shadow: 0 8px 22px rgb(15 23 42 / 9%); visibility: hidden; }
+.row-actions-menu.menu-positioned > .row-actions-items { visibility: visible; }
 .row-actions-items button { width: 100%; margin: 0; text-align: left; }
 
 .archived-users-panel { margin-top: 12px; background: #f8fafc; }
@@ -216,3 +217,8 @@ code { background: #f1f5f9; border-radius: 5px; padding: 1px 4px; font-family: u
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 0 0 12px; }
+fieldset legend { color: #475569; font-size: 13px; font-weight: 650; padding: 0 5px; }
+.actions { flex-wrap: wrap; align-items: flex-end; }
+.actions label { min-width: 180px; margin-bottom: 0; }

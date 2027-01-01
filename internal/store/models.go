@@ -75,6 +75,11 @@ type NotificationSettings struct {
 	UpdatedAt                      string
 }
 
+type SchedulerSettings struct {
+	EgressGapExperimentEnabled bool
+	UpdatedAt                  string
+}
+
 type LoginSession struct {
 	ID                 int64
 	Flow               string
@@ -120,21 +125,29 @@ type NotificationEvent struct {
 }
 
 type ScheduleJob struct {
-	ID              int64  `json:"id"`
-	JobDate         string `json:"job_date"`
-	Wave            string `json:"wave"`
-	AccountID       int64  `json:"account_id"`
-	DisplayName     string `json:"display_name,omitempty"`
-	SlotIndex       int    `json:"slot_index"`
-	SlotValid       bool   `json:"-"`
-	ScheduledAt     string `json:"scheduled_at"`
-	Status          string `json:"status"`
-	RunID           int64  `json:"run_id"`
-	ParentJobID     int64  `json:"parent_job_id"`
-	ResultStatus    string `json:"result_status"`
-	ResultErrorType string `json:"result_error_type"`
-	CreatedAt       string `json:"created_at"`
-	UpdatedAt       string `json:"updated_at"`
+	ID                   int64  `json:"id"`
+	JobDate              string `json:"job_date"`
+	Wave                 string `json:"wave"`
+	AccountID            int64  `json:"account_id"`
+	DisplayName          string `json:"display_name,omitempty"`
+	SlotIndex            int    `json:"slot_index"`
+	SlotValid            bool   `json:"-"`
+	ScheduledAt          string `json:"scheduled_at"`
+	Status               string `json:"status"`
+	RunID                int64  `json:"run_id"`
+	ParentJobID          int64  `json:"parent_job_id"`
+	ResultStatus         string `json:"result_status"`
+	ResultErrorType      string `json:"result_error_type"`
+	ScheduleMode         string `json:"schedule_mode"`
+	EgressGroupType      string `json:"egress_group_type"`
+	EgressGroupKey       string `json:"egress_group_key"`
+	EgressScope          string `json:"egress_scope"`
+	EgressGroupPosition  int    `json:"egress_group_position"`
+	EgressGapMinutes     int    `json:"egress_gap_minutes"`
+	EgressJitterSeconds  int    `json:"egress_jitter_seconds"`
+	EgressCensoredReason string `json:"egress_censored_reason"`
+	CreatedAt            string `json:"created_at"`
+	UpdatedAt            string `json:"updated_at"`
 }
 
 type LogAccessToken struct {
@@ -200,6 +213,7 @@ type Proxy struct {
 	Port              int
 	Username          string
 	PasswordEnc       string
+	EgressGroupLabel  string
 	Enabled           bool
 	LastTestAt        string
 	LastTestOK        bool

@@ -2,6 +2,7 @@ package sched
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ import (
 
 func schedulerFixture(t *testing.T) (*store.DB, *runner.Manager, *Scheduler) {
 	t.Helper()
-	db, err := store.Open(":memory:")
+	db, err := store.Open(filepath.Join(t.TempDir(), "scheduler-test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

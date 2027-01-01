@@ -147,15 +147,9 @@ func (db *DB) ListRunPluginDebug(runID int64) ([]RunPluginDebug, error) {
 }
 
 func (db *DB) SetRuntimeState(key, value string) error {
-	_, err := db.Exec("INSERT INTO runtime_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at", key, value, Now())
-	return err
+	return setRuntimeState(db, key, value)
 }
 
 func (db *DB) GetRuntimeState(key string) (string, error) {
-	var value string
-	err := db.QueryRow("SELECT value FROM runtime_state WHERE key=?", key).Scan(&value)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
-	}
-	return value, err
+	return getRuntimeState(db, key)
 }

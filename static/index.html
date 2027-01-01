@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>米游社签到管理</title>
-  <link rel="stylesheet" href="/static/styles.css?v=proxy-ip-1">
+  <link rel="stylesheet" href="/static/styles.css?v=egress-exp-6">
 </head>
 <body>
   <main class="shell">
@@ -255,9 +255,9 @@
         <section class="card" id="legacyImportCard">
           <div class="section-title">
             <h2>YAML 转换导入</h2>
-            <span class="badge off">批量 · 逐项处理</span>
+            <span class="badge off">批量 · 整批原子</span>
           </div>
-          <p class="method-hint">选择一个或多个 legacy <code>config.yaml</code> 文件。浏览器读取后会先列出文件，你可以逐个修改展示名；提交后服务端按顺序逐项转换并加密入库，不会在服务器写入明文 YAML 文件。每次最多 50 个文件，单个文件最大 256 KiB。失败项会保留在列表中，可修改展示名后重新提交。</p>
+          <p class="method-hint">选择一个或多个 legacy <code>config.yaml</code> 文件。浏览器读取后会先列出文件，你可以逐个修改展示名；提交后服务端先校验整批，再在一个事务中转换并加密入库，不会在服务器写入明文 YAML 文件。每次最多 50 个文件，单个文件最大 256 KiB。任一项非法会整批拒绝；失败项和未应用项都会保留在列表中，可修改展示名或 YAML 后重新提交。</p>
           <input id="legacyYamlFiles" class="file-input-hidden" type="file" accept=".yaml,.yml,text/yaml,text/plain" multiple aria-hidden="true" tabindex="-1">
           <div class="actions">
             <button type="button" id="chooseLegacyYamlFiles">选择 YAML 文件</button>
@@ -287,6 +287,17 @@
 
     </section>
 
+    <div id="qrEnableFailedModal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-labelledby="qrEnableFailedTitle">
+      <div class="modal-card">
+        <h3 id="qrEnableFailedTitle">账号已创建但未启用</h3>
+        <p class="modal-text" id="qrEnableFailedMessage">账号已创建但未启用，不会自动签到。</p>
+        <div class="actions">
+          <button type="button" id="qrEnableFailedReturn">返回编辑并启用</button>
+          <button type="button" id="qrEnableFailedAck" class="secondary">我知道了</button>
+        </div>
+      </div>
+    </div>
+
     <div id="exitEditModal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-labelledby="exitEditModalTitle">
       <div class="modal-card">
         <h3 id="exitEditModalTitle">有未保存的更改</h3>
@@ -300,6 +311,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </main>
-  <script src="/static/app.js?v=proxy-ip-1" defer></script>
+  <script src="/static/app.js?v=egress-exp-6" defer></script>
 </body>
 </html>
