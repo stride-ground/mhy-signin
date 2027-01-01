@@ -1,6 +1,8 @@
 package egress
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -57,6 +59,10 @@ func TestOpaqueGroupKeyStableAndSalted(t *testing.T) {
 	}
 	if key1 == OpaqueGroupKey("endpoint", "上海 电信", "salt-a") {
 		t.Fatal("type prefixes are not separated")
+	}
+	unsalted := sha256.Sum256([]byte("上海 电信"))
+	if key1 == "label:"+hex.EncodeToString(unsalted[:])[:16] {
+		t.Fatal("group key regressed to unsalted sha256 digest")
 	}
 }
 

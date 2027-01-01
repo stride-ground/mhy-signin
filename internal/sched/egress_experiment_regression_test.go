@@ -11,6 +11,7 @@ import (
 
 	"github.com/stride-ground/mhy-signin/internal/egress"
 	"github.com/stride-ground/mhy-signin/internal/netproxy"
+	"github.com/stride-ground/mhy-signin/internal/runner"
 	"github.com/stride-ground/mhy-signin/internal/store"
 )
 
@@ -679,6 +680,17 @@ func TestLaunchDueJobsRunnerStartStateMachine(t *testing.T) {
 			if accountID != account.ID || trigger != "schedule" {
 				t.Errorf("unexpected Start args account=%d trigger=%s", accountID, trigger)
 			}
+			probe := make(chan struct{})
+			go func() {
+				sc.planMu.Lock()
+				sc.planMu.Unlock()
+				close(probe)
+			}()
+			select {
+			case <-probe:
+			case <-time.After(200 * time.Millisecond):
+				return 0, errors.New("runner Start executed while planMu was held")
+			}
 			run, err := db.CreateRun(accountID, trigger)
 			if err != nil {
 				return 0, err
@@ -818,5 +830,88 @@ func TestLaunchDueJobsRunnerStartStateMachine(t *testing.T) {
 		if updated.Status != "skipped" || updated.ResultErrorType != "account_disabled" || updated.RunID != 0 {
 			t.Fatalf("disable-during-start job mismatch: %#v", updated)
 		}
+	})
+}
+
+func TestPositionOneGraduationReplanPreconditions(t *testing.T) {
+	setup := func(t *testing.T) (*store.DB, *runner.Manager, *Scheduler, store.ScheduleJob, store.ScheduleJob) {
+		t.Helper()
+		db, rm, sc := schedulerFixture(t)
+		enableExperiment(t, db, true)
+		proxy := createExperimentProxy(t, db, "graduate-precondition-proxy", "graduate-precondition")
+		first := createExperimentAccount(t, db, "graduate-precondition-a", true, false)
+		second := createExperimentAccount(t, db, "graduate-precondition-b", true, false)
+		assignExperimentProxy(t, db, first.ID, proxy.ID, netproxy.KindBBS)
+		assignExperimentProxy(t, db, second.ID, proxy.ID, netproxy.KindBBS)
+		sc.RunOnceAt(shanghai(2026, 12, 7, 4, 0))
+		jobs := firstExperimentJobs(t, db, "2026-12-07")
+		var position1, other store.ScheduleJob
+		for _, job := range jobs {
+			if job.EgressGroupPosition == 1 {
+				position1 = job
+			} else {
+				other = job
+			}
+		}
+		if position1.ID == 0 || other.ID == 0 {
+			t.Fatalf("precondition chain incomplete: %#v", jobs)
+		}
+		run, err := db.CreateRun(position1.AccountID, "schedule")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.FinishRun(run.ID, "success", `{}`, "", "签到成功。", "", 100); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.UpdateScheduleJobStatus(position1.ID, "queued", run.ID, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		return db, rm, sc, position1, other
+	}
+	assertGraduated := func(t *testing.T, db *store.DB, key string, accountID int64) {
+		t.Helper()
+		raw, err := db.GetRuntimeState(store.RuntimeStateEgressOrder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state egressRotationState
+		if err := json.Unmarshal([]byte(raw), &state); err != nil {
+			t.Fatal(err)
+		}
+		group := state.Groups[key]
+		if group == nil || len(group.Bucket2) != 1 || group.Bucket2[0] != accountID {
+			t.Fatalf("position-one graduation missing: %s", raw)
+		}
+	}
+
+	t.Run("experiment disabled still graduates but does not replan", func(t *testing.T) {
+		db, rm, sc, position1, other := setup(t)
+		defer db.Close()
+		defer rm.Close()
+		enableExperiment(t, db, false)
+		sc.reconcileFinishedJobs(shanghai(2026, 12, 7, 4, 5))
+		after, err := db.GetScheduleJob(other.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(after, other) {
+			t.Fatalf("disabled experiment graduation replanned/rewrote pending chain: before=%#v after=%#v", other, after)
+		}
+		assertGraduated(t, db, position1.EgressGroupKey, position1.AccountID)
+	})
+
+	t.Run("after cutoff still graduates but does not reclose chain", func(t *testing.T) {
+		db, rm, sc, position1, other := setup(t)
+		defer db.Close()
+		defer rm.Close()
+		sc.reconcileFinishedJobs(shanghai(2026, 12, 7, 4, 20))
+		after, err := db.GetScheduleJob(other.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(after, other) {
+			t.Fatalf("after-cutoff graduation reclosed frozen chain: before=%#v after=%#v", other, after)
+		}
+		assertGraduated(t, db, position1.EgressGroupKey, position1.AccountID)
 	})
 }
