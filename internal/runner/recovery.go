@@ -124,8 +124,7 @@ func (m *Manager) executeRecovery(runID int64, rec store.CaptchaRecovery) {
 	}
 	if prepared.UpdatedCookie != "" && prepared.UpdatedCookie != cookie {
 		if enc, err := m.box.EncryptSecret(prepared.UpdatedCookie); err == nil {
-			account.CNCookieEnc = enc
-			_, _ = m.db.UpdateAccount(account)
+			_ = m.db.UpdateAccountCookieEnc(account.ID, enc)
 		}
 	}
 

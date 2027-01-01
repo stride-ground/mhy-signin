@@ -203,12 +203,14 @@ func (s *Scheduler) RunOnceAt(now time.Time) {
 		s.mu.Unlock()
 		return
 	}
-	s.launchDueJobs(now)
+	launchHadError := s.launchDueJobs(now)
 	s.reconcileFinishedJobs(now)
 	s.runner.ProcessDueNotifications(1)
-	s.mu.Lock()
-	s.lastError = ""
-	s.mu.Unlock()
+	if !launchHadError {
+		s.mu.Lock()
+		s.lastError = ""
+		s.mu.Unlock()
+	}
 }
 
 func (s *Scheduler) ensureFirstWavePlan(day string, earliest int) error {
@@ -259,14 +261,15 @@ func (s *Scheduler) ensureFirstWavePlan(day string, earliest int) error {
 	return nil
 }
 
-func (s *Scheduler) launchDueJobs(now time.Time) {
+func (s *Scheduler) launchDueJobs(now time.Time) bool {
 	jobs, err := s.db.DueScheduleJobs(utcString(now), 5)
 	if err != nil {
 		s.mu.Lock()
 		s.lastError = err.Error()
 		s.mu.Unlock()
-		return
+		return true
 	}
+	hadError := false
 	for _, job := range jobs {
 		account, err := s.db.GetAccount(job.AccountID)
 		if err != nil || !account.Enabled {
@@ -282,10 +285,12 @@ func (s *Scheduler) launchDueJobs(now time.Time) {
 			s.mu.Lock()
 			s.lastError = err.Error()
 			s.mu.Unlock()
+			hadError = true
 			continue
 		}
 		_ = s.db.UpdateScheduleJobStatus(job.ID, "queued", runID, "", "")
 	}
+	return hadError
 }
 
 func isRetryable(status, errorType string) bool {

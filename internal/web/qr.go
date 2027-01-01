@@ -2,10 +2,12 @@ package web
 
 import (
 	"encoding/json"
-	"github.com/stride-ground/mhy-signin/internal/auth"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/stride-ground/mhy-signin/internal/auth"
 
 	"github.com/stride-ground/mhy-signin/internal/qrlogin"
 	"github.com/stride-ground/mhy-signin/internal/store"
@@ -142,8 +144,10 @@ func (s *Server) qrStatus(w http.ResponseWriter, r *http.Request, id int64) {
 				ls.ErrorMessageSafe = bindErr
 			}
 		} else if ls.DisplayName != "" {
-			accountID := s.upsertQRAccount(ls, cookies, result.UserInfo)
-			if accountID != 0 {
+			accountID, upsertErr := s.upsertQRAccount(ls, cookies, result.UserInfo)
+			if upsertErr != nil {
+				ls.ErrorMessageSafe = "扫码确认成功，但账号凭据保存失败，请重新发起扫码或联系管理员"
+			} else if accountID != 0 {
 				ls.ResultAccountID = accountID
 				s.auditQRCredentialWrite(r, ls, accountID, "qr.upsert")
 			}
@@ -183,28 +187,34 @@ func qrCredentials(cookies map[string]string, userInfo map[string]any) credentia
 	return credentialsIn{CNCookie: &cookie, SToken: &stoken, UID: &uid, STUID: &uid, MID: &mid}
 }
 
-func (s *Server) upsertQRAccount(ls store.LoginSession, cookies map[string]string, userInfo map[string]any) int64 {
+func (s *Server) upsertQRAccount(ls store.LoginSession, cookies map[string]string, userInfo map[string]any) (int64, error) {
 	a, err := s.db.GetAccountByDisplayName(ls.DisplayName)
 	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			return 0, err
+		}
 		a = store.Account{DisplayName: ls.DisplayName, CreatedBy: ls.CreatedBy, Enabled: true, DeviceJSON: jsonMarshal(DefaultDevice()), TaskConfigJSON: jsonMarshal(DefaultTaskConfig()), NotifyOnFailure: true, NotifyOnCaptcha: true, NotifyOnCredentialExpired: true}
 	}
 	creds := qrCredentials(cookies, userInfo)
 	if err := applyCredentials(s.box, &a, &creds); err != nil {
-		return 0
+		return 0, err
 	}
 	if a.ID != 0 {
-		updated, err := s.db.UpdateAccount(a)
-		if err == nil {
-			s.clearReauthIfSatisfied(updated)
-			return updated.ID
+		if err := s.db.UpdateAccountQRCredentials(a.ID, a.CNCookieEnc, a.STokenEnc, a.UID, a.STUID, a.MID); err != nil {
+			return 0, err
 		}
-		return 0
+		updated, err := s.db.GetAccount(a.ID)
+		if err != nil {
+			return 0, err
+		}
+		s.clearReauthIfSatisfied(updated)
+		return updated.ID, nil
 	}
 	created, err := s.db.CreateAccount(a)
-	if err == nil {
-		return created.ID
+	if err != nil {
+		return 0, err
 	}
-	return 0
+	return created.ID, nil
 }
 
 func (s *Server) bindQRAccount(ls store.LoginSession, cookies map[string]string, userInfo map[string]any) (int64, string) {
@@ -216,7 +226,10 @@ func (s *Server) bindQRAccount(ls store.LoginSession, cookies map[string]string,
 	if err := applyCredentials(s.box, &a, &creds); err != nil {
 		return 0, "凭据加密失败"
 	}
-	updated, err := s.db.UpdateAccount(a)
+	if err := s.db.UpdateAccountQRCredentials(a.ID, a.CNCookieEnc, a.STokenEnc, a.UID, a.STUID, a.MID); err != nil {
+		return 0, "凭据保存失败"
+	}
+	updated, err := s.db.GetAccount(a.ID)
 	if err != nil {
 		return 0, "凭据保存失败"
 	}

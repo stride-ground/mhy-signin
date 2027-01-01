@@ -288,14 +288,13 @@ func (s *Server) applyPluginPreflight(kind string, accounts []store.Account) {
 	for _, account := range accounts {
 		if s.accountRequiresReauth(account) {
 			if !account.ReauthRequired {
-				account.ReauthRequired = true
-				if updated, err := s.db.UpdateAccount(account); err == nil {
-					s.queueReauthNotification(updated)
+				if err := s.db.SetAccountReauthRequired(account.ID, true); err == nil {
+					account.ReauthRequired = true
+					s.queueReauthNotification(account)
 				}
 			}
 		} else if account.ReauthRequired {
-			account.ReauthRequired = false
-			_, _ = s.db.UpdateAccount(account)
+			_ = s.db.SetAccountReauthRequired(account.ID, false)
 		}
 	}
 }
@@ -402,9 +401,12 @@ func (s *Server) clearReauthIfSatisfied(account store.Account) store.Account {
 	if !account.ReauthRequired || s.accountRequiresReauth(account) {
 		return account
 	}
-	account.ReauthRequired = false
-	updated, err := s.db.UpdateAccount(account)
+	if err := s.db.SetAccountReauthRequired(account.ID, false); err != nil {
+		return account
+	}
+	updated, err := s.db.GetAccount(account.ID)
 	if err != nil {
+		account.ReauthRequired = false
 		return account
 	}
 	_ = s.db.Audit("system:qr", "account.reauth.cleared", "account", jsonNumber(account.ID), "", `{"path":"reauth_satisfied"}`)
@@ -425,8 +427,11 @@ func (s *Server) adminClearReauth(w http.ResponseWriter, r *http.Request, id int
 		writeError(w, 404, "账号不存在")
 		return
 	}
-	account.ReauthRequired = false
-	updated, err := s.db.UpdateAccount(account)
+	if err := s.db.SetAccountReauthRequired(account.ID, false); err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	updated, err := s.db.GetAccount(account.ID)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return

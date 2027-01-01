@@ -147,6 +147,35 @@ func (db *DB) UpdateAccount(a Account) (Account, error) {
 	return db.GetAccount(a.ID)
 }
 
+func (db *DB) updateAccountColumns(id int64, assignments string, args ...any) error {
+	args = append(args, Now(), id)
+	res, err := db.Exec("UPDATE accounts SET "+assignments+",updated_at=? WHERE id=?", args...)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (db *DB) UpdateAccountCookieEnc(id int64, cookieEnc string) error {
+	return db.updateAccountColumns(id, "cn_cookie_enc=?", cookieEnc)
+}
+
+func (db *DB) UpdateAccountDeviceJSON(id int64, deviceJSON string) error {
+	return db.updateAccountColumns(id, "device_json=?", deviceJSON)
+}
+
+func (db *DB) SetAccountReauthRequired(id int64, required bool) error {
+	return db.updateAccountColumns(id, "reauth_required=?", boolint(required))
+}
+
+func (db *DB) UpdateAccountQRCredentials(id int64, cnCookieEnc, stokenEnc, uid, stuid, mid string) error {
+	return db.updateAccountColumns(id, "cn_cookie_enc=?,stoken_enc=?,uid=?,stuid=?,mid=?", cnCookieEnc, stokenEnc, uid, stuid, mid)
+}
+
 func (db *DB) UpdateAccountWithProxyAssignments(a Account, assignments []AccountProxyAssignment) (Account, error) {
 	a = prepareAccountForUpdate(a)
 	tx, err := db.Begin()
