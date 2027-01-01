@@ -658,3 +658,35 @@ func TestEnableAfterLegacyStartedMarksPendingRowsCensoredWithoutChangingTimes(t 
 		t.Fatalf("pending legacy row was not censored after cutoff enable: %#v", secondAfter)
 	}
 }
+
+func TestFinalizeUnlinkedJobRowsZeroRollsBackRetryInsert(t *testing.T) {
+	db, rm, sc := schedulerFixture(t)
+	defer db.Close()
+	defer rm.Close()
+	account := createEnabledAccount(t, db, "竞态终态账号")
+	job := store.ScheduleJob{JobDate: "2026-12-07", Wave: "first", AccountID: account.ID, SlotIndex: 1, SlotValid: true, ScheduledAt: utcString(shanghai(2026, 12, 7, 5, 0)), Status: "queued"}
+	id, _, err := db.InsertScheduleJob(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.ID = id
+	if err := db.UpdateScheduleJobStatus(id, "succeeded", 0, "success", ""); err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := sc.finalizeUnlinkedJob(job, shanghai(2026, 12, 7, 7, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Updated || outcome.Notify {
+		t.Fatalf("stale job must not update or notify: %#v", outcome)
+	}
+	jobs, err := db.ListScheduleJobsAll("2026-12-07")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range jobs {
+		if candidate.Wave == "retry" && candidate.AccountID == account.ID {
+			t.Fatalf("rows=0 finalization must roll back speculative retry insert: %#v", candidate)
+		}
+	}
+}

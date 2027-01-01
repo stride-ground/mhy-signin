@@ -149,6 +149,9 @@ func (s *Scheduler) finalizeUnlinkedJob(job store.ScheduleJob, now time.Time) (f
 	if err != nil {
 		return outcome, err
 	}
+	if !outcome.Updated {
+		return outcome, nil
+	}
 	if err := tx.Commit(); err != nil {
 		return finalizeOutcome{}, err
 	}
@@ -233,6 +236,10 @@ func (s *Scheduler) reconcileFinishedJobs(now time.Time) bool {
 				hadError = true
 				continue
 			}
+			if !outcome.Updated {
+				tx.Rollback()
+				continue
+			}
 			if err := tx.Commit(); err != nil {
 				hadError = true
 				continue
@@ -311,6 +318,7 @@ func (s *Scheduler) cleanupInterruptedRunsAtStartup(now time.Time) {
 			hadError = true
 			continue
 		}
+		discardTx := false
 		if rows == 1 {
 			job, jobErr := store.GetScheduleJobByRunIDTx(tx, run.ID)
 			if jobErr == nil && job.Status == "queued" {
@@ -320,17 +328,25 @@ func (s *Scheduler) cleanupInterruptedRunsAtStartup(now time.Time) {
 					hadError = true
 					continue
 				}
-				if outcome.Notify {
-					notifications = append(notifications, outcome.Notification)
-				}
-				if outcome.GraduateKey != "" {
-					graduateKeys[outcome.GraduateKey] = true
+				if !outcome.Updated {
+					discardTx = true
+				} else {
+					if outcome.Notify {
+						notifications = append(notifications, outcome.Notification)
+					}
+					if outcome.GraduateKey != "" {
+						graduateKeys[outcome.GraduateKey] = true
+					}
 				}
 			} else if jobErr != nil && !errors.Is(jobErr, store.ErrNotFound) {
 				tx.Rollback()
 				hadError = true
 				continue
 			}
+		}
+		if discardTx {
+			tx.Rollback()
+			continue
 		}
 		if err := tx.Commit(); err != nil {
 			hadError = true
