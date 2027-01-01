@@ -1857,55 +1857,118 @@ window.testProxy = async function testProxy(id) {
 
 
 let qrTimer = null;
+const qrPollInFlight = new Set();
+const qrAutoPatchStarted = new Set();
+const qrPendingEnableAccounts = new Set();
+
+function qrBeforeUnloadHandler(event) {
+  if (!qrPendingEnableAccounts.size) return;
+  event.preventDefault();
+  event.returnValue = '';
+}
+
+function armQRPendingEnable(accountID) {
+  if (!accountID) return;
+  qrPendingEnableAccounts.add(Number(accountID));
+  window.addEventListener('beforeunload', qrBeforeUnloadHandler);
+}
+
+function clearQRPendingEnable(accountID) {
+  qrPendingEnableAccounts.delete(Number(accountID));
+  if (!qrPendingEnableAccounts.size) window.removeEventListener('beforeunload', qrBeforeUnloadHandler);
+}
+
+function closeQREnableFailedModal() {
+  if ($('qrEnableFailedModal')) $('qrEnableFailedModal').classList.add('hidden');
+}
+
+function qrUIDText(uid) {
+  return uid ? `（UID：${uid}，请核对）` : '（UID 请核对）';
+}
+
+function enterQRCreatedEditRecovery(accountID, displayName, reason) {
+  $('accountId').value = String(accountID);
+  $('qrEnableFailedAck').dataset.accountId = String(accountID);
+  setCredentialEditMode(true);
+  $('accountFormTitle').textContent = `编辑账号：${displayName}`;
+  editSnapshot = null;
+  $('qrEnableFailedMessage').textContent = `账号已创建但未启用，不会自动签到。启用/配置保存失败原因：${reason}。凭据已保存，不会丢失；请返回编辑检查容量或配置后点击“保存修改”。`;
+  $('qrEnableFailedModal').classList.remove('hidden');
+  showFormFeedback(`扫码授权成功，但账号尚未启用：${reason}。请在弹窗中选择下一步。`, 'error');
+}
+
+function buildQRAutoPatchPayload(context) {
+  const settingsPayload = {
+    display_name: $('displayName').value.trim() || context.displayName,
+    enabled: checked('accountEnabled'),
+    task_config: buildTaskConfig(),
+    proxy_assignments: buildProxyAssignments(),
+    notify_email_enabled: checked('notifyEnabled'),
+    notify_email: valueOrUndefined('notifyEmail'),
+    notify_on_failure: checked('notifyFailure'),
+    notify_on_captcha: checked('notifyCaptcha'),
+    notify_on_credential_expired: checked('notifyCredential'),
+    notify_on_success: checked('notifySuccess'),
+  };
+  if (!settingsPayload.notify_email) delete settingsPayload.notify_email;
+  return settingsPayload;
+}
+
+async function handleQRCreatedAccount(sessionID, data, context) {
+  $('qrPanel').classList.add('hidden');
+  if (!data.account_id) {
+    showFormFeedback(`扫码已确认，但账号写入失败：${data.message || '未知错误'}。当前表单配置已保留，请重新扫码或改用下方手动填写凭据。`, 'error');
+    loadAccounts();
+    return;
+  }
+  armQRPendingEnable(data.account_id);
+  if (qrAutoPatchStarted.has(sessionID)) return;
+  qrAutoPatchStarted.add(sessionID);
+  try {
+    const updated = await api(`/api/accounts/${data.account_id}`, {method: 'PATCH', body: JSON.stringify(buildQRAutoPatchPayload(context))});
+    if (updated.enabled === true) clearQRPendingEnable(data.account_id);
+    fillAccountForm(updated);
+    showFormFeedback(`扫码授权成功，账号「${updated.display_name}」已创建。你在扫码前勾选的签到内容和通知设置已保留并保存；如需验证能否跑通，请点击列表中的“立即签到”。`, 'success');
+  } catch (error) {
+    enterQRCreatedEditRecovery(data.account_id, $('displayName').value.trim() || context.displayName || '扫码账号', error.message || '未知错误');
+  }
+  loadAccounts();
+}
+
+function handleQRExistingAccount(data, context) {
+  $('qrPanel').classList.add('hidden');
+  if (!data.account_id) {
+    const target = context.mode === 'edit' ? '凭据写入失败' : '账号写入失败';
+    showFormFeedback(`扫码已确认，但${target}：${data.message || '未知错误'}。请重新扫码，或改用下方手动填写凭据。`, 'error');
+    loadAccounts();
+    return;
+  }
+  const disabledHint = data.account_enabled === false ? '该账号当前为停用状态，不会自动签到；如需启用请进入编辑。' : '';
+  if (context.mode === 'edit') {
+    showFormFeedback(`扫码重新授权成功：已更新「${context.displayName}」的国服 Cookie 与 SToken（UID：${data.uid || '未知'}）。请核对 UID 是否为当前账号的米哈游 UID；如不一致说明扫错了账号，需要重新扫码授权。${disabledHint}`, 'success');
+  } else {
+    showFormFeedback(`扫码授权成功：已更新既有账号「${context.displayName}」的凭据${qrUIDText(data.uid)}；该账号既有配置保留不变，如需修改请进入编辑。${disabledHint}`, 'success');
+  }
+  loadAccounts();
+}
+
 async function pollQr(id) {
+  if (qrPollInFlight.has(id)) return;
+  qrPollInFlight.add(id);
   try {
     const data = await api(`/api/auth/mihoyo/qr/${id}/status`);
     $('qrStatus').textContent = `状态：${data.status}${data.uid ? '，UID：' + data.uid : ''}`;
     if (data.status === 'confirmed') {
       clearInterval(qrTimer); qrTimer = null;
-      if (qrContext && qrContext.mode === 'edit') {
-        $('qrPanel').classList.add('hidden');
-        if (data.account_id) {
-          showFormFeedback(`扫码重新授权成功：已更新「${qrContext.displayName}」的国服 Cookie 与 SToken（UID：${data.uid || '未知'}）。请核对 UID 是否为当前账号的米哈游 UID；如不一致说明扫错了账号，需要重新扫码授权。`, 'success');
-        } else {
-          showFormFeedback(`扫码已确认，但凭据写入失败：${data.message || '未知错误'}。请重新扫码，或改用下方手动填写凭据。`, 'error');
-        }
-        qrContext = null;
-        loadAccounts();
-      } else {
-        const context = qrContext || {};
-        qrContext = null;
-        if (!data.account_id) {
-          showFormFeedback(`扫码已确认，但账号写入失败：${data.message || '未知错误'}。当前表单配置已保留，请重新扫码或改用下方手动填写凭据。`, 'error');
-          loadAccounts();
-          return;
-        }
-        const settingsPayload = {
-          display_name: $('displayName').value.trim() || context.displayName,
-          enabled: checked('accountEnabled'),
-          task_config: buildTaskConfig(),
-          proxy_assignments: buildProxyAssignments(),
-          notify_email_enabled: checked('notifyEnabled'),
-          notify_email: valueOrUndefined('notifyEmail'),
-          notify_on_failure: checked('notifyFailure'),
-          notify_on_captcha: checked('notifyCaptcha'),
-          notify_on_credential_expired: checked('notifyCredential'),
-          notify_on_success: checked('notifySuccess'),
-        };
-        if (!settingsPayload.notify_email) delete settingsPayload.notify_email;
-        try {
-          const updated = await api(`/api/accounts/${data.account_id}`, {method: 'PATCH', body: JSON.stringify(settingsPayload)});
-          fillAccountForm(updated);
-          showFormFeedback(`扫码授权成功，账号「${updated.display_name}」已创建。你在扫码前勾选的签到内容和通知设置已保留并保存；如需验证能否跑通，请点击列表中的“立即签到”。`, 'success');
-        } catch (error) {
-          showFormFeedback(`扫码授权成功，但保留表单配置失败：${error.message}。当前表单未重置，请检查后立即点击“保存修改”或重新编辑账号。`, 'error');
-        }
-        loadAccounts();
-      }
+      const context = qrContext || {};
+      qrContext = null;
+      if (data.created === true) await handleQRCreatedAccount(id, data, context);
+      else handleQRExistingAccount(data, context);
     } else if (['expired','error'].includes(data.status)) {
       clearInterval(qrTimer); qrTimer = null;
     }
   } catch (error) { clearInterval(qrTimer); qrTimer = null; toast(error.message, 'error'); }
+  finally { qrPollInFlight.delete(id); }
 }
 
 
@@ -2085,6 +2148,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   if ($('exitEditModal')) $('exitEditModal').addEventListener('click', (event) => {
     if (event.target === $('exitEditModal')) closeExitEditModal();
   });
+  if ($('qrEnableFailedReturn')) $('qrEnableFailedReturn').addEventListener('click', () => {
+    closeQREnableFailedModal();
+    $('accountFormTitle').scrollIntoView({block: 'start'});
+    if ($('saveAccountBtn')) $('saveAccountBtn').focus();
+  });
+  if ($('qrEnableFailedAck')) $('qrEnableFailedAck').addEventListener('click', () => {
+    clearQRPendingEnable(Number(($('qrEnableFailedAck').dataset.accountId || $('accountId').value || 0)));
+    closeQREnableFailedModal();
+  });
   if ($('accountForm')) $('accountForm').addEventListener('input', hideFormFeedback);
   if ($('confirmCredentialChange')) $('confirmCredentialChange').addEventListener('change', () => {
     setCredentialInputsEnabled(checked('confirmCredentialChange'));
@@ -2123,6 +2195,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       if (id) {
         const updated = await api(`/api/accounts/${id}`, {method: 'PATCH', body: JSON.stringify(payload)});
+        if (updated.enabled === true) clearQRPendingEnable(id);
         toast(`对「${updated.display_name}」的修改已保存成功。`, 'success');
         fillAccountForm(updated);
         showFormFeedback(`对「${updated.display_name}」的修改已保存成功。下方展示的是保存后的当前配置；未勾选“确认更改凭据”时凭据保持原设置，留空字段不会被修改。如需验证修改后能否跑通，请点击左侧列表中的“立即签到”。`, 'success');

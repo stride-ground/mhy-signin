@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -78,8 +77,14 @@ func (s *Server) qrSubroutes(w http.ResponseWriter, r *http.Request) {
 	writeError(w, 404, "not found")
 }
 
-func qrStatusOut(sess store.LoginSession, message string, keys []string, uid string) map[string]any {
-	return map[string]any{"session_id": sess.ID, "status": sess.Status, "message": message, "credential_keys": keys, "uid": uid, "account_id": sess.ResultAccountID, "bind_account_id": sess.BindAccountID}
+func (s *Server) qrStatusOut(sess store.LoginSession, message string, keys []string, uid string, created bool) map[string]any {
+	accountEnabled := false
+	if sess.ResultAccountID != 0 {
+		if account, err := s.db.GetAccount(sess.ResultAccountID); err == nil {
+			accountEnabled = account.Enabled
+		}
+	}
+	return map[string]any{"session_id": sess.ID, "status": sess.Status, "message": message, "credential_keys": keys, "uid": uid, "account_id": sess.ResultAccountID, "bind_account_id": sess.BindAccountID, "created": created, "account_enabled": accountEnabled}
 }
 
 func (s *Server) qrStatus(w http.ResponseWriter, r *http.Request, id int64) {
@@ -90,6 +95,9 @@ func (s *Server) qrStatus(w http.ResponseWriter, r *http.Request, id int64) {
 	if _, ok := s.requireAuth(w, r); !ok {
 		return
 	}
+	lock := &s.qrStatusLocks[uint64(id)%uint64(len(s.qrStatusLocks))]
+	lock.Lock()
+	defer lock.Unlock()
 	ls, err := s.db.GetLoginSession(id)
 	if err != nil {
 		writeError(w, 404, "扫码会话不存在")
@@ -109,9 +117,10 @@ func (s *Server) qrStatus(w http.ResponseWriter, r *http.Request, id int64) {
 		if v, ok := ui["aid"].(string); ok {
 			uid = v
 		}
-		writeJSON(w, 200, qrStatusOut(ls, ls.ErrorMessageSafe, keys, uid))
+		writeJSON(w, 200, s.qrStatusOut(ls, ls.ErrorMessageSafe, keys, uid, false))
 		return
 	}
+	created := false
 	result := s.qr.QueryQR(ls.Flow, ls.DeviceID, ls.Ticket)
 	ls.Status = result.Status
 	ls.ErrorMessageSafe = result.Message
@@ -144,17 +153,18 @@ func (s *Server) qrStatus(w http.ResponseWriter, r *http.Request, id int64) {
 				ls.ErrorMessageSafe = bindErr
 			}
 		} else if ls.DisplayName != "" {
-			accountID, upsertErr := s.upsertQRAccount(ls, cookies, result.UserInfo)
+			accountID, createdNew, upsertErr := s.upsertQRAccount(ls, cookies, result.UserInfo)
 			if upsertErr != nil {
 				ls.ErrorMessageSafe = "扫码确认成功，但账号凭据保存失败，请重新发起扫码或联系管理员"
 			} else if accountID != 0 {
 				ls.ResultAccountID = accountID
+				created = createdNew
 				s.auditQRCredentialWrite(r, ls, accountID, "qr.upsert")
 			}
 		}
 	}
 	_ = s.db.UpdateLoginSession(ls)
-	writeJSON(w, 200, qrStatusOut(ls, ls.ErrorMessageSafe, keys, uid))
+	writeJSON(w, 200, s.qrStatusOut(ls, ls.ErrorMessageSafe, keys, uid, created))
 }
 
 func (s *Server) auditQRCredentialWrite(r *http.Request, ls store.LoginSession, accountID int64, action string) {
@@ -187,34 +197,35 @@ func qrCredentials(cookies map[string]string, userInfo map[string]any) credentia
 	return credentialsIn{CNCookie: &cookie, SToken: &stoken, UID: &uid, STUID: &uid, MID: &mid}
 }
 
-func (s *Server) upsertQRAccount(ls store.LoginSession, cookies map[string]string, userInfo map[string]any) (int64, error) {
-	a, err := s.db.GetAccountByDisplayName(ls.DisplayName)
+func (s *Server) upsertQRAccount(ls store.LoginSession, cookies map[string]string, userInfo map[string]any) (int64, bool, error) {
+	accounts, err := s.db.ListAccounts(false)
 	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
-			return 0, err
-		}
-		a = store.Account{DisplayName: ls.DisplayName, CreatedBy: ls.CreatedBy, Enabled: true, DeviceJSON: jsonMarshal(DefaultDevice()), TaskConfigJSON: jsonMarshal(DefaultTaskConfig()), NotifyOnFailure: true, NotifyOnCaptcha: true, NotifyOnCredentialExpired: true}
+		return 0, false, err
+	}
+	a, found := matchAccountByNormalizedDisplayName(accounts, ls.DisplayName)
+	if !found {
+		a = store.Account{DisplayName: ls.DisplayName, CreatedBy: ls.CreatedBy, Enabled: false, DeviceJSON: jsonMarshal(DefaultDevice()), TaskConfigJSON: jsonMarshal(DefaultTaskConfig()), NotifyOnFailure: true, NotifyOnCaptcha: true, NotifyOnCredentialExpired: true}
 	}
 	creds := qrCredentials(cookies, userInfo)
 	if err := applyCredentials(s.box, &a, &creds); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if a.ID != 0 {
 		if err := s.db.UpdateAccountQRCredentials(a.ID, a.CNCookieEnc, a.STokenEnc, a.UID, a.STUID, a.MID); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		updated, err := s.db.GetAccount(a.ID)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		s.clearReauthIfSatisfied(updated)
-		return updated.ID, nil
+		return updated.ID, false, nil
 	}
 	created, err := s.db.CreateAccount(a)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return created.ID, nil
+	return created.ID, true, nil
 }
 
 func (s *Server) bindQRAccount(ls store.LoginSession, cookies map[string]string, userInfo map[string]any) (int64, string) {
