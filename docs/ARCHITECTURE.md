@@ -72,12 +72,14 @@ UI/API plaintext input
 创建扫码会话（仅 app_bbs）
   -> passport createQRLogin
   -> 前端展示二维码
-  -> 轮询 queryQRLoginStatus
+  -> 轮询 queryQRLoginStatus（服务端对同一扫码会话做幂等占位防护）
   -> confirmed 后提取 set-cookie/tokens
   -> SToken V2 exchange 补齐 ltoken/cookie_token
   -> cookie alias 同步与固定顺序格式化
   -> 秘密字段加密入库
-  -> 创建/绑定账号并写审计
+  -> 新建账号落 enabled=false 凭据占位；同名覆盖/重新授权只写凭据并保留配置
+  -> created=true 时前端 PATCH 启用/配置，服务端 PATCH 做权威容量与配置校验
+  -> 写审计
 ```
 
 ### 手动签到执行
@@ -102,9 +104,11 @@ Go 版不需要 Python 版的子进程 stdin/stdout 桥，也不需要一次性 
 
 ```text
 scheduler 后台循环
-  -> 04:30-06:00（半开区间）规划 90 个分钟格
-  -> 按日期/波次/账号 ID 确定性伪随机分配，秒级微扰 20-39 秒
-  -> 到点进入 runner 串行队列
+  -> legacy 默认：04:30-06:00（半开区间）规划 90 个分钟格
+  -> legacy 按日期/波次/账号 ID 确定性伪随机分配，秒级微扰 20-39 秒
+  -> 实验开启：同出口组首节点 04:15-04:30，后续节点按 60-90 分钟加 20-39 秒正微扰
+  -> 已开始日期冻结；04:15 cutoff 后新进入实验范围账号回退 legacy 并标 censored
+  -> 到点原子抢占后进入 runner 串行队列
   -> credential_expired/captcha 不自动重试
   -> failure/partial 在 06:30-08:30（半开区间）重试一次
   -> 通知写入 notification_events 持久化队列
@@ -162,6 +166,30 @@ BBS 社区签到硬 `1034` 的两阶段非阻塞恢复链路：
 - 验证码恢复 phase 1/2 的服务端 BBS 请求使用 `bbs` 作用域；恢复前 passport exchange 凭据补齐使用 `session_prep` 作用域。浏览器中的 Geetest 组件流量不经过该服务端代理机制。
 - 代理连通性测试是管理员显式操作，使用独立 8 秒 probe client 访问真实米游社/米哈游只读接口，不携带账号凭据；测试只证明代理到上游 HTTP 层可达，不证明账号能签到或不受风控。
 - 代理密码属于秘密材料；run summary、审计和普通用户 API 不输出代理 host/port/username/password。代理名称是面向用户的展示名，可进入 summary 以帮助判断本次出口配置。
+
+### 同出口长间隔调度实验（D-0036）
+
+```text
+管理员修改实验开关、账号出口、代理标签或批量出口配置
+  -> scheduler planMu 串行临界区
+  -> 计算 effective egress grouping snapshot diff 与容量
+  -> 同一数据库事务写入配置并局部重排受影响出口组
+  -> schedule_jobs 持久化实验 metadata / legacy 回退与 censored 标记
+  -> 到点原子抢占 job 后进入 runner 串行队列
+  -> run summary.network 记录执行时刻出口快照
+  -> admin/授权 agent 读取完整快照；普通用户只看到白名单字段
+```
+
+关键语义：
+
+- schema v11 新增 `scheduler_settings`、`proxies.egress_group_label`、`schedule_jobs` 实验 metadata 列，并在 `runtime_state` 持久保存分组 salt、排序 seed、轮换状态和最近开关变更。数据库连接仍是 `SetMaxOpenConns(1)`；事务内只能使用 tx-aware helper，不能嵌套调用 `*store.DB` 方法。
+- 分组只根据配置推导：system/direct 是固定组；代理组优先使用管理员标签，否则使用规范化 endpoint fingerprint。首个启用模块决定调度分组，BBS 优先、game.cn 兜底；scope=none 账号保持 legacy 排程且不占容量。
+- 实验开启时，同组首节点在 04:15–04:30 内确定并加 20–39 秒正微扰，后续节点递增 60–90 分钟加 20–39 秒正微扰；实验 job 不占用 legacy 分钟格，`slot_index` 为 NULL。
+- position 1 使用两桶无放回轮换：未执行过的成员在桶 1，执行到终态后毕业入桶 2；桶 1 空时交换并进入新 cycle。派发前 skipped、queue full 未建立 run、未链接 `dispatch_interrupted` 不消耗毕业名额；已建立 run 的零流量终态按“执行过”消耗名额。
+- 已开始日期冻结；04:15 cutoff 后新进入实验范围的账号回退 legacy 并写入 `egress_censored_reason=after_cutoff`。规划期分钟格耗尽的 `slot_exhausted` 行是 terminal，不冻结整天也不复活。
+- `planMu` 串行化配置 mutation、容量校验、写库、重排、首波规划和派发抢占；锁序为 `planMu → s.mu`。QR/代理连通性测试/SMTP/`runner.Start` 等外部 I/O 或队列交接不得进入 `planMu`。
+- job 状态迁移使用条件 UPDATE。job 终态、首波 retry 插入和 position 1 毕业写在同一事务中；通知负载只在事务提交后发放。正确性读取使用不截断或定向 tx-aware 查询，不使用展示型 LIMIT 查询。
+- 运行记录 `summary.network` 新增执行时刻快照与 run 级污染/混合出口标记。普通用户三个 run 展示面只保留既有白名单字段；admin 与显式授权 agent 才能读取完整实验快照。
 
 ### 异常操作指引
 
@@ -310,4 +338,4 @@ GET /api/agent/logs   首个消费者：使用说明迁入能力表，随发现�
 
 目标形态在单进程服务基础上演进：签到协议逻辑迁移为外部 Go 可执行插件（`plus/<kind>/<id>/<version>/`），宿主经 NDJSON stdin/stdout 与插件通信，`http_json` capability 由宿主代理并在发请求前注入秘密；插件调用严格发生在串行 runner 内。选择/回滚以数据库持久化 + hash 钉住 + fail closed 为信任链。契约权威 [PLUGIN_CONTRACT](PLUGIN_CONTRACT.md)；迁移分阶段进行，builtin 实现永久保留为回退。
 
-当前实现状态：`pluginapi/` 是宿主与插件共享的 v2 消息/manifest ABI；`internal/pluginhost` 负责包扫描、manifest/hash 校验、插件进程隔离、NDJSON 循环、`http_json` policy/秘密注入/响应脱敏、按部署配置执行传输/上游响应资源上限、result 校验与 runtime 错误归类；v2 已移除重复传输的 `body_json`，配置范围内的上游响应必须完整穿过内部协议，不靠截断适配帧大小；`plugins/bbs-mainline` 与 `plugins/game-cn-mainline` 是 reference 插件源码。SQLite schema v6 在 schema v5 基础上为 `web_users` 增加 `archived_at`；插件相关表自 schema v4 起保存 `plugin_selections`、`run_plugin_debug`、`runtime_state`；schema v7 起 `run_plugin_debug` 增加 `runtime_error` 列，持久化宿主侧失败直接原因（启动失败/协议违反/超时/无结果退出等），写入前与 stderr 一样按账号秘密脱敏，写入失败不再静默吞掉；schema v9 起 `audit_logs` 增加 `detail_json_privileged`，用于与普通安全审计详情分离存放白名单非秘密配置原值；schema v10 起新增 `proxies` 与 `account_proxy_assignments`（语义见“网络出口与代理”）。启动时可用 `MHY_PLUGIN_BBS=<id>@<version>` / `MHY_PLUGIN_GAME_CN=<id>@<version>` 只在尚无对应全局选择时 bootstrap；执行时按数据库选择和 sha256 fail closed，不做自动回退。外部插件参与运行时 summary 的 `impl` 为按模块对象；纯 builtin 运行保持兼容值 `builtin`。Phase 3 已增加账号级覆盖解析（账号覆盖 > 全局选择 > builtin）、schema v5 非秘密 `credential_schema`/`reauth_required` 标记、三档凭据兼容预检、扫码重授权/手动清除/重新预检三条清除路径、reauth 专属指引与插件运行时指引。管理端插件页支持按 `bbs`/`game.cn` 列表、扫描问题、全局选择、账号 canary、预览、确认与回退 builtin；运行详情对管理员展示逐调用 transcript、stderr 与实现 hash，普通用户不接收 `plugin_debug`。Phase 4 增加 manifest `tasks` 元数据：宿主为 `/api/task-schema` 与账号响应生成按生效实现解析的任务 schema；账号表单的社区板块与国服游戏子项由该元数据渲染，保存时只覆写已声明/既有 UI 管理字段并保留未知键。
+当前实现状态：`pluginapi/` 是宿主与插件共享的 v2 消息/manifest ABI；`internal/pluginhost` 负责包扫描、manifest/hash 校验、插件进程隔离、NDJSON 循环、`http_json` policy/秘密注入/响应脱敏、按部署配置执行传输/上游响应资源上限、result 校验与 runtime 错误归类；v2 已移除重复传输的 `body_json`，配置范围内的上游响应必须完整穿过内部协议，不靠截断适配帧大小；`plugins/bbs-mainline` 与 `plugins/game-cn-mainline` 是 reference 插件源码。SQLite schema v6 在 schema v5 基础上为 `web_users` 增加 `archived_at`；插件相关表自 schema v4 起保存 `plugin_selections`、`run_plugin_debug`、`runtime_state`；schema v7 起 `run_plugin_debug` 增加 `runtime_error` 列，持久化宿主侧失败直接原因（启动失败/协议违反/超时/无结果退出等），写入前与 stderr 一样按账号秘密脱敏，写入失败不再静默吞掉；schema v9 起 `audit_logs` 增加 `detail_json_privileged`，用于与普通安全审计详情分离存放白名单非秘密配置原值；schema v10 起新增 `proxies` 与 `account_proxy_assignments`（语义见“网络出口与代理”）；schema v11 起新增 `scheduler_settings`、代理出口组标签与 `schedule_jobs` 实验元数据（语义见“同出口长间隔调度实验”）。启动时可用 `MHY_PLUGIN_BBS=<id>@<version>` / `MHY_PLUGIN_GAME_CN=<id>@<version>` 只在尚无对应全局选择时 bootstrap；执行时按数据库选择和 sha256 fail closed，不做自动回退。外部插件参与运行时 summary 的 `impl` 为按模块对象；纯 builtin 运行保持兼容值 `builtin`。Phase 3 已增加账号级覆盖解析（账号覆盖 > 全局选择 > builtin）、schema v5 非秘密 `credential_schema`/`reauth_required` 标记、三档凭据兼容预检、扫码重授权/手动清除/重新预检三条清除路径、reauth 专属指引与插件运行时指引。管理端插件页支持按 `bbs`/`game.cn` 列表、扫描问题、全局选择、账号 canary、预览、确认与回退 builtin；运行详情对管理员展示逐调用 transcript、stderr 与实现 hash，普通用户不接收 `plugin_debug`。Phase 4 增加 manifest `tasks` 元数据：宿主为 `/api/task-schema` 与账号响应生成按生效实现解析的任务 schema；账号表单的社区板块与国服游戏子项由该元数据渲染，保存时只覆写已声明/既有 UI 管理字段并保留未知键。

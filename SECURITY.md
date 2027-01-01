@@ -53,6 +53,15 @@
 - 显式代理缺失、停用或配置无效时不得“尽力直连”；对应模块必须 fail closed 为 `proxy_invalid` 且不发出签到网络请求。
 - 代理连通性测试访问真实米游社/米哈游只读接口但不携带账号 Cookie/SToken；测试结果只说明代理到上游 HTTP 层可达，不代表凭据有效或风控可通过。
 
+## 出口分组与实验观测边界（D-0036）
+
+- 出口组标签、代理 endpoint、内部出口拓扑和分组成员关系属于受限运维元数据；只有管理员管理面可以展示标签原文或 endpoint，普通用户 API/页面不得输出这些信息。
+- 系统不探测、不保存、不展示真实公网出口 IP；分组只是根据 system/direct/代理配置与管理员声明推导的实验分组，不等于真实 IP 证明。
+- 分组 key 使用 `runtime_state` 中持久随机 salt 的加盐 HMAC 摘要，禁止回到无盐 digest；该 key 只用于跨天关联同一配置组，不是访问控制凭证。salt 与数据库一样应按敏感运维材料保护。
+- 普通用户 `summary.network` 只保留既有白名单字段，不接收 `network.run`、组类型/组键、出口标签、endpoint 或新增实验快照细节。admin 与显式授权 agent 通道可以读取完整快照，但仍不得包含代理密码、Cookie/SToken/Token 或任何凭据明文/密文。
+- agent `schedule_jobs` additive metadata 只允许输出 pseudonymous group key、组内序号、计划间隔、微扰和 censored 标记；不得输出标签原文、endpoint、代理认证材料或账号秘密。
+- `proxy.update` 审计只记录 endpoint/标签是否变化和 surrogate key，不记录原始标签、host、port、用户名或密码。批量出口配置审计只记录账号、模块、mode、failure_policy 与 surrogate key，不记录 endpoint 或认证材料。
+
 ## 日志访问令牌边界
 
 - 日志访问令牌明文等价于受限日志读取能力，必须按秘密信息处理；不得放入 URL、issue/PR、截图、commit message、公开日志或不受信任的 agent 上下文。
