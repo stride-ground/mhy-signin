@@ -290,7 +290,25 @@ func scheduleJobLogOut(row store.ScheduleJob, names map[int64]string) map[string
 	if row.SlotValid {
 		slot = row.SlotIndex
 	}
-	return map[string]any{"id": row.ID, "job_date": row.JobDate, "wave": row.Wave, "account_id": row.AccountID, "account_display_name": names[row.AccountID], "slot_index": slot, "scheduled_at": row.ScheduledAt, "status": row.Status, "run_id": nullableInt64(row.RunID), "parent_job_id": nullableInt64(row.ParentJobID), "result_status": nullable(row.ResultStatus), "result_error_type": nullable(row.ResultErrorType), "created_at": row.CreatedAt, "updated_at": row.UpdatedAt}
+	mode := row.ScheduleMode
+	if mode == "" {
+		mode = "legacy"
+	}
+	experiment := map[string]any{"mode": mode}
+	if mode == "egress_gap_v1" {
+		experiment["group_type"] = nullable(row.EgressGroupType)
+		experiment["group_key"] = nullable(row.EgressGroupKey)
+		experiment["scope"] = nullable(row.EgressScope)
+		experiment["position"] = row.EgressGroupPosition
+		experiment["gap_minutes"] = row.EgressGapMinutes
+		experiment["jitter_seconds"] = row.EgressJitterSeconds
+	}
+	if row.EgressCensoredReason != "" {
+		experiment["censored_reason"] = row.EgressCensoredReason
+	}
+	out := map[string]any{"id": row.ID, "job_date": row.JobDate, "wave": row.Wave, "account_id": row.AccountID, "account_display_name": names[row.AccountID], "slot_index": slot, "scheduled_at": row.ScheduledAt, "status": row.Status, "run_id": nullableInt64(row.RunID), "parent_job_id": nullableInt64(row.ParentJobID), "result_status": nullable(row.ResultStatus), "result_error_type": nullable(row.ResultErrorType), "created_at": row.CreatedAt, "updated_at": row.UpdatedAt}
+	out["egress_experiment"] = experiment
+	return out
 }
 
 func loginSessionLogOut(row store.LoginSession) map[string]any {
@@ -311,86 +329,112 @@ func logTypeSupportsRunID(value string) bool {
 	return false
 }
 
-func (s *Server) queryAuthorizedLogs(token store.LogAccessToken, types []string, fromUTC, toUTC string, limit int, runID int64) (map[string]any, error) {
+func truncateLogPage[T any](rows []T, limit int) ([]T, bool) {
+	if len(rows) > limit {
+		return rows[:limit], true
+	}
+	return rows, false
+}
+
+func logPageOut(items []map[string]any, truncated bool) map[string]any {
+	var nextBeforeID any
+	if truncated && len(items) > 0 {
+		nextBeforeID = items[len(items)-1]["id"]
+	}
+	return map[string]any{"count": len(items), "items": items, "truncated": truncated, "next_before_id": nextBeforeID}
+}
+
+func (s *Server) queryAuthorizedLogs(token store.LogAccessToken, types []string, fromUTC, toUTC string, limit int, runID int64, beforeID int64) (map[string]any, error) {
 	results := map[string]any{}
 	names := s.accountDisplayNames()
+	queryLimit := limit + 1
 	for _, logType := range types {
 		items := []map[string]any{}
+		truncated := false
 		switch logType {
 		case "run_records":
-			rows, err := s.db.ListRunRecordsRangeForRun(limit, fromUTC, toUTC, runID)
+			rows, err := s.db.ListRunRecordsRangeForRun(queryLimit, fromUTC, toUTC, runID, beforeID)
 			if err != nil {
 				return nil, err
 			}
+			rows, truncated = truncateLogPage(rows, limit)
 			for _, row := range rows {
 				items = append(items, runLogOut(row, names))
 			}
 		case "audit_logs":
-			rows, err := s.db.ListAuditLogsRange(limit, fromUTC, toUTC)
+			rows, err := s.db.ListAuditLogsRange(queryLimit, fromUTC, toUTC, beforeID)
 			if err != nil {
 				return nil, err
 			}
+			rows, truncated = truncateLogPage(rows, limit)
 			for _, row := range rows {
 				items = append(items, auditLogOut(row))
 			}
 		case "audit_logs_privileged":
-			rows, err := s.db.ListAuditLogsRange(limit, fromUTC, toUTC)
+			rows, err := s.db.ListAuditLogsRange(queryLimit, fromUTC, toUTC, beforeID)
 			if err != nil {
 				return nil, err
 			}
+			rows, truncated = truncateLogPage(rows, limit)
 			for _, row := range rows {
 				items = append(items, auditPrivilegedLogOut(row))
 			}
 		case "notification_events":
-			rows, err := s.db.ListNotificationEventsRange(limit, fromUTC, toUTC)
+			rows, err := s.db.ListNotificationEventsRange(queryLimit, fromUTC, toUTC, beforeID)
 			if err != nil {
 				return nil, err
 			}
+			rows, truncated = truncateLogPage(rows, limit)
 			for _, row := range rows {
 				items = append(items, notificationLogOut(row, names))
 			}
 		case "schedule_jobs":
-			rows, err := s.db.ListScheduleJobsRange(limit, fromUTC, toUTC)
+			rows, err := s.db.ListScheduleJobsRange(queryLimit, fromUTC, toUTC, beforeID)
 			if err != nil {
 				return nil, err
 			}
+			rows, truncated = truncateLogPage(rows, limit)
 			for _, row := range rows {
 				items = append(items, scheduleJobLogOut(row, names))
 			}
 		case "login_sessions":
-			rows, err := s.db.ListLoginSessionsRange(limit, fromUTC, toUTC)
+			rows, err := s.db.ListLoginSessionsRange(queryLimit, fromUTC, toUTC, beforeID)
 			if err != nil {
 				return nil, err
 			}
+			rows, truncated = truncateLogPage(rows, limit)
 			for _, row := range rows {
 				items = append(items, loginSessionLogOut(row))
 			}
 		case "plugin_diagnostics":
-			rows, err := s.db.ListRunPluginDebugRangeForRun(limit, fromUTC, toUTC, runID)
+			rows, err := s.db.ListRunPluginDebugRangeForRun(queryLimit, fromUTC, toUTC, runID, beforeID)
 			if err != nil {
 				return nil, err
 			}
+			rows, truncated = truncateLogPage(rows, limit)
 			for _, row := range rows {
 				items = append(items, pluginDiagnosticLogOut(row))
 			}
 		case "plugin_observations":
-			rows, err := s.db.ListRunPluginDebugRangeForRun(limit, fromUTC, toUTC, runID)
+			rows, err := s.db.ListRunPluginDebugRangeForRun(queryLimit, fromUTC, toUTC, runID, beforeID)
 			if err != nil {
 				return nil, err
 			}
+			rows, truncated = truncateLogPage(rows, limit)
 			for _, row := range rows {
 				items = append(items, pluginObservationLogOut(row))
 			}
 		case "plugin_debug_transcripts":
-			rows, err := s.db.ListRunPluginDebugRangeForRun(limit, fromUTC, toUTC, runID)
+			rows, err := s.db.ListRunPluginDebugRangeForRun(queryLimit, fromUTC, toUTC, runID, beforeID)
 			if err != nil {
 				return nil, err
 			}
+			rows, truncated = truncateLogPage(rows, limit)
 			for _, row := range rows {
 				items = append(items, pluginDebugTranscriptLogOut(row))
 			}
 		}
-		results[logType] = map[string]any{"count": len(items), "items": items}
+		results[logType] = logPageOut(items, truncated)
 	}
 	return results, nil
 }
@@ -447,6 +491,23 @@ func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	beforeID := int64(0)
+	if raw := strings.TrimSpace(r.URL.Query().Get("before_id")); raw != "" {
+		parsed, convErr := strconv.ParseInt(raw, 10, 64)
+		if convErr != nil || parsed < 1 {
+			writeError(w, 422, "before_id 必须是正整数")
+			return
+		}
+		rawTypes := strings.TrimSpace(r.URL.Query().Get("types"))
+		if rawTypes == "" {
+			rawTypes = strings.TrimSpace(r.URL.Query().Get("type"))
+		}
+		if strings.EqualFold(rawTypes, "all") || len(types) != 1 {
+			writeError(w, 422, "before_id 只能与显式单一日志类型组合")
+			return
+		}
+		beforeID = parsed
+	}
 	hasDebugTranscripts := false
 	for _, logType := range types {
 		if logType == "plugin_debug_transcripts" {
@@ -468,12 +529,12 @@ func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fromUTC, toUTC := s.logDatesUTC(from, to)
-	results, err := s.queryAuthorizedLogs(token, types, fromUTC, toUTC, limit, runID)
+	results, err := s.queryAuthorizedLogs(token, types, fromUTC, toUTC, limit, runID, beforeID)
 	if err != nil {
 		writeError(w, 500, "日志查询失败")
 		return
 	}
-	detail := map[string]any{"types": types, "date_from": from, "date_to": to, "limit": limit, "run_id": runID}
+	detail := map[string]any{"types": types, "date_from": from, "date_to": to, "limit": limit, "run_id": runID, "before_id": beforeID}
 	encodedDetail, _ := json.Marshal(detail)
 	_ = s.db.Audit("agent:"+token.TokenPrefix, "log_access.query", "log_access_token", fmtInt(token.ID), auth.ClientIP(r), string(encodedDetail))
 	writeJSON(w, 200, map[string]any{
@@ -483,6 +544,7 @@ func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request) {
 		"date_to":      nullable(to),
 		"limit":        limit,
 		"run_id":       nullableInt64(runID),
+		"before_id":    nullableInt64(beforeID),
 		"token": map[string]any{
 			"id":           token.ID,
 			"name":         token.Name,
@@ -510,13 +572,14 @@ func (s *Server) logsQueryCapability() agentCapability {
 			{Name: "types", Required: false, Default: "该 token 授权的全部类型", Description: "逗号分隔的日志类型列表；all 与省略等价。可选值：" + typeList + "。包含未知类型或超出 token 授权范围的类型时整个请求返回 403，不消耗使用次数。"},
 			{Name: "date_from / date_to", Required: false, Default: "token 自身的日期范围；token 允许全部日期时不过滤", Description: "必须同时提供或同时省略，格式 YYYY-MM-DD，起止日期均为闭区间，按服务调度时区解释。请求范围超出 token 授权日期范围返回 403，不消耗使用次数。"},
 			{Name: "run_id", Required: false, Default: "不按 run 过滤", Description: "正整数 run id；只支持 run_records、plugin_diagnostics、plugin_observations、plugin_debug_transcripts。用于精确复查某个 run 的写证据或调试 transcript。"},
+			{Name: "before_id", Required: false, Default: "从最新记录开始", Description: "正整数游标；只返回 id 小于该值的记录。只能与解析后的单一日志类型组合；与多类型、types=all 或授权多类型 token 的省略默认展开组合时返回 422，且不消耗使用次数。"},
 			{Name: "limit", Required: false, Default: "100；包含 plugin_debug_transcripts 且未显式指定时为 20", Description: "每种日志类型最多返回的条数，通常必须介于 1-500；包含 plugin_debug_transcripts 时显式 limit 必须在 1-20 之间，避免单次返回过多大 transcript。"},
 		},
-		Success: agentSuccessDoc{Status: 200, Shape: "{generated_at, timezone, date_from, date_to, limit, run_id, token:{id,name,token_prefix,expires_at,usage_limit,unlimited,use_count,log_types}, results:{<type>:{count, items}}}"},
+		Success: agentSuccessDoc{Status: 200, Shape: "{generated_at, timezone, date_from, date_to, limit, run_id, before_id, token:{id,name,token_prefix,expires_at,usage_limit,unlimited,use_count,log_types}, results:{<type>:{count, items, truncated, next_before_id}}}"},
 		Errors: []agentErrorDoc{
 			{Status: 401, When: "缺少 Bearer token，或 token 无效、过期、已撤销、使用次数已用尽"},
 			{Status: 403, When: "请求日志类型未知或超出 token 授权范围，或日期范围无效/超出 token 授权范围"},
-			{Status: 422, When: "limit/run_id 参数非法，或 run_id 用于不支持的日志类型"},
+			{Status: 422, When: "limit/run_id/before_id 参数非法，run_id 用于不支持的日志类型，或 before_id 与多类型/all/默认多类型展开组合"},
 			{Status: 405, When: "使用了非 GET 方法"},
 		},
 		Examples: []agentExampleDoc{
@@ -524,9 +587,12 @@ func (s *Server) logsQueryCapability() agentCapability {
 			{Title: "查询某天签到运行与插件观测投影", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=run_records,plugin_observations&date_from=2026-12-13&date_to=2026-12-13&limit=100\""},
 			{Title: "精确复查一个 run 的原始插件调试 transcript", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=plugin_debug_transcripts&run_id=84\""},
 			{Title: "复查通知设置公开地址的规范化前后值", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=audit_logs_privileged&date_from=2026-12-21&date_to=2026-12-21\""},
+			{Title: "按游标翻下一页审计日志", Command: "curl -H \"Authorization: Bearer <token>\" \"https://<部署域名>/api/agent/logs?types=audit_logs&limit=100&before_id=<上一页 next_before_id>\""},
 		},
 		Notes: []string{
-			"参数校验通过后、执行查询前会先原子消耗一次使用次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。请先确认参数合法再发起请求。",
+			"参数校验通过后、执行查询前会先原子消耗一次使用次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。请先确认参数合法再发起请求。类型、日期、limit/run_id/before_id 等前置校验失败不消耗次数。",
+			"results.<type> 统一包含 count、items、truncated、next_before_id。记录按 id 降序排列；truncated=true 时用 next_before_id 作为下一次 before_id 继续翻页，语义是 id<cursor，因此不会重复上一页最后一行。truncated=false 时 next_before_id 为 null。id 只保证单调分页顺序，不保证连续。before_id 只能用于单一日志类型；多类型请求不加 before_id 时，各类型仍有各自独立的 truncated/next_before_id。",
+			"schedule_jobs.items[].egress_experiment 是 additive 实验元数据对象：legacy 行至少含 mode='legacy'；egress_gap_v1 行含 group_type/group_key/scope/position/gap_minutes/jitter_seconds；如适用另含 censored_reason。这里只输出加盐 surrogate key，绝不输出口组标签原文、代理 endpoint、用户名或密码。",
 			"一次性 token（usage_limit=1）只能成功查询一次；日常查询建议省略 types 一次拿全授权范围，包含 plugin_debug_transcripts 时优先用 run_id 精确复查，避免浪费次数。",
 			"该接口只覆盖 SQLite 中的结构化运营记录，不包含服务器 stdout/systemd journal。",
 			"audit_logs_privileged 是管理员显式授权的高权限审计详情类型：与普通 audit_logs 返回同一批审计行，但额外输出 detail_privileged；当前只用于白名单非秘密配置原值（现阶段为 public_base_url 的规范化前后值），用于排查配置错写。Cookie/SToken/LToken/ticket/云游戏 token/SMTP 密码/加密密钥/日志 token 等秘密不得进入该字段。items[] 形状在 audit_logs 基础上增加 detail_privileged。",

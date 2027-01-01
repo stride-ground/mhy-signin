@@ -202,7 +202,7 @@ internal/guidance/registry.json（权威对照表，嵌入二进制）
 | `audit_logs` | 用户/管理员/agent 行为审计 | `created_at` | 只输出 `detail_json_safe`；通知设置审计普通层只含布尔状态，不含配置原值 |
 | `audit_logs_privileged` | 高权限审计详情 | `created_at` | 高权限显式授权；返回同一批审计行并额外输出 `detail_privileged`；当前白名单仅 `public_base_url` 规范化前后值这一非秘密配置事实；凭据秘密不得进入 |
 | `notification_events` | 通知投递记录 | `created_at` | 不输出邮件 subject/body |
-| `schedule_jobs` | 调度任务记录 | `scheduled_at` | 只输出调度状态和结果元数据 |
+| `schedule_jobs` | 调度任务记录 | `scheduled_at` | 只输出调度状态、结果元数据和 additive `egress_experiment` surrogate 元数据；不输出出口组标签原文、代理 endpoint、用户名或密码 |
 | `login_sessions` | 扫码会话状态 | `created_at` | 不输出 ticket、二维码 URL、设备 ID、凭据密文/明文 |
 | `plugin_diagnostics` | 插件运行诊断 | `created_at` | 只输出 status/runtime_error/stderr_safe 摘录；不含 transcript |
 | `plugin_observations` | 插件运维观测投影 | `created_at` | 查询时从 transcript 派生日志摘要、capability 摘要、设备/fp 存在性、挑战/任务白名单事实和 `signin_evidence`；不输出 body 原文、请求/响应头原文、设备 ID/fp/gt/challenge 原值 |
@@ -217,10 +217,12 @@ Authorization: Bearer <token>
 
 - `types` 可为一个或多个逗号分隔类型；省略或 `types=all` 表示该 token 已授权的全部类型，而不是系统全部类型的强制放大。
 - `date_from`/`date_to` 必须同时提供或同时省略，格式 `YYYY-MM-DD`，起止日期均为闭区间；日期按服务调度时区转换为 UTC 查询边界。省略时使用 token 自身日期范围；token 若允许全部日期则不加日期过滤。
-- `limit` 默认 100，单类型最大 500；包含 `plugin_debug_transcripts` 时显式 limit 最大 20，未显式指定时默认降为 20。
+- `limit` 默认 100，单类型最大 500；包含 `plugin_debug_transcripts` 时显式 limit 最大 20，未显式指定时默认降为 20。服务端用 `limit+1` one-extra-row 判断后续页。
+- 每类结果仍按 `id DESC` 排列；`results.<type>` 内含 `count/items/truncated/next_before_id`。`truncated=false` 时 `next_before_id` 为显式 null。
+- `before_id` 可选，语义为只返回 `id` 严格小于该值的行；携带时必须显式查询单一日志类型。非正整数、多类型、`types=all` 或授权多类型 token 的省略默认展开组合在消耗次数前返回 422。完整采集先用多类型首轮，发现某类 `truncated=true` 后对该类单类型逐页翻取；每次翻页消耗一次 token use，签发导出 token 时要按预计页数预留次数。
 - `run_id` 可选，仅适用于 `run_records`、`plugin_diagnostics`、`plugin_observations`、`plugin_debug_transcripts`，用于精确复查单个 run。
 - token 无对应类型或日期授权时返回 403；token 缺失、过期、撤销或次数用尽返回 401。
-- 查询成功前先原子消耗次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。审计只记录 token 前缀、类型、日期、limit 和 run_id，不记录完整 token。
+- 查询成功前先原子消耗次数；即使后续数据库查询失败，一次性 token 也可能已被消耗。审计只记录 token 前缀、类型、日期、limit、run_id 和 before_id，不记录完整 token。
 - schema v9 起 `audit_logs` 同时保存 `detail_json_safe` 与 `detail_json_privileged`：普通 `audit_logs` agent 类型和既有 token 只使用前者；`audit_logs_privileged` 才把后者作为 `detail_privileged` 输出。管理员 WebUI/管理 API 属于全权限操作面，会把后者与普通详情并排展示给管理员。后者不是秘密通道，只允许写经过评审的白名单非秘密配置原值；当前唯一写入点是通知设置成功保存时的 `public_base_url` 规范化 before/after。
 
 该功能不提供服务器 stdout/systemd journal 访问；这些进程日志没有进入 SQLite，不在当前数据流内。例外桥接：插件运行失败时宿主会写一行脱敏日志到 stdout（`插件运行失败 run=<id> kind=<kind> plugin=<id>@<version> runtime_error=<原因>`），使 journalctl 等进程日志层能直接定位失败原因，明细仍需经 SQLite 诊断行或管理员 WebUI 查询。

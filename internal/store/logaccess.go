@@ -163,6 +163,31 @@ func logLimit(limit int) int {
 	return limit
 }
 
+func logAccessRangeLimit(limit int) int {
+	if limit <= 0 {
+		return 100
+	}
+	if limit > 501 {
+		return 501
+	}
+	return limit
+}
+
+func optionalBeforeID(values []int64) int64 {
+	if len(values) == 0 {
+		return 0
+	}
+	return values[0]
+}
+
+func addBeforeIDFilter(where string, args []any, beforeID int64) (string, []any) {
+	if beforeID > 0 {
+		where += " AND id<?"
+		args = append(args, beforeID)
+	}
+	return where, args
+}
+
 func timeRangeFilter(column, fromUTC, toUTC string) (string, []any) {
 	clause := strings.Builder{}
 	args := []any{}
@@ -177,9 +202,10 @@ func timeRangeFilter(column, fromUTC, toUTC string) (string, []any) {
 	return clause.String(), args
 }
 
-func (db *DB) ListAuditLogsRange(limit int, fromUTC, toUTC string) ([]AuditLog, error) {
+func (db *DB) ListAuditLogsRange(limit int, fromUTC, toUTC string, beforeIDs ...int64) ([]AuditLog, error) {
 	where, args := timeRangeFilter("created_at", fromUTC, toUTC)
-	args = append(args, logLimit(limit))
+	where, args = addBeforeIDFilter(where, args, optionalBeforeID(beforeIDs))
+	args = append(args, logAccessRangeLimit(limit))
 	rows, err := db.Query("SELECT "+auditCols+" FROM audit_logs WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
 	if err != nil {
 		return nil, err
@@ -196,17 +222,18 @@ func (db *DB) ListAuditLogsRange(limit int, fromUTC, toUTC string) ([]AuditLog, 
 	return out, rows.Err()
 }
 
-func (db *DB) ListRunRecordsRange(limit int, fromUTC, toUTC string) ([]RunRecord, error) {
-	return db.ListRunRecordsRangeForRun(limit, fromUTC, toUTC, 0)
+func (db *DB) ListRunRecordsRange(limit int, fromUTC, toUTC string, beforeIDs ...int64) ([]RunRecord, error) {
+	return db.ListRunRecordsRangeForRun(limit, fromUTC, toUTC, 0, beforeIDs...)
 }
 
-func (db *DB) ListRunRecordsRangeForRun(limit int, fromUTC, toUTC string, runID int64) ([]RunRecord, error) {
+func (db *DB) ListRunRecordsRangeForRun(limit int, fromUTC, toUTC string, runID int64, beforeIDs ...int64) ([]RunRecord, error) {
 	where, args := timeRangeFilter("started_at", fromUTC, toUTC)
 	if runID > 0 {
 		where += " AND id=?"
 		args = append(args, runID)
 	}
-	args = append(args, logLimit(limit))
+	where, args = addBeforeIDFilter(where, args, optionalBeforeID(beforeIDs))
+	args = append(args, logAccessRangeLimit(limit))
 	rows, err := db.Query("SELECT "+runCols+" FROM run_records WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
 	if err != nil {
 		return nil, err
@@ -223,9 +250,10 @@ func (db *DB) ListRunRecordsRangeForRun(limit int, fromUTC, toUTC string, runID 
 	return out, rows.Err()
 }
 
-func (db *DB) ListNotificationEventsRange(limit int, fromUTC, toUTC string) ([]NotificationEvent, error) {
+func (db *DB) ListNotificationEventsRange(limit int, fromUTC, toUTC string, beforeIDs ...int64) ([]NotificationEvent, error) {
 	where, args := timeRangeFilter("created_at", fromUTC, toUTC)
-	args = append(args, logLimit(limit))
+	where, args = addBeforeIDFilter(where, args, optionalBeforeID(beforeIDs))
+	args = append(args, logAccessRangeLimit(limit))
 	rows, err := db.Query("SELECT id,account_id,event_type,recipient,status,error_message_safe,subject,body,not_before,processed_at,created_at FROM notification_events WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
 	if err != nil {
 		return nil, err
@@ -250,9 +278,10 @@ func (db *DB) ListNotificationEventsRange(limit int, fromUTC, toUTC string) ([]N
 	return out, rows.Err()
 }
 
-func (db *DB) ListScheduleJobsRange(limit int, fromUTC, toUTC string) ([]ScheduleJob, error) {
+func (db *DB) ListScheduleJobsRange(limit int, fromUTC, toUTC string, beforeIDs ...int64) ([]ScheduleJob, error) {
 	where, args := timeRangeFilter("scheduled_at", fromUTC, toUTC)
-	args = append(args, logLimit(limit))
+	where, args = addBeforeIDFilter(where, args, optionalBeforeID(beforeIDs))
+	args = append(args, logAccessRangeLimit(limit))
 	rows, err := db.Query("SELECT "+jobCols+" FROM schedule_jobs WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
 	if err != nil {
 		return nil, err
@@ -269,9 +298,10 @@ func (db *DB) ListScheduleJobsRange(limit int, fromUTC, toUTC string) ([]Schedul
 	return out, rows.Err()
 }
 
-func (db *DB) ListLoginSessionsRange(limit int, fromUTC, toUTC string) ([]LoginSession, error) {
+func (db *DB) ListLoginSessionsRange(limit int, fromUTC, toUTC string, beforeIDs ...int64) ([]LoginSession, error) {
 	where, args := timeRangeFilter("created_at", fromUTC, toUTC)
-	args = append(args, logLimit(limit))
+	where, args = addBeforeIDFilter(where, args, optionalBeforeID(beforeIDs))
+	args = append(args, logAccessRangeLimit(limit))
 	rows, err := db.Query("SELECT "+loginCols+" FROM login_sessions WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
 	if err != nil {
 		return nil, err
@@ -288,17 +318,18 @@ func (db *DB) ListLoginSessionsRange(limit int, fromUTC, toUTC string) ([]LoginS
 	return out, rows.Err()
 }
 
-func (db *DB) ListRunPluginDebugRange(limit int, fromUTC, toUTC string) ([]RunPluginDebug, error) {
-	return db.ListRunPluginDebugRangeForRun(limit, fromUTC, toUTC, 0)
+func (db *DB) ListRunPluginDebugRange(limit int, fromUTC, toUTC string, beforeIDs ...int64) ([]RunPluginDebug, error) {
+	return db.ListRunPluginDebugRangeForRun(limit, fromUTC, toUTC, 0, beforeIDs...)
 }
 
-func (db *DB) ListRunPluginDebugRangeForRun(limit int, fromUTC, toUTC string, runID int64) ([]RunPluginDebug, error) {
+func (db *DB) ListRunPluginDebugRangeForRun(limit int, fromUTC, toUTC string, runID int64, beforeIDs ...int64) ([]RunPluginDebug, error) {
 	where, args := timeRangeFilter("created_at", fromUTC, toUTC)
 	if runID > 0 {
 		where += " AND run_id=?"
 		args = append(args, runID)
 	}
-	args = append(args, logLimit(limit))
+	where, args = addBeforeIDFilter(where, args, optionalBeforeID(beforeIDs))
+	args = append(args, logAccessRangeLimit(limit))
 	rows, err := db.Query("SELECT id,run_id,kind,plugin_id,version,sha256,status,runtime_error,transcript_json,stderr_safe,created_at FROM run_plugin_debug WHERE 1=1"+where+" ORDER BY id DESC LIMIT ?", args...)
 	if err != nil {
 		return nil, err
