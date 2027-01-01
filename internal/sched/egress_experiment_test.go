@@ -526,3 +526,135 @@ func TestStartupCrashCleanupMatrix(t *testing.T) {
 		})
 	}
 }
+
+func TestCutoffStartedDateAddsMissingLegacyFallbackWithoutRewritingChain(t *testing.T) {
+	db, rm, sc := schedulerFixture(t)
+	defer db.Close()
+	defer rm.Close()
+	enableExperiment(t, db, true)
+	proxy := createExperimentProxy(t, db, "mixed-cutoff-proxy", "mixed cutoff")
+	first := createExperimentAccount(t, db, "mixed已有成功", true, false)
+	second := createExperimentAccount(t, db, "mixed已有待跑", true, false)
+	assignExperimentProxy(t, db, first.ID, proxy.ID, netproxy.KindBBS)
+	assignExperimentProxy(t, db, second.ID, proxy.ID, netproxy.KindBBS)
+	sc.RunOnceAt(shanghai(2026, 12, 7, 4, 0))
+	firstJob, err := db.FirstWaveJob("2026-12-07", first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondBefore, err := db.FirstWaveJob("2026-12-07", second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateScheduleJobStatus(firstJob.ID, "succeeded", 0, "success", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	late := createExperimentAccount(t, db, "mixed新增", true, false)
+	assignExperimentProxy(t, db, late.ID, proxy.ID, netproxy.KindBBS)
+	result, err := sc.ReplanAll(shanghai(2026, 12, 7, 5, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.SkippedDates["2026-12-07"] != "already_started" {
+		t.Fatalf("started date must still be reported frozen: %#v", result)
+	}
+	lateJob, err := db.FirstWaveJob("2026-12-07", late.ID)
+	if err != nil {
+		t.Fatalf("late account must receive additive legacy fallback: %v", err)
+	}
+	if lateJob.ScheduleMode != egress.ModeLegacy || !lateJob.SlotValid || lateJob.EgressCensoredReason != "after_cutoff" {
+		t.Fatalf("late fallback metadata mismatch: %#v", lateJob)
+	}
+	lateAt, err := parseStoreTime(lateJob.ScheduledAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lateAt.Before(windowEndUTC("2026-12-07", 5*60, sc.tz)) {
+		t.Fatalf("late fallback should use remaining legacy slots after 05:00: %s", lateAt.In(sc.tz))
+	}
+	secondAfter, err := db.FirstWaveJob("2026-12-07", second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secondAfter.ScheduleMode != egress.ModeEgressGapV1 || secondAfter.ScheduledAt != secondBefore.ScheduledAt || secondAfter.EgressGroupPosition != secondBefore.EgressGroupPosition {
+		t.Fatalf("existing experiment chain rewritten: before=%#v after=%#v", secondBefore, secondAfter)
+	}
+}
+
+func TestCutoffStartedDateDeletesPendingExperimentRowForDisabledAccount(t *testing.T) {
+	db, rm, sc := schedulerFixture(t)
+	defer db.Close()
+	defer rm.Close()
+	enableExperiment(t, db, true)
+	proxy := createExperimentProxy(t, db, "disable-cutoff-proxy", "disable cutoff")
+	a := createExperimentAccount(t, db, "disableA", true, false)
+	b := createExperimentAccount(t, db, "disableB", true, false)
+	c := createExperimentAccount(t, db, "disableC", true, false)
+	for _, account := range []store.Account{a, b, c} {
+		assignExperimentProxy(t, db, account.ID, proxy.ID, netproxy.KindBBS)
+	}
+	sc.RunOnceAt(shanghai(2026, 12, 7, 4, 0))
+	aJob, err := db.FirstWaveJob("2026-12-07", a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateScheduleJobStatus(aJob.ID, "succeeded", 0, "success", ""); err != nil {
+		t.Fatal(err)
+	}
+	bBefore, err := db.FirstWaveJob("2026-12-07", b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Enabled = false
+	if _, err := db.UpdateAccount(c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sc.ReplanAll(shanghai(2026, 12, 7, 5, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.FirstWaveJob("2026-12-07", c.ID); err == nil {
+		t.Fatal("disabled account pending experiment row must be deleted even on mixed started date")
+	}
+	bAfter, err := db.FirstWaveJob("2026-12-07", b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bAfter.ScheduledAt != bBefore.ScheduledAt || bAfter.EgressGroupPosition != bBefore.EgressGroupPosition {
+		t.Fatalf("remaining chain must not be re-closed on started date: before=%#v after=%#v", bBefore, bAfter)
+	}
+}
+
+func TestEnableAfterLegacyStartedMarksPendingRowsCensoredWithoutChangingTimes(t *testing.T) {
+	db, rm, sc := schedulerFixture(t)
+	defer db.Close()
+	defer rm.Close()
+	first := createExperimentAccount(t, db, "legacyStartedA", true, false)
+	second := createExperimentAccount(t, db, "legacyStartedB", true, false)
+	sc.RunOnceAt(shanghai(2026, 12, 7, 4, 0))
+	firstJob, err := db.FirstWaveJob("2026-12-07", first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondBefore, err := db.FirstWaveJob("2026-12-07", second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateScheduleJobStatus(firstJob.ID, "succeeded", 0, "success", ""); err != nil {
+		t.Fatal(err)
+	}
+	enableExperiment(t, db, true)
+	if _, err := sc.ReplanAll(shanghai(2026, 12, 7, 5, 0)); err != nil {
+		t.Fatal(err)
+	}
+	secondAfter, err := db.FirstWaveJob("2026-12-07", second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secondAfter.ScheduleMode != egress.ModeLegacy || secondAfter.ScheduledAt != secondBefore.ScheduledAt || secondAfter.SlotIndex != secondBefore.SlotIndex {
+		t.Fatalf("legacy pending row timing changed: before=%#v after=%#v", secondBefore, secondAfter)
+	}
+	if secondAfter.EgressCensoredReason != "after_cutoff" {
+		t.Fatalf("pending legacy row was not censored after cutoff enable: %#v", secondAfter)
+	}
+}

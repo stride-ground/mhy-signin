@@ -133,13 +133,20 @@ func (s *Scheduler) replanDayLocked(day string, now time.Time, earliest int, aff
 	if err != nil {
 		return result, err
 	}
+	enabled := settings.EgressGapExperimentEnabled
+	eligible := !enabled || now.Before(experimentCutoffUTC(day, s.tz))
 	if dateStarted(jobs) {
 		result.SkippedDates[day] = "already_started"
+		if enabled && !eligible {
+			updated, err := s.writeCutoffFallbackPlanTx(tx, day, earliest, snapshot, jobs)
+			if err != nil {
+				return result, err
+			}
+			result.UpdatedJobs += updated
+		}
 		return result, tx.Commit()
 	}
 
-	enabled := settings.EgressGapExperimentEnabled
-	eligible := !enabled || now.Before(experimentCutoffUTC(day, s.tz))
 	updated := 0
 	if enabled && eligible {
 		updated, err = s.writeExperimentPlanTx(tx, day, seed, snapshot, jobs, affectedGroups, global)
