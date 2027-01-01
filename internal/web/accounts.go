@@ -228,7 +228,11 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 			if run, err := s.db.LatestRunForAccount(a.ID); err == nil {
 				tasks := signin.TaskResultsFromSummaryJSON(run.SummaryJSON)
 				latest := map[string]any{"id": run.ID, "status": run.Status, "error_type": nullable(run.ErrorType), "finished_at": nullable(run.FinishedAt), "duration_ms": run.DurationMS, "trigger_type": run.TriggerType, "task_results": taskResultsWithIssues(tasks, runner.TaskIssueKeysFromSummaryJSON(run.SummaryJSON, tasks))}
-				if network, ok := jsonMap(run.SummaryJSON, map[string]any{})["network"]; ok {
+				summaryMap := jsonMap(run.SummaryJSON, map[string]any{})
+				if sess.Role != "admin" {
+					sanitizeSummaryNetworkForOrdinary(summaryMap)
+				}
+				if network, ok := summaryMap["network"]; ok {
 					latest["network"] = network
 				}
 				if sess.Role == "admin" {
@@ -577,6 +581,32 @@ func (s *Server) validateCredentials(w http.ResponseWriter, r *http.Request, id 
 	writeJSON(w, 200, map[string]any{"ok": checks["cn_cookie"] == "ok" && checks["stoken"] == "ok", "checks": checks})
 }
 
+var ordinaryNetworkScopeWhitelist = map[string]bool{
+	"source": true, "derived_from": true, "mode": true, "status": true, "error": true,
+	"proxy_id": true, "proxy_name": true, "failure_policy": true, "fallback_used": true,
+}
+
+func sanitizeSummaryNetworkForOrdinary(summary map[string]any) {
+	network, ok := summary["network"].(map[string]any)
+	if !ok {
+		return
+	}
+	delete(network, "run")
+	for _, scope := range []string{"session_prep", "bbs", "game.cn"} {
+		item, ok := network[scope].(map[string]any)
+		if !ok {
+			continue
+		}
+		filtered := map[string]any{}
+		for key, value := range item {
+			if ordinaryNetworkScopeWhitelist[key] {
+				filtered[key] = value
+			}
+		}
+		network[scope] = filtered
+	}
+}
+
 func runOut(run store.RunRecord) map[string]any {
 	return map[string]any{"id": run.ID, "account_id": run.AccountID, "status": run.Status, "summary": jsonMap(run.SummaryJSON, map[string]any{}), "error_type": nullable(run.ErrorType), "error_message_safe": nullable(run.ErrorMessageSafe), "output_tail_safe": run.OutputTailSafe, "started_at": run.StartedAt, "finished_at": nullable(run.FinishedAt), "duration_ms": nullableInt(run.DurationMS), "trigger_type": run.TriggerType}
 }
@@ -611,7 +641,8 @@ func (s *Server) accountRuns(w http.ResponseWriter, r *http.Request, id int64) {
 		writeError(w, 405, "method not allowed")
 		return
 	}
-	if _, ok := s.requireAuth(w, r); !ok {
+	sess, ok := s.requireAuth(w, r)
+	if !ok {
 		return
 	}
 	runs, err := s.db.ListRunsForAccount(id, 20)
@@ -621,7 +652,13 @@ func (s *Server) accountRuns(w http.ResponseWriter, r *http.Request, id int64) {
 	}
 	out := []map[string]any{}
 	for _, run := range runs {
-		out = append(out, runOut(run))
+		item := runOut(run)
+		if sess.Role != "admin" {
+			if summary, ok := item["summary"].(map[string]any); ok {
+				sanitizeSummaryNetworkForOrdinary(summary)
+			}
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, 200, out)
 }
@@ -645,6 +682,7 @@ func (s *Server) runByID(w http.ResponseWriter, r *http.Request) {
 	if sess.Role == "admin" {
 		out["plugin_debug"] = pluginDebugRows(s.db, run.ID)
 	} else if summary, ok := out["summary"].(map[string]any); ok {
+		sanitizeSummaryNetworkForOrdinary(summary)
 		delete(summary, "impl")
 	}
 	writeJSON(w, 200, out)

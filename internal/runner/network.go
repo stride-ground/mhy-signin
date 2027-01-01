@@ -3,7 +3,9 @@ package runner
 import (
 	"fmt"
 	"net/http"
+	"os"
 
+	"github.com/stride-ground/mhy-signin/internal/egress"
 	"github.com/stride-ground/mhy-signin/internal/netproxy"
 	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
@@ -22,6 +24,9 @@ type networkRuntimeEntry struct {
 	err         error
 	source      string
 	derivedFrom string
+	spec        proxyAssignmentSpec
+	groupType   string
+	groupKey    string
 }
 
 type accountNetworkPlan struct {
@@ -104,6 +109,34 @@ func (m *Manager) runtimeForProxySpec(kind string, spec proxyAssignmentSpec) (ne
 	return netproxy.NewRuntime(kind, spec.mode, spec.failurePolicy, endpoint)
 }
 
+func (m *Manager) egressGroupForSpec(spec proxyAssignmentSpec) (string, string) {
+	mode := spec.mode
+	if mode == "" {
+		mode = netproxy.ModeSystem
+	}
+	switch mode {
+	case netproxy.ModeSystem:
+		return egress.GroupTypeSystem, egress.FixedGroupKey(egress.GroupTypeSystem)
+	case netproxy.ModeDirect:
+		return egress.GroupTypeDirect, egress.FixedGroupKey(egress.GroupTypeDirect)
+	case netproxy.ModeProxy:
+		proxy, err := m.db.GetProxy(spec.proxyID)
+		if err != nil {
+			return "", ""
+		}
+		salt, err := m.db.GetRuntimeState(store.RuntimeStateEgressGroupSalt)
+		if err != nil || salt == "" {
+			return "", ""
+		}
+		key, _, err := egress.ProxyGroupKey(proxy.EgressGroupLabel, proxy.Scheme, proxy.Host, proxy.Port, proxy.Username, salt)
+		if err != nil {
+			return "", ""
+		}
+		return egress.GroupTypeProxy, key
+	}
+	return "", ""
+}
+
 func (m *Manager) resolveNetworkEntry(kind string, spec proxyAssignmentSpec, source string) networkRuntimeEntry {
 	runtime, err := m.runtimeForProxySpec(kind, spec)
 	if source == "" {
@@ -113,7 +146,8 @@ func (m *Manager) resolveNetworkEntry(kind string, spec proxyAssignmentSpec, sou
 			source = "default"
 		}
 	}
-	return networkRuntimeEntry{runtime: runtime, err: err, source: source}
+	groupType, groupKey := m.egressGroupForSpec(spec)
+	return networkRuntimeEntry{runtime: runtime, err: err, source: source, spec: spec, groupType: groupType, groupKey: groupKey}
 }
 
 func (m *Manager) buildAccountNetworkPlan(accountID int64, task map[string]any) *accountNetworkPlan {
@@ -155,6 +189,35 @@ func (m *Manager) buildAccountNetworkPlan(accountID int64, task map[string]any) 
 		plan.entries[netproxy.KindSessionPrep] = resolve(netproxy.KindSessionPrep, defaultProxySpec(), "default")
 	}
 	return plan
+}
+
+func standardNetworkSnapshotScopes(account store.Account, task map[string]any, cookie, stoken string) map[string]bool {
+	out := map[string]bool{}
+	if !account.Enabled || cookie == "" {
+		return out
+	}
+	if stoken != "" && account.MID != "" {
+		out[netproxy.KindSessionPrep] = true
+	}
+	if moduleNetworkEnabled(task, signin.ModuleKindBBS) {
+		out[signin.ModuleKindBBS] = true
+	}
+	if moduleNetworkEnabled(task, signin.ModuleKindGameCN) {
+		out[signin.ModuleKindGameCN] = true
+	}
+	return out
+}
+
+func recoveryNetworkSnapshotScopes(account store.Account, cookie, stoken string) map[string]bool {
+	out := map[string]bool{}
+	if !account.Enabled || cookie == "" || stoken == "" {
+		return out
+	}
+	if account.MID != "" {
+		out[netproxy.KindSessionPrep] = true
+	}
+	out[signin.ModuleKindBBS] = true
+	return out
 }
 
 func (p *accountNetworkPlan) cleanup() {
@@ -227,11 +290,82 @@ func (p *accountNetworkPlan) wrapModule(kind string, module signin.Module) signi
 	return proxyAwareModule{delegate: module, runtime: entry.runtime}
 }
 
-func (p *accountNetworkPlan) summary() map[string]any {
+func envProxySet() bool {
+	for _, key := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
+		if os.Getenv(key) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func entryFallbackUsed(entry networkRuntimeEntry) bool {
+	return entry.err == nil && entry.runtime.FallbackUsed != nil && entry.runtime.FallbackUsed()
+}
+
+func effectiveEgressGroupKey(entry networkRuntimeEntry) string {
+	if entryFallbackUsed(entry) {
+		return egress.FixedGroupKey(egress.GroupTypeDirect)
+	}
+	return entry.groupKey
+}
+
+func (p *accountNetworkPlan) runSummary(executed map[string]bool) map[string]any {
+	out := map[string]any{"fallback_used": false, "mixed_egress_other_module": false, "explicit_session_prep": false, "env_proxy_set": envProxySet()}
+	if p == nil {
+		return out
+	}
+	if entry, ok := p.entries[netproxy.KindSessionPrep]; ok && entry.source == "explicit" {
+		out["explicit_session_prep"] = true
+	}
+	fallback := false
+	for _, kind := range []string{netproxy.KindSessionPrep, signin.ModuleKindBBS, signin.ModuleKindGameCN} {
+		if !executed[kind] {
+			continue
+		}
+		if entry, ok := p.entries[kind]; ok && entryFallbackUsed(entry) {
+			fallback = true
+			break
+		}
+	}
+	out["fallback_used"] = fallback
+
+	baselineKind := ""
+	baselineKey := ""
+	for _, kind := range []string{signin.ModuleKindBBS, signin.ModuleKindGameCN} {
+		entry, ok := p.entries[kind]
+		if !ok || !executed[kind] || entry.err != nil || entry.groupKey == "" {
+			continue
+		}
+		baselineKind = kind
+		baselineKey = entry.groupKey
+		break
+	}
+	if baselineKey != "" {
+		for _, kind := range []string{netproxy.KindSessionPrep, signin.ModuleKindBBS, signin.ModuleKindGameCN} {
+			if kind == baselineKind || !executed[kind] {
+				continue
+			}
+			entry, ok := p.entries[kind]
+			if !ok || entry.err != nil {
+				continue
+			}
+			key := effectiveEgressGroupKey(entry)
+			if key != "" && key != baselineKey {
+				out["mixed_egress_other_module"] = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+func (p *accountNetworkPlan) summary(executed map[string]bool) map[string]any {
 	out := map[string]any{}
 	if p == nil {
 		return out
 	}
+	hasModuleScope := executed[signin.ModuleKindBBS] || executed[signin.ModuleKindGameCN]
 	for _, kind := range []string{netproxy.KindSessionPrep, signin.ModuleKindBBS, signin.ModuleKindGameCN} {
 		entry, ok := p.entries[kind]
 		if !ok {
@@ -240,6 +374,10 @@ func (p *accountNetworkPlan) summary() map[string]any {
 		item := map[string]any{"source": entry.source}
 		if entry.derivedFrom != "" {
 			item["derived_from"] = entry.derivedFrom
+		}
+		if hasModuleScope && executed[kind] && entry.groupKey != "" {
+			item["egress_group_key"] = entry.groupKey
+			item["egress_group_type"] = entry.groupType
 		}
 		if entry.err != nil {
 			item["mode"] = netproxy.ModeProxy
@@ -259,6 +397,7 @@ func (p *accountNetworkPlan) summary() map[string]any {
 		}
 		out[kind] = item
 	}
+	out["run"] = p.runSummary(executed)
 	return out
 }
 
