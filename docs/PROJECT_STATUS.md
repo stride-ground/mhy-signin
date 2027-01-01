@@ -25,6 +25,12 @@
 
 ## 验证快照
 
+分支 `feat/egress-gap-experiment` 后续门禁与上线前核查观察（2027-01-01 21:06 Asia/Shanghai，notebook 本机 linked worktree，验证基线 `5d006ba`，尚未合并，未开 PR，未 push）：
+
+- 用户在当前会话报告 CR-0005 §23 两项服务器端只读 SQLite 核查已通过：不存在显式 `session_prep` 绑定，且不存在“已停用但仍被引用”的代理。agent 未独立查看 SQL 输出；该条是用户操作结果报告，只清除这两项数据库上线前门槛，不替代真实扫码/手动签到、真实自动调度窗口、SMTP 投递、nginx session cookie、备份与回滚演练等其他部署验收。
+- `CGO_ENABLED=1 go test -race ./...` 已在本机 Windows/amd64 + gcc 环境通过。首次未显式启用 CGO 的尝试按 Go 工具链预期拒绝执行（`-race requires cgo`），随后显式 `CGO_ENABLED=1` 全量通过。D-0037 已把同一 race 命令纳入 required check `validate`；实际 GitHub Actions 尚未运行，因为分支仍未 push、未开 PR。
+- 已按用户授权使用 Windows Credential Manager 中 `github-yjp` 别名对应的 `stride-ground` token + HTTPS REST API 创建 GitHub issue #67（`runner.Start 队列满时遗留未执行的 running 记录`），并在创建后回读校验标题与正文一致。该 issue 跟踪 `runner.Start` queue full 幽灵 running 行后续小修；本次未 push、未开 PR、未 merge、未改 branch protection 或其他远端设置，issue #66 仍未更新。
+
 分支 `feat/egress-gap-experiment` CR-0005 实施验证观察（2027-01-01 20:37 Asia/Shanghai，notebook 本机 linked worktree，merge-base/main `918bcb1`，验证基线 `c08b721`（本快照入账前最后一个代码与权威文档 commit），尚未合并，未开 PR，未 push）：
 
 - 已按 CR-0005 §18 完成实施与权威文档同步：v2.4 设计/审计证据入账、`.workbuddy-ai/` 本地状态忽略、三项基线缺陷修复、schema v11 与出口分组、实验 scheduler/`planMu`/原子抢占、admin 实验设置、使用中代理保护、批量账号出口配置、import-legacy 整批原子、QR 两步启用、运行时刻出口快照、agent 分页/实验 metadata、操作菜单浮层、终审回归修复和 D-0036 approved 文档同步。全过程只做本地 commit，未 push、未开 PR、未改远端。
