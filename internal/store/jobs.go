@@ -80,13 +80,13 @@ func (db *DB) CountPendingNotifications() (int, error) {
 	return n, err
 }
 
-const jobCols = "id,job_date,wave,account_id,slot_index,scheduled_at,status,run_id,parent_job_id,result_status,result_error_type,created_at,updated_at"
+const jobCols = "id,job_date,wave,account_id,slot_index,scheduled_at,status,run_id,parent_job_id,result_status,result_error_type,schedule_mode,egress_group_type,egress_group_key,egress_scope,egress_group_position,egress_gap_minutes,egress_jitter_seconds,egress_censored_reason,created_at,updated_at"
 
 func scanJob(row interface{ Scan(...any) error }) (ScheduleJob, error) {
 	var j ScheduleJob
 	var slot, run, parent sql.NullInt64
 	var rs, re sql.NullString
-	err := row.Scan(&j.ID, &j.JobDate, &j.Wave, &j.AccountID, &slot, &j.ScheduledAt, &j.Status, &run, &parent, &rs, &re, &j.CreatedAt, &j.UpdatedAt)
+	err := row.Scan(&j.ID, &j.JobDate, &j.Wave, &j.AccountID, &slot, &j.ScheduledAt, &j.Status, &run, &parent, &rs, &re, &j.ScheduleMode, &j.EgressGroupType, &j.EgressGroupKey, &j.EgressScope, &j.EgressGroupPosition, &j.EgressGapMinutes, &j.EgressJitterSeconds, &j.EgressCensoredReason, &j.CreatedAt, &j.UpdatedAt)
 	j.SlotIndex = ni(slot)
 	j.SlotValid = slot.Valid
 	j.RunID = 0
@@ -108,19 +108,30 @@ func slotValue(j ScheduleJob) any {
 	return j.SlotIndex
 }
 
-func (db *DB) InsertScheduleJob(j ScheduleJob) (int64, bool, error) {
+func insertScheduleJob(exec SQLExecutor, j ScheduleJob) (int64, bool, error) {
 	now := Now()
-	res, err := db.Exec(`INSERT OR IGNORE INTO schedule_jobs(job_date,wave,account_id,slot_index,scheduled_at,status,run_id,parent_job_id,result_error_type,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, j.JobDate, j.Wave, j.AccountID, slotValue(j), j.ScheduledAt, j.Status, nullInt(int(j.RunID)), nullInt(int(j.ParentJobID)), nullString(j.ResultErrorType), now, now)
+	if j.ScheduleMode == "" {
+		j.ScheduleMode = "legacy"
+	}
+	res, err := exec.Exec(`INSERT OR IGNORE INTO schedule_jobs(job_date,wave,account_id,slot_index,scheduled_at,status,run_id,parent_job_id,result_error_type,schedule_mode,egress_group_type,egress_group_key,egress_scope,egress_group_position,egress_gap_minutes,egress_jitter_seconds,egress_censored_reason,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, j.JobDate, j.Wave, j.AccountID, slotValue(j), j.ScheduledAt, j.Status, nullInt(int(j.RunID)), nullInt(int(j.ParentJobID)), nullString(j.ResultErrorType), j.ScheduleMode, j.EgressGroupType, j.EgressGroupKey, j.EgressScope, j.EgressGroupPosition, j.EgressGapMinutes, j.EgressJitterSeconds, j.EgressCensoredReason, now, now)
 	if err != nil {
 		return 0, false, err
 	}
 	var id int64
-	err = db.QueryRow("SELECT id FROM schedule_jobs WHERE job_date=? AND wave=? AND account_id=?", j.JobDate, j.Wave, j.AccountID).Scan(&id)
+	err = exec.QueryRow("SELECT id FROM schedule_jobs WHERE job_date=? AND wave=? AND account_id=?", j.JobDate, j.Wave, j.AccountID).Scan(&id)
 	if err != nil {
 		return 0, false, err
 	}
 	affected, _ := res.RowsAffected()
 	return id, affected == 1, nil
+}
+
+func (db *DB) InsertScheduleJob(j ScheduleJob) (int64, bool, error) {
+	return insertScheduleJob(db, j)
+}
+
+func InsertScheduleJobTx(tx *sql.Tx, j ScheduleJob) (int64, bool, error) {
+	return insertScheduleJob(tx, j)
 }
 
 func (db *DB) DueScheduleJobs(now string, limit int) ([]ScheduleJob, error) {
@@ -157,6 +168,31 @@ func (db *DB) ListScheduleJobs(day string, limit int) ([]ScheduleJob, error) {
 		out = append(out, j)
 	}
 	return out, rows.Err()
+}
+
+func listScheduleJobsAll(exec SQLExecutor, day string) ([]ScheduleJob, error) {
+	rows, err := exec.Query("SELECT "+jobCols+" FROM schedule_jobs WHERE job_date=? ORDER BY scheduled_at,id", day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ScheduleJob{}
+	for rows.Next() {
+		j, e := scanJob(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+func (db *DB) ListScheduleJobsAll(day string) ([]ScheduleJob, error) {
+	return listScheduleJobsAll(db, day)
+}
+
+func ListScheduleJobsAllTx(tx *sql.Tx, day string) ([]ScheduleJob, error) {
+	return listScheduleJobsAll(tx, day)
 }
 
 func (db *DB) ListScheduleJobsByStatus(status string, limit int) ([]ScheduleJob, error) {

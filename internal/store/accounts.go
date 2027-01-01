@@ -39,9 +39,13 @@ func normalizeAccountSchema(a *Account) {
 	}
 }
 
-type sqlExecutor interface {
+type SQLExecutor interface {
 	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
 }
+
+type sqlExecutor = SQLExecutor
 
 func insertAccount(exec sqlExecutor, a Account) (int64, error) {
 	res, err := exec.Exec(`INSERT INTO accounts(display_name,created_by,enabled,uid,stuid,mid,cn_cookie_enc,stoken_enc,os_cookie_enc,cloud_tokens_enc_json,cloud_token_keys,device_json,task_config_json,credential_schema,reauth_required,notify_email_enabled,notify_email,notify_on_failure,notify_on_captcha,notify_on_credential_expired,notify_on_success,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,

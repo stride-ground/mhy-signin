@@ -7,14 +7,14 @@ import (
 
 var ErrProxyInUse = errors.New("proxy is referenced by account assignments")
 
-const proxyCols = `id, name, scheme, host, port, username, password_enc, enabled, last_test_at, last_test_ok, last_test_error_safe, created_by, created_at, updated_at`
+const proxyCols = `id, name, scheme, host, port, username, password_enc, egress_group_label, enabled, last_test_at, last_test_ok, last_test_error_safe, created_by, created_at, updated_at`
 
 func scanProxy(row interface{ Scan(...any) error }) (Proxy, error) {
 	var p Proxy
 	var enabled int
 	var lastTestAt sql.NullString
 	var lastTestOK sql.NullInt64
-	err := row.Scan(&p.ID, &p.Name, &p.Scheme, &p.Host, &p.Port, &p.Username, &p.PasswordEnc, &enabled, &lastTestAt, &lastTestOK, &p.LastTestErrorSafe, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt)
+	err := row.Scan(&p.ID, &p.Name, &p.Scheme, &p.Host, &p.Port, &p.Username, &p.PasswordEnc, &p.EgressGroupLabel, &enabled, &lastTestAt, &lastTestOK, &p.LastTestErrorSafe, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt)
 	p.Enabled = enabled != 0
 	p.LastTestAt = ns(lastTestAt)
 	p.LastTestOK = lastTestOK.Valid && lastTestOK.Int64 != 0
@@ -25,8 +25,8 @@ func (db *DB) CreateProxy(p Proxy) (Proxy, error) {
 	now := Now()
 	p.CreatedAt = now
 	p.UpdatedAt = now
-	res, err := db.Exec(`INSERT INTO proxies(name,scheme,host,port,username,password_enc,enabled,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		p.Name, p.Scheme, p.Host, p.Port, p.Username, p.PasswordEnc, boolint(p.Enabled), p.CreatedBy, p.CreatedAt, p.UpdatedAt)
+	res, err := db.Exec(`INSERT INTO proxies(name,scheme,host,port,username,password_enc,egress_group_label,enabled,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		p.Name, p.Scheme, p.Host, p.Port, p.Username, p.PasswordEnc, p.EgressGroupLabel, boolint(p.Enabled), p.CreatedBy, p.CreatedAt, p.UpdatedAt)
 	if err != nil {
 		return p, err
 	}
@@ -68,8 +68,8 @@ func proxyTestOKValue(p Proxy) any {
 
 func (db *DB) UpdateProxy(p Proxy) (Proxy, error) {
 	p.UpdatedAt = Now()
-	res, err := db.Exec(`UPDATE proxies SET name=?,scheme=?,host=?,port=?,username=?,password_enc=?,enabled=?,last_test_at=?,last_test_ok=?,last_test_error_safe=?,created_by=?,updated_at=? WHERE id=?`,
-		p.Name, p.Scheme, p.Host, p.Port, p.Username, p.PasswordEnc, boolint(p.Enabled), nullString(p.LastTestAt), proxyTestOKValue(p), p.LastTestErrorSafe, p.CreatedBy, p.UpdatedAt, p.ID)
+	res, err := db.Exec(`UPDATE proxies SET name=?,scheme=?,host=?,port=?,username=?,password_enc=?,egress_group_label=?,enabled=?,last_test_at=?,last_test_ok=?,last_test_error_safe=?,created_by=?,updated_at=? WHERE id=?`,
+		p.Name, p.Scheme, p.Host, p.Port, p.Username, p.PasswordEnc, p.EgressGroupLabel, boolint(p.Enabled), nullString(p.LastTestAt), proxyTestOKValue(p), p.LastTestErrorSafe, p.CreatedBy, p.UpdatedAt, p.ID)
 	if err != nil {
 		return p, err
 	}

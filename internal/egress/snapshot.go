@@ -1,0 +1,156 @@
+package egress
+
+import (
+	"sort"
+
+	"github.com/stride-ground/mhy-signin/internal/netproxy"
+	"github.com/stride-ground/mhy-signin/internal/store"
+	"github.com/stride-ground/mhy-signin/internal/taskconfig"
+)
+
+type Membership struct {
+	AccountID int64
+	Scope     string
+	GroupType string
+	GroupKey  string
+	ProxyID   int64
+	Label     string
+}
+
+type Snapshot map[int64]Membership
+
+type GroupSummary struct {
+	GroupType  string
+	GroupKey   string
+	Label      string
+	AccountIDs []int64
+}
+
+func ScopeForTaskConfig(raw string) (string, error) {
+	task, err := taskconfig.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	scope := taskconfig.FirstEnabledModule(task)
+	if scope == "" {
+		return ScopeNone, nil
+	}
+	return scope, nil
+}
+
+func ComputeSnapshot(db *store.DB) (Snapshot, error) {
+	salt, err := db.GetRuntimeState(store.RuntimeStateEgressGroupSalt)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := db.ListAccounts(true)
+	if err != nil {
+		return nil, err
+	}
+	out := Snapshot{}
+	for _, account := range accounts {
+		scope, err := ScopeForTaskConfig(account.TaskConfigJSON)
+		if err != nil {
+			return nil, err
+		}
+		membership := Membership{AccountID: account.ID, Scope: scope}
+		if scope == ScopeNone {
+			out[account.ID] = membership
+			continue
+		}
+		assignments, err := db.ListAccountProxyAssignments(account.ID)
+		if err != nil {
+			return nil, err
+		}
+		assignment := store.AccountProxyAssignment{Mode: netproxy.ModeSystem}
+		for _, row := range assignments {
+			if row.Kind == scope {
+				assignment = row
+				break
+			}
+		}
+		switch assignment.Mode {
+		case netproxy.ModeDirect:
+			membership.GroupType = GroupTypeDirect
+			membership.GroupKey = FixedGroupKey(GroupTypeDirect)
+		case netproxy.ModeProxy:
+			proxy, err := db.GetProxy(assignment.ProxyID)
+			if err != nil {
+				return nil, err
+			}
+			key, label, err := ProxyGroupKey(proxy.EgressGroupLabel, proxy.Scheme, proxy.Host, proxy.Port, proxy.Username, salt)
+			if err != nil {
+				return nil, err
+			}
+			membership.GroupType = GroupTypeProxy
+			membership.GroupKey = key
+			membership.ProxyID = proxy.ID
+			membership.Label = label
+		default:
+			membership.GroupType = GroupTypeSystem
+			membership.GroupKey = FixedGroupKey(GroupTypeSystem)
+		}
+		out[account.ID] = membership
+	}
+	return out, nil
+}
+
+func GroupSummaries(snapshot Snapshot) map[string]GroupSummary {
+	out := map[string]GroupSummary{}
+	for _, membership := range snapshot {
+		if membership.Scope == ScopeNone || membership.GroupKey == "" {
+			continue
+		}
+		summary := out[membership.GroupKey]
+		summary.GroupType = membership.GroupType
+		summary.GroupKey = membership.GroupKey
+		if summary.Label == "" {
+			summary.Label = membership.Label
+		}
+		summary.AccountIDs = append(summary.AccountIDs, membership.AccountID)
+		out[membership.GroupKey] = summary
+	}
+	for key, summary := range out {
+		sort.Slice(summary.AccountIDs, func(i, j int) bool { return summary.AccountIDs[i] < summary.AccountIDs[j] })
+		out[key] = summary
+	}
+	return out
+}
+
+func GroupCounts(snapshot Snapshot) map[string]int {
+	out := map[string]int{}
+	for key, summary := range GroupSummaries(snapshot) {
+		out[key] = len(summary.AccountIDs)
+	}
+	return out
+}
+
+func AffectedGroupKeys(before, after Snapshot) []string {
+	keys := map[string]bool{}
+	ids := map[int64]bool{}
+	for id := range before {
+		ids[id] = true
+	}
+	for id := range after {
+		ids[id] = true
+	}
+	for id := range ids {
+		oldMembership := before[id]
+		newMembership := after[id]
+		if oldMembership == newMembership {
+			continue
+		}
+		if oldMembership.GroupKey != "" {
+			keys[oldMembership.GroupKey] = true
+		}
+		if newMembership.GroupKey != "" {
+			keys[newMembership.GroupKey] = true
+		}
+	}
+	out := make([]string, 0, len(keys))
+	for key := range keys {
+		out = append(out, key)
+	}
+	sort.Strings(out)
+	return out
+}

@@ -7,6 +7,7 @@ import (
 	"github.com/stride-ground/mhy-signin/internal/netproxy"
 	"github.com/stride-ground/mhy-signin/internal/signin"
 	"github.com/stride-ground/mhy-signin/internal/store"
+	"github.com/stride-ground/mhy-signin/internal/taskconfig"
 )
 
 type proxyAssignmentSpec struct {
@@ -47,23 +48,11 @@ func configBoolDefault(source map[string]any, key string, fallback bool) bool {
 }
 
 func moduleNetworkEnabled(task map[string]any, kind string) bool {
-	switch kind {
-	case signin.ModuleKindBBS:
-		return configBoolDefault(nestedMapValue(task, "mihoyobbs"), "enable", true)
-	case signin.ModuleKindGameCN:
-		return configBoolDefault(nestedMapValue(task, "games", "cn"), "enable", true)
-	}
-	return false
+	return taskconfig.ModuleEnabled(task, kind)
 }
 
 func firstRelatedNetworkModule(task map[string]any) string {
-	if moduleNetworkEnabled(task, signin.ModuleKindBBS) {
-		return signin.ModuleKindBBS
-	}
-	if moduleNetworkEnabled(task, signin.ModuleKindGameCN) {
-		return signin.ModuleKindGameCN
-	}
-	return ""
+	return taskconfig.FirstEnabledModule(task)
 }
 
 func specFromAssignment(assignment store.AccountProxyAssignment) proxyAssignmentSpec {
