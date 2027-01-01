@@ -224,16 +224,24 @@ func (s *Server) adminProxies(w http.ResponseWriter, r *http.Request) {
 		}
 		var proxy store.Proxy
 		_, err = s.scheduler.DoPlanMutation(time.Now(), func() (sched.PlanMutation, error) {
-			before, err := egress.ComputeSnapshot(s.db)
+			tx, err := s.db.Begin()
 			if err != nil {
 				return sched.PlanMutation{}, err
 			}
-			proxy, err = s.db.CreateProxy(store.Proxy{Name: in.Name, Scheme: in.Scheme, Host: in.Host, Port: in.Port, Username: in.Username, PasswordEnc: passwordEnc, EgressGroupLabel: label, Enabled: boolDef(in.Enabled, true), CreatedBy: sess.Username})
+			defer tx.Rollback()
+			before, err := egress.ComputeSnapshotTx(tx)
 			if err != nil {
 				return sched.PlanMutation{}, err
 			}
-			after, err := egress.ComputeSnapshot(s.db)
+			proxy, err = store.CreateProxyTx(tx, store.Proxy{Name: in.Name, Scheme: in.Scheme, Host: in.Host, Port: in.Port, Username: in.Username, PasswordEnc: passwordEnc, EgressGroupLabel: label, Enabled: boolDef(in.Enabled, true), CreatedBy: sess.Username})
 			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			after, err := egress.ComputeSnapshotTx(tx)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
+			if err := tx.Commit(); err != nil {
 				return sched.PlanMutation{}, err
 			}
 			return sched.PlanMutation{AffectedGroups: egress.AffectedGroupKeys(before, after)}, nil
@@ -310,10 +318,6 @@ func (s *Server) adminProxyByID(w http.ResponseWriter, r *http.Request, id int64
 		oldGroupKey := ""
 		newGroupKey := ""
 		_, err = s.scheduler.DoPlanMutation(time.Now(), func() (sched.PlanMutation, error) {
-			before, err := egress.ComputeSnapshot(s.db)
-			if err != nil {
-				return sched.PlanMutation{}, err
-			}
 			salt, err := s.db.GetRuntimeState(store.RuntimeStateEgressGroupSalt)
 			if err != nil {
 				return sched.PlanMutation{}, err
@@ -332,6 +336,10 @@ func (s *Server) adminProxyByID(w http.ResponseWriter, r *http.Request, id int64
 				return sched.PlanMutation{}, err
 			}
 			defer tx.Rollback()
+			before, err := egress.ComputeSnapshotTx(tx)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
 			current, err := store.GetProxyTx(tx, id)
 			if err != nil {
 				return sched.PlanMutation{}, err
@@ -396,6 +404,10 @@ func (s *Server) adminProxyByID(w http.ResponseWriter, r *http.Request, id int64
 			if err != nil {
 				return sched.PlanMutation{}, err
 			}
+			after, err := egress.ComputeSnapshotTx(tx)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
 			if err := tx.Commit(); err != nil {
 				return sched.PlanMutation{}, err
 			}
@@ -403,10 +415,6 @@ func (s *Server) adminProxyByID(w http.ResponseWriter, r *http.Request, id int64
 			labelChanged = beforeProxy.EgressGroupLabel != updated.EgressGroupLabel
 			oldGroupKey = proxyGroupSurrogate(beforeProxy, salt)
 			newGroupKey = proxyGroupSurrogate(updated, salt)
-			after, err := egress.ComputeSnapshot(s.db)
-			if err != nil {
-				return sched.PlanMutation{}, err
-			}
 			return sched.PlanMutation{AffectedGroups: egress.AffectedGroupKeys(before, after)}, nil
 		})
 		if err != nil {
@@ -434,15 +442,15 @@ func (s *Server) adminProxyByID(w http.ResponseWriter, r *http.Request, id int64
 		}
 		deletedName := ""
 		_, err = s.scheduler.DoPlanMutation(time.Now(), func() (sched.PlanMutation, error) {
-			before, err := egress.ComputeSnapshot(s.db)
-			if err != nil {
-				return sched.PlanMutation{}, err
-			}
 			tx, err := s.db.Begin()
 			if err != nil {
 				return sched.PlanMutation{}, err
 			}
 			defer tx.Rollback()
+			before, err := egress.ComputeSnapshotTx(tx)
+			if err != nil {
+				return sched.PlanMutation{}, err
+			}
 			current, err := store.GetProxyTx(tx, id)
 			if err != nil {
 				return sched.PlanMutation{}, err
@@ -451,11 +459,11 @@ func (s *Server) adminProxyByID(w http.ResponseWriter, r *http.Request, id int64
 			if err := store.DeleteProxyTx(tx, id); err != nil {
 				return sched.PlanMutation{}, err
 			}
-			if err := tx.Commit(); err != nil {
+			after, err := egress.ComputeSnapshotTx(tx)
+			if err != nil {
 				return sched.PlanMutation{}, err
 			}
-			after, err := egress.ComputeSnapshot(s.db)
-			if err != nil {
+			if err := tx.Commit(); err != nil {
 				return sched.PlanMutation{}, err
 			}
 			return sched.PlanMutation{AffectedGroups: egress.AffectedGroupKeys(before, after)}, nil

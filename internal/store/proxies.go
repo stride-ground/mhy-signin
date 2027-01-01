@@ -21,17 +21,25 @@ func scanProxy(row interface{ Scan(...any) error }) (Proxy, error) {
 	return p, err
 }
 
-func (db *DB) CreateProxy(p Proxy) (Proxy, error) {
+func createProxy(exec SQLExecutor, p Proxy) (Proxy, error) {
 	now := Now()
 	p.CreatedAt = now
 	p.UpdatedAt = now
-	res, err := db.Exec(`INSERT INTO proxies(name,scheme,host,port,username,password_enc,egress_group_label,enabled,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+	res, err := exec.Exec(`INSERT INTO proxies(name,scheme,host,port,username,password_enc,egress_group_label,enabled,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		p.Name, p.Scheme, p.Host, p.Port, p.Username, p.PasswordEnc, p.EgressGroupLabel, boolint(p.Enabled), p.CreatedBy, p.CreatedAt, p.UpdatedAt)
 	if err != nil {
 		return p, err
 	}
 	id, _ := res.LastInsertId()
-	return db.GetProxy(id)
+	return getProxy(exec, id)
+}
+
+func (db *DB) CreateProxy(p Proxy) (Proxy, error) {
+	return createProxy(db, p)
+}
+
+func CreateProxyTx(tx *sql.Tx, p Proxy) (Proxy, error) {
+	return createProxy(tx, p)
 }
 
 func getProxy(exec SQLExecutor, id int64) (Proxy, error) {
