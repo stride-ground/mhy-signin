@@ -171,3 +171,50 @@ func TestComputeSnapshotEndpointFallbackAndUnilateralLabelSplit(t *testing.T) {
 		t.Fatal("unilateral label must deterministically split from unlabeled endpoint group")
 	}
 }
+
+func TestEndpointGroupingIgnoresProxyNamePasswordAndFailurePolicy(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	accountA := createSnapshotAccount(t, db, "policy A", true, false)
+	accountB := createSnapshotAccount(t, db, "policy B", true, false)
+	proxyA, err := db.CreateProxy(store.Proxy{Name: "名称甲", Scheme: "http", Host: "same.example.com", Port: 8080, Username: "user", PasswordEnc: "encrypted-password-a", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyB, err := db.CreateProxy(store.Proxy{Name: "名称乙", Scheme: "http", Host: "same.example.com", Port: 8080, Username: "user", PasswordEnc: "encrypted-password-b", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpsertAccountProxyAssignment(store.AccountProxyAssignment{AccountID: accountA.ID, Kind: netproxy.KindBBS, Mode: netproxy.ModeProxy, ProxyID: proxyA.ID, FailurePolicy: netproxy.PolicyFailClosed}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpsertAccountProxyAssignment(store.AccountProxyAssignment{AccountID: accountB.ID, Kind: netproxy.KindBBS, Mode: netproxy.ModeProxy, ProxyID: proxyB.ID, FailurePolicy: netproxy.PolicyFallbackDirect}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := ComputeSnapshot(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot[accountA.ID].GroupKey == "" || snapshot[accountA.ID].GroupKey != snapshot[accountB.ID].GroupKey {
+		t.Fatalf("same endpoint with different proxy metadata must share group: %#v %#v", snapshot[accountA.ID], snapshot[accountB.ID])
+	}
+}
+
+func TestSingleSidedLabelWarnings(t *testing.T) {
+	proxies := []store.Proxy{
+		{Name: "labeled", Scheme: "socks5h", Host: "EXAMPLE.COM.", Port: 1080, Username: "User", EgressGroupLabel: "出口甲"},
+		{Name: "unlabeled", Scheme: "socks5", Host: "example.com", Port: 1080, Username: "user"},
+		{Name: "other", Scheme: "http", Host: "other.example.com", Port: 8080},
+	}
+	warnings := SingleSidedLabelWarnings(proxies)
+	if len(warnings) != 1 {
+		t.Fatalf("warnings=%#v", warnings)
+	}
+	joined := strings.Join(warnings[0].ProxyNames, ",")
+	if !strings.Contains(joined, "labeled") || !strings.Contains(joined, "unlabeled") || strings.Contains(joined, "other") {
+		t.Fatalf("warning proxy names mismatch: %q", joined)
+	}
+}

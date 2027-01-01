@@ -690,3 +690,170 @@ func TestFinalizeUnlinkedJobRowsZeroRollsBackRetryInsert(t *testing.T) {
 		}
 	}
 }
+
+func shanghaiSecond(y int, mo time.Month, d, h, mi, sec int) time.Time {
+	loc, _ := time.LoadLocation("Asia/Shanghai")
+	return time.Date(y, mo, d, h, mi, sec, 0, loc)
+}
+
+func TestExperimentPlanningBoundaryTable(t *testing.T) {
+	cases := []struct {
+		name          string
+		now           time.Time
+		wantDate      string
+		wantMode      string
+		wantCensored  string
+		wantSlotValid bool
+	}{
+		{name: "before cutoff plans experiment", now: shanghaiSecond(2026, 12, 7, 4, 14, 59), wantDate: "2026-12-07", wantMode: egress.ModeEgressGapV1},
+		{name: "cutoff exact falls back", now: shanghaiSecond(2026, 12, 7, 4, 15, 0), wantDate: "2026-12-07", wantMode: egress.ModeLegacy, wantCensored: "after_cutoff", wantSlotValid: true},
+		{name: "inside cutoff falls back", now: shanghaiSecond(2026, 12, 7, 4, 20, 0), wantDate: "2026-12-07", wantMode: egress.ModeLegacy, wantCensored: "after_cutoff", wantSlotValid: true},
+		{name: "last cutoff second falls back", now: shanghaiSecond(2026, 12, 7, 5, 59, 59), wantDate: "2026-12-07", wantMode: egress.ModeLegacy, wantCensored: "after_cutoff", wantSlotValid: true},
+		{name: "first window end rolls to tomorrow experiment", now: shanghaiSecond(2026, 12, 7, 6, 0, 0), wantDate: "2026-12-08", wantMode: egress.ModeEgressGapV1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, rm, sc := schedulerFixture(t)
+			defer db.Close()
+			defer rm.Close()
+			enableExperiment(t, db, true)
+			account := createExperimentAccount(t, db, "边界账号", true, false)
+			sc.RunOnceAt(tc.now)
+			job, err := db.FirstWaveJob(tc.wantDate, account.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if job.ScheduleMode != tc.wantMode || job.EgressCensoredReason != tc.wantCensored || job.SlotValid != tc.wantSlotValid {
+				t.Fatalf("boundary job mismatch %#v, want mode=%s censored=%q slot=%v", job, tc.wantMode, tc.wantCensored, tc.wantSlotValid)
+			}
+		})
+	}
+}
+
+func TestNineMemberChainNeverExceedsDocumentedWorstCase(t *testing.T) {
+	db, rm, sc := schedulerFixture(t)
+	defer db.Close()
+	defer rm.Close()
+	enableExperiment(t, db, true)
+	proxy := createExperimentProxy(t, db, "worst-proxy", "worst")
+	for i := 0; i < 9; i++ {
+		account := createExperimentAccount(t, db, "worst账号"+string(rune('A'+i)), true, false)
+		assignExperimentProxy(t, db, account.ID, proxy.ID, netproxy.KindBBS)
+	}
+	sc.RunOnceAt(shanghai(2026, 12, 7, 4, 0))
+	jobs := firstExperimentJobs(t, db, "2026-12-07")
+	if len(jobs) != 9 {
+		t.Fatalf("jobs len=%d", len(jobs))
+	}
+	latest := time.Time{}
+	for _, job := range jobs {
+		at, err := parseStoreTime(job.ScheduledAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at.After(latest) {
+			latest = at
+		}
+	}
+	worst := time.Date(2026, 12, 7, 16, 35, 51, 0, sc.tz).UTC()
+	if latest.After(worst) {
+		t.Fatalf("nine-member chain exceeds documented worst case: latest=%s worst=%s", latest, worst)
+	}
+}
+
+func TestRotationBucketLifecycleCoversEachMemberOncePerCycle(t *testing.T) {
+	db, rm, _ := schedulerFixture(t)
+	defer db.Close()
+	defer rm.Close()
+	if err := db.SetRuntimeState(store.RuntimeStateEgressOrderSeed, "rotation-test-seed"); err != nil {
+		t.Fatal(err)
+	}
+	members := []int64{11, 12, 13}
+	key := "label:rotation-test"
+	summaries := map[string]egress.GroupSummary{key: {GroupType: egress.GroupTypeProxy, GroupKey: key, AccountIDs: members}}
+	state := reconcileRotationState(emptyRotationState(), summaries)
+	func() {
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if err := saveRotationStateTx(tx, state); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}()
+
+	seen := map[int64]bool{}
+	for i := 0; i < len(members); i++ {
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := loadRotationStateTx(tx)
+		if err != nil {
+			tx.Rollback()
+			t.Fatal(err)
+		}
+		ordered := orderedRotationMembers(loaded.Groups[key], "rotation-test-seed", "2026-12-0"+string(rune('1'+i)), key)
+		if len(ordered) == 0 {
+			tx.Rollback()
+			t.Fatal("rotation order empty before all members graduated")
+		}
+		position1 := ordered[0]
+		if seen[position1] {
+			tx.Rollback()
+			t.Fatalf("position 1 repeated within cycle: account=%d seen=%v", position1, seen)
+		}
+		seen[position1] = true
+		if err := graduatePosition1Tx(tx, key, position1); err != nil {
+			tx.Rollback()
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(seen) != len(members) {
+		t.Fatalf("cycle did not cover every member once: %v", seen)
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := loadRotationStateTx(tx)
+	if err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	group := loaded.Groups[key]
+	if len(group.Bucket1) != 0 || len(group.Bucket2) != len(members) {
+		tx.Rollback()
+		t.Fatalf("bucket state before promotion mismatch: %#v", group)
+	}
+	loaded = reconcileRotationState(loaded, summaries)
+	group = loaded.Groups[key]
+	if len(group.Bucket1) != len(members) || len(group.Bucket2) != 0 || group.Cycle != 1 {
+		tx.Rollback()
+		t.Fatalf("empty bucket did not promote bucket2 and increment cycle: %#v", group)
+	}
+	tx.Rollback()
+}
+
+func TestRotationDailyOrderReshufflesAcrossCycleDays(t *testing.T) {
+	seed := "rotation-weekday-seed"
+	group := &rotationGroupState{Bucket1: []int64{1, 2, 3, 4, 5}, Cycle: 0}
+	firsts := map[int64]bool{}
+	loc, _ := time.LoadLocation("Asia/Shanghai")
+	for i := 0; i < 14; i++ {
+		day := time.Date(2026, 12, 7+i, 0, 0, 0, 0, loc).Format("2006-01-02")
+		ordered := orderedRotationMembers(group, seed, day, "label:weekday-test")
+		firsts[ordered[0]] = true
+	}
+	if len(firsts) < 2 {
+		t.Fatalf("position 1 appears weekday-locked across 14 days: %v", firsts)
+	}
+}
