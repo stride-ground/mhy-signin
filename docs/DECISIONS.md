@@ -435,3 +435,12 @@
 - 影响：本决策已批准并进入实施；schema v11、调度实验、出口分组观测、批量出口配置、QR 两步启用、import-legacy 整批原子、代理停用保护和菜单浮层的权威行为以 CR-0005、ARCHITECTURE、SECURITY、TEST_PLAN、CHANGELOG 与 PROJECT_STATUS 验证快照为准。合并、push、PR、release 和 issue #66 远端更新仍需当次单独授权。
 - 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
 
+### D-0037：`validate` 纳入 Go race detector
+
+- 状态：approved
+- 日期：2027-01-01
+- 批准证据：用户在本会话要求“竞态检测在merge之前加一次ci”，并在方式选择中明确“并入当前分支，提交一个commit说明”。
+- 决策：现有 required check `validate` 的 Go 检查增加 `CGO_ENABLED=1 go test -race ./...`，作为普通 `go test ./...` 之外的额外检查；不新增单独 required check，不修改 branch protection 的 check 名称。该 workflow 变更随 `feat/egress-gap-experiment` 当前分支入账。
+- 影响：race detector 失败会使 `validate` 失败并阻塞 merge；CI 时间与资源消耗增加。race detector 只能发现测试实际执行路径覆盖到的数据竞态，不能证明系统无竞态。race 测试显式使用 `CGO_ENABLED=1`，发布构建仍保持 `GOOS=linux GOARCH=amd64 CGO_ENABLED=0` 静态交叉构建。后续若 CI 成本不可接受，调整或移除该门禁需要新的用户决策。
+- 约束区影响：无；本决策不修改 `AGENTS.md` 约束区。
+

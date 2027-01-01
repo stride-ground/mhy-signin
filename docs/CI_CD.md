@@ -24,7 +24,9 @@ Required check 名称：`validate`
 7. commit message 规范检查；
 8. AGENTS 约束区 mutation 证据检查；
 9. reference 插件不可变版本纪律检查：插件目录或共享 `pluginapi/` 变化时要求对应插件 version 提升；
-10. Go 代码存在时执行 `gofmt`、`go test ./...`、`go vet ./...`、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build`，并实际生成/复核 host-only、full 与插件独立发布 artifact 的布局、hash、执行位和边界。
+10. Go 代码存在时执行 `gofmt`、`go test ./...`、`CGO_ENABLED=1 go test -race ./...`、`go vet ./...`、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build`，并实际生成/复核 host-only、full 与插件独立发布 artifact 的布局、hash、执行位和边界。
+
+`go test -race` 在 `validate` 内运行，因此失败会使 required check 失败；它只能发现测试执行路径覆盖到的数据竞态，不构成“无竞态”的全局证明。race 测试显式使用 `CGO_ENABLED=1`；发布构建仍保持 `CGO_ENABLED=0` 静态交叉构建。
 
 commit message 检查的 git range 按触发方式计算：PR 和非 main 分支 push 使用 `origin/main..HEAD`；`main` push 使用 `github.event.before..HEAD`，确保 post-merge 检查的是本次推进引入的提交，而不是恒空的 `origin/main..HEAD`。
 
